@@ -1,0 +1,127 @@
+<Window x:Class="TeacherHelper.Teacher.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="الإعدادات" Width="760" Height="760" MinHeight="500"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FlowDirection="RightToLeft" FontFamily="Segoe UI" FontSize="13" Background="#F4F4F4">
+    <Window.Resources>
+        <Style TargetType="GroupBox">
+            <Setter Property="Margin" Value="0,0,0,14" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="#D6D6D6" />
+            <Setter Property="HeaderTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" FontWeight="Bold" FontSize="14" Foreground="#1E5AA8" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Padding" Value="4,3" />
+            <Setter Property="Margin" Value="0,2,0,8" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#777" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#D6D6D6" BorderThickness="0,1,0,0" Padding="16,10">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button Content="حفظ" IsDefault="True" Width="100" Padding="0,6" Click="Save_Click" />
+                <Button Content="إلغاء" IsCancel="True" Width="100" Padding="0,6" Margin="8,0,0,0" />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
+            <StackPanel>
+                <GroupBox Header="شاشة القفل">
+                    <StackPanel>
+                        <TextBlock Text="النص الذي يظهر للتلاميذ:" />
+                        <TextBox x:Name="LockText" AcceptsReturn="True" TextWrapping="Wrap" Height="60" />
+                        <DockPanel>
+                            <TextBlock Text="حجم الخط:" VerticalAlignment="Center" />
+                            <TextBlock x:Name="FontSizeLabel" DockPanel.Dock="Right" Width="40" VerticalAlignment="Center" TextAlignment="Center" />
+                            <Slider x:Name="LockFontSize" Minimum="24" Maximum="140" TickFrequency="4" IsSnapToTickEnabled="True"
+                                    Margin="10,0" VerticalAlignment="Center" ValueChanged="LockFontSize_ValueChanged" />
+                        </DockPanel>
+                        <TextBlock Text="صورة الخلفية:" Margin="0,10,0,4" />
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Left" VerticalAlignment="Top" Margin="12,0,0,0">
+                                <Button Content="اختيار صورة..." Padding="12,4" Click="ChooseImage_Click" />
+                                <Button Content="إزالة الصورة" Padding="12,4" Margin="0,6,0,0" Click="RemoveImage_Click" />
+                            </StackPanel>
+                            <Border BorderBrush="#CCC" BorderThickness="1" Width="256" Height="144" HorizontalAlignment="Left">
+                                <Grid>
+                                    <Grid.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#0F3D6E" Offset="0" />
+                                            <GradientStop Color="#1B6FB5" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Grid.Background>
+                                    <Image x:Name="ImagePreview" Stretch="UniformToFill" />
+                                    <TextBlock x:Name="PreviewText" Foreground="White" FontWeight="Bold" FontSize="14"
+                                               TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="8" />
+                                </Grid>
+                            </Border>
+                        </DockPanel>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="عرض الشاشة">
+                    <StackPanel>
+                        <TextBlock Text="جودة البث:" />
+                        <ComboBox x:Name="Quality" DisplayMemberPath="Label" Margin="0,2,0,6" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="كل حاسوب يستقبل بثاً مستقلاً: 15 حاسوب × 1.5 ميغابت ≈ 22 ميغابت. على شبكة ويفي بطيئة اختر «منخفضة»، ويُفضّل ربط حاسوب الأستاذ بالراوتر بكابل." />
+                        <TextBlock Text="اسم التطبيق في Sunshine:" />
+                        <TextBox x:Name="StreamApp" FlowDirection="LeftToRight" />
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="تنظيف سطح المكتب">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="يُغلق كل نافذة مفتوحة ونوافذ المستكشف. بالإضافة إلى ذلك تُغلق البرامج التالية حتى لو لم تكن لها نافذة ظاهرة (اسم العملية، سطر لكل برنامج):" />
+                        <TextBox x:Name="AlwaysClose" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" FlowDirection="LeftToRight" />
+                        <TextBlock Text="برامج محمية لا تُغلق أبداً (سطر لكل برنامج):" />
+                        <TextBox x:Name="ProtectedApps" AcceptsReturn="True" Height="60" VerticalScrollBarVisibility="Auto" FlowDirection="LeftToRight" />
+                        <CheckBox x:Name="LockAfterClean" Content="قفل الشاشات بعد التنظيف" />
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="القسم والاتصال">
+                    <StackPanel>
+                        <TextBlock Text="كلمة سر القسم:" />
+                        <TextBox x:Name="ClassPassword" FlowDirection="LeftToRight" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="يجب أن تكون نفسها على حواسيب التلاميذ (تُحدَّد عند تثبيت برنامج التلميذ). تغييرها يتطلب إعادة تشغيل البرنامج." />
+                        <TextBlock Text="اسم حاسوب الأستاذ:" />
+                        <TextBox x:Name="TeacherName" FlowDirection="LeftToRight" />
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="Sunshine (خادم البث على هذا الحاسوب)">
+                    <StackPanel>
+                        <TextBlock Text="العنوان:" />
+                        <TextBox x:Name="SunshineUrl" FlowDirection="LeftToRight" />
+                        <TextBlock Text="اسم المستخدم:" />
+                        <TextBox x:Name="SunshineUser" FlowDirection="LeftToRight" />
+                        <TextBlock Text="كلمة السر:" />
+                        <PasswordBox x:Name="SunshinePassword" FlowDirection="LeftToRight" Padding="4,3" Margin="0,2,0,8" />
+                        <Button Content="فتح صفحة Sunshine" HorizontalAlignment="Left" Padding="12,4" Click="OpenSunshine_Click" />
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="عام">
+                    <CheckBox x:Name="StartWithWindows" Content="تشغيل البرنامج تلقائياً عند بدء ويندوز" />
+                </GroupBox>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
