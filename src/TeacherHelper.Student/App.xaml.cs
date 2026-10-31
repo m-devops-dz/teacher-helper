@@ -21,6 +21,10 @@ public partial class App : Application
     ViewerController _viewer = null!;
     StreamReceiver _receiver = null!;
     TrayIcon _tray = null!;
+    FileReceiver _files = null!;
+    ThumbnailSender _thumbs = null!;
+    QuizWindow? _quiz;
+    volatile bool _viewingNow;
     readonly DispatcherTimer _autoUnlockTimer = new() { Interval = TimeSpan.FromSeconds(10) };
 
     bool _locked;
@@ -72,6 +76,9 @@ public partial class App : Application
             _link.Send(MsgType.Result, new ResultPayload { Command = MsgType.ShareStart, Ok = false, Message = message });
         };
 
+        _files = new FileReceiver(progress => _link.Send(MsgType.FileProgress, progress));
+        _thumbs = new ThumbnailSender(thumb => _link.Send(MsgType.Thumbnail, thumb), () => _viewingNow);
+
         _tray = new TrayIcon();
         _tray.ExitRequested += OnExitRequested;
 
@@ -80,10 +87,12 @@ public partial class App : Application
         {
             _disconnectedSince = null;
             _tray.SetStatus($"متصل بالأستاذ ({_link.TeacherAddress})", true);
+            ResyncQuiz();
         };
         _link.Disconnected += () =>
         {
             _disconnectedSince = DateTime.Now;
+            _thumbs.Stop(); // the teacher asks again after reconnecting
             _tray.SetStatus("غير متصل بالأستاذ", false);
         };
         _link.CommandReceived += OnCommand;
@@ -96,6 +105,8 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         InputBlocker.Active = false;
+        InputBlocker.QuizMode = false;
+        _thumbs?.Stop();
         _lockScreen?.Hide();
         _receiver?.Stop();
         _viewer?.Stop();
@@ -112,6 +123,7 @@ public partial class App : Application
         Viewing = _viewer.IsViewing,
         Transport = _viewer.IsViewing ? _receiver.Transport : null,
         LockImageHash = File.Exists(LocalState.LockImagePath) ? _state.LockImageHash : null,
+        QuizId = _quiz?.QuizId,
     };
 
     HelloPayload BuildHello(string ip, string mac) => new()
@@ -157,6 +169,43 @@ public partial class App : Application
                     Reply(MsgType.Clean, true, $"أُغلق {n}");
                     break;
 
+                case MsgType.Run:
+                    StudentActions.Run(env.Data<RunPayload>());
+                    Reply(MsgType.Run, true, null);
+                    return;
+
+                case MsgType.Power:
+                    var power = env.Data<PowerPayload>();
+                    Reply(MsgType.Power, true, null);
+                    await Task.Run(() => StudentActions.Power(power));
+                    return;
+
+                case MsgType.FileOffer:
+                    _files.Receive(env.Data<FileOfferPayload>(), _link.TeacherAddress);
+                    return;
+
+                case MsgType.ThumbStart:
+                    _thumbs.Start(env.Data<ThumbStartPayload>());
+                    return;
+
+                case MsgType.ThumbStop:
+                    _thumbs.Stop();
+                    return;
+
+                case MsgType.QuizStart:
+                    StartQuiz(env.Data<QuizStartPayload>());
+                    break;
+
+                case MsgType.QuizStop:
+                    var stop = env.Data<QuizSubmitPayload>();
+                    if (_quiz is not null && (stop.QuizId == "" || stop.QuizId == _quiz.QuizId)) CloseQuiz();
+                    break;
+
+                case MsgType.QuizScore:
+                    var score = env.Data<QuizScorePayload>();
+                    if (_quiz?.QuizId == score.QuizId) _quiz.ShowScore(score.Score, score.Total);
+                    return;
+
                 default:
                     Log.Info($"Ignoring unknown command '{env.T}'");
                     return;
@@ -191,16 +240,66 @@ public partial class App : Application
     void Reply(string command, bool ok, string? message) =>
         _link.Send(MsgType.Result, new ResultPayload { Command = command, Ok = ok, Message = message });
 
-    /// <summary>Viewing the teacher's screen takes priority over the lock screen; the lock comes back afterwards.</summary>
+    /// <summary>
+    /// Priority: the teacher's screen, then a quiz, then the lock screen; whatever was hidden comes back afterwards.
+    /// </summary>
     void ApplyState()
     {
-        if (_locked && !_viewer.IsViewing)
+        bool viewing = _viewer.IsViewing;
+        _viewingNow = viewing;
+        if (_locked && !viewing && _quiz is null)
             _lockScreen.Show(_lockInfo, ImageFor(_lockInfo));
         else
             _lockScreen.Hide();
 
-        InputBlocker.Active = _locked || _viewer.IsViewing;
+        if (_quiz is not null) _quiz.Visibility = viewing ? Visibility.Hidden : Visibility.Visible;
+        InputBlocker.Active = viewing || (_locked && _quiz is null);
+        InputBlocker.QuizMode = _quiz is not null && !viewing;
         _link.Send(MsgType.Status, CurrentState());
+    }
+
+    // ---------------------------------------------------------------- quiz
+
+    void StartQuiz(QuizStartPayload quiz)
+    {
+        CloseQuiz();
+        var w = new QuizWindow(quiz);
+        w.NameEntered += name => _link.Send(MsgType.QuizName, new QuizNamePayload { QuizId = quiz.QuizId, Name = name });
+        w.Answered += (question, answer) => _link.Send(MsgType.QuizAnswer,
+            new QuizAnswerPayload { QuizId = quiz.QuizId, QuestionId = question, AnswerId = answer });
+        w.Submitted += () => _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = quiz.QuizId });
+        w.Closed += (_, _) =>
+        {
+            if (_quiz != w) return;
+            _quiz = null;
+            ApplyState();
+        };
+        _quiz = w;
+        w.Show();
+        Native.ForceForeground(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+        Log.Info($"Quiz '{quiz.Title}' started ({quiz.Questions.Count} questions)");
+    }
+
+    void CloseQuiz()
+    {
+        var w = _quiz;
+        if (w is null) return;
+        _quiz = null;
+        w.AllowClose = true;
+        w.Close();
+    }
+
+    /// <summary>After a Wi-Fi drop: tell the teacher everything entered meanwhile (those messages were lost).</summary>
+    void ResyncQuiz()
+    {
+        var w = _quiz;
+        if (w is null) return;
+        if (w.StudentName is not null)
+            _link.Send(MsgType.QuizName, new QuizNamePayload { QuizId = w.QuizId, Name = w.StudentName });
+        foreach (var a in w.Answers)
+            _link.Send(MsgType.QuizAnswer, new QuizAnswerPayload { QuizId = w.QuizId, QuestionId = a.Key, AnswerId = a.Value });
+        if (w.IsSubmitted)
+            _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = w.QuizId });
     }
 
     string? ImageFor(LockPayload info) =>
@@ -222,11 +321,12 @@ public partial class App : Application
     void CheckAutoUnlock()
     {
         if (_disconnectedSince is null || _config.AutoUnlockMinutes <= 0) return;
-        if (!_locked && !_viewer.IsViewing) return;
+        if (!_locked && !_viewer.IsViewing && _quiz is null) return;
         if (DateTime.Now - _disconnectedSince < TimeSpan.FromMinutes(_config.AutoUnlockMinutes)) return;
 
         Log.Info("Teacher unreachable for too long: unlocking");
         _locked = false;
+        CloseQuiz();
         _receiver.Stop();
         _viewer.Stop();
         ApplyState();

@@ -1,0 +1,77 @@
+# Screen-sharing codec benchmark (October 2026)
+
+Goal: the sharpest possible Word / Excel text on 15 old student PCs over slow Wi-Fi, with a weak teacher PC.
+These measurements are why `ScreenCaster.BuildArguments` uses the settings it does.
+
+## Method
+
+- Bundled FFmpeg 8 (gyan essentials, the one in the installers).
+- Lossless 15 fps reference clips (FFV1): a Word-like page and an Excel-like grid at 1920×1080, and the real
+  958×956 Explorer screenshot from the blurred-screen report. Each clip is still, then scrolls for 2 s, then is still again.
+- Each variant is encoded, decoded, scaled back to the screen size like ffplay does, and compared with the
+  reference using SSIM (1.0 = identical, computed in RGB so chroma loss counts).
+- Bitrates are taken from the packet sizes. CPU was measured on a Ryzen 5 5600G with x264 limited to 2 threads. The
+  "i3" figures multiply that by ~1.8, a rough estimate, not a measurement on an i3.
+
+## 1. Why the shared screen was blurred
+
+| Clip | Old: scaled to 720p, then stretched back | Native resolution, same settings |
+|---|---|---|
+| Explorer 958×956 | 0.916 | **0.980** |
+| Word 1080p | 0.918 | **0.970** |
+| Excel 1080p | 0.707 | **0.836** |
+
+Scaling down and then back up was the main cause. Fixed: the medium preset now sends any screen up to 1080p at its own size.
+
+## 2. Key frames every 2 s made text pulse
+
+With a key frame every 2 s and a 1.5 Mbit buffer, each 1080p key frame is larger than the buffer. It arrives
+starved (blurry), the next P-frames sharpen it, and 2 s later it starts again. On a 30 s clip that is still
+after 6 s, values measured on the last 10 s:
+
+| Settings (libx264, CRF 23, cap 1.5 Mbps) | Excel: bitrate still | SSIM last 10 s (min) | SSIM 1 s after scroll |
+|---|---|---|---|
+| ultrafast, key frame every 2 s (old) | 1500 kbps | 0.898 (**0.636**) | 0.747 |
+| ultrafast, key frame every 10 s | 590 kbps (peaks 4.4 Mbps) | 0.999 (0.996) | 0.772 |
+| ultrafast, intra refresh 5 s | 1128 kbps | 0.999 (0.999) | 0.749 |
+| superfast, intra refresh 5 s (**chosen**) | **746 kbps** | **0.999 (0.999)** | 0.915 |
+| superfast, intra refresh 10 s | 533 kbps | 0.999 (0.999) | 0.988 |
+
+The Word clip behaves the same way: the old settings gave 0.989 (min 0.942) at 1.5 Mbps, the chosen ones 0.999 at 676 kbps.
+
+**Intra refresh** sends a column of fresh blocks that sweeps across the picture over the refresh period, instead of
+whole key frames. There are no bitrate spikes, which suits Wi-Fi, and a PC that lost packets or joins late heals
+within one period. A join test (decoding from the middle of the stream) shows a clean picture after at most one period.
+5 s was chosen over 10 s so that recovery after Wi-Fi losses stays short. Real key frames every 2 s during the first
+10 s let every student start at once, including those that fall back to the TCP relay after 3 s.
+
+Encoder CPU at 1080p15 on Excel content, 2 threads: ultrafast 8 %, **superfast 13 %**, veryfast 16 % of one
+5600G core (roughly 15 / 25 / 30 % of one i3-4xxx core). Decoding is under 3 % of one core for every variant.
+
+## 3. What the other options give
+
+| Option | Result | Verdict |
+|---|---|---|
+| yuv444p (full colour resolution) | Explorer UI 0.972 vs 0.960; Word/Excel no better; decode ×2; no hardware decoder | not worth it |
+| CRF 18 instead of 23 (key frame every 2 s) | slightly worse at the same cap (Word 0.968 vs 0.970): the cap, not the CRF, limits quality | no |
+| No bitrate cap | Excel 0.957, but scrolling peaks at 12–18 Mbps | too much for Wi-Fi |
+| FFV1 / Ut Video / x264 lossless | 1080p still text ≈ **21–30 Mbps** per copy | recording only, not live sharing |
+| AMD h264_amf (hardware), CBR | 0.9999 SSIM, but CBR spends the full rate on a still screen; key frames every 5 s: 1499 → 913 kbps | hardware GOP is now 5 s |
+| VNC / Tight encoding (UltraVNC, Veyon) | very sharp, very light on still text, but one TCP stream per student | 15× the traffic of one multicast stream while anything moves |
+
+The attachment's proposed command (`-crf 30 -profile:v baseline -g 24 -video_size 1280x720`) combines the
+two problems measured above: low resolution and short key-frame intervals. Baseline profile also gives up CABAC,
+which typically costs 10–15 % more bitrate for the same quality (not measured here).
+
+## Settings now used (software encoder)
+
+```
+-c:v libx264 -preset superfast -tune zerolatency -sc_threshold 0
+-g <5 s> -intra-refresh 1 -force_key_frames expr:lt(t,10)*gte(t,2*n_forced)
+-crf 23 -maxrate <preset> -bufsize <preset>
+```
+plus native resolution up to the preset height (1080 for "medium"), cropped to even dimensions.
+
+End-to-end check (VirtualBox, teacher Win10 958×957 → student Win7 via multicast): the student's screen matches
+the teacher's at SSIM 0.95, with text visually identical. The remaining difference is a 1-pixel shift from the
+odd height.

@@ -1,5 +1,5 @@
 ﻿; Shared by student.iss and teacher.iss
-#define AppVersion "1.1.0"
+#define AppVersion "1.2.0"
 ; Offline .NET Framework installer, used only on PCs without .NET 4.5+ (Windows 7). Lives next to the setups.
 #define DotNetSetup "ndp48-x86-x64-allos-enu.exe"
 

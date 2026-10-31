@@ -5,6 +5,8 @@ namespace TeacherHelper.Teacher;
 public sealed class KnownStudent
 {
     public string PcName { get; set; } = "";
+    public string? Mac { get; set; }
+    public DateTime? LastSeen { get; set; }
     public string? Alias { get; set; }
     public string? LastIp { get; set; }
     public string? LastUser { get; set; }
@@ -34,9 +36,11 @@ public sealed class TeacherSettings
 {
     public static readonly StreamPreset[] Presets =
     {
-        new("low", "منخفضة — 576p، 10 صور/ث، حتى 0.6 ميغابت (شبكة ضعيفة جداً)", 576, 10, 600),
-        new("medium", "متوسطة — 720p، 15 صورة/ث، حتى 1 ميغابت (موصى بها)", 720, 15, 1000),
-        new("high", "عالية — 900p، 15 صورة/ث، حتى 2 ميغابت (شبكة جيدة)", 900, 15, 2000),
+        // Text is only sharp at the screen's own resolution: scaling down and then back up to the student's full
+        // screen blurs it. "medium" therefore keeps every usual screen (up to 1080p) at its native size.
+        new("low", "منخفضة — 720p، 10 صور/ث، حتى 0.8 ميغابت (شبكة ضعيفة جداً، النص أقل وضوحاً)", 720, 10, 800),
+        new("medium", "متوسطة — دقة الشاشة الأصلية حتى 1080p، 15 صورة/ث، حتى 1.5 ميغابت (موصى بها)", 1080, 15, 1500),
+        new("high", "عالية — دقة الشاشة الأصلية حتى 1440p، 15 صورة/ث، حتى 3 ميغابت (شبكة جيدة)", 1440, 15, 3000),
     };
 
     public static readonly string[] DefaultAlwaysClose =
@@ -66,6 +70,21 @@ public sealed class TeacherSettings
     public bool LockAfterClean { get; set; }
 
     public double TileWidth { get; set; } = 200;
+
+    /// <summary>Tile order: <see cref="StudentSort"/>.</summary>
+    public string SortBy { get; set; } = StudentSort.Name;
+
+    /// <summary>Small live pictures of the student screens.</summary>
+    public bool Thumbnails { get; set; } = true;
+    public int ThumbnailSeconds { get; set; } = 3;
+
+    /// <summary>Last things started with "Run" (newest first).</summary>
+    public List<RunPayload> RecentRuns { get; set; } = new();
+
+    /// <summary>Last destination used to send files (<see cref="FileDestination.Desktop"/> or a folder).</summary>
+    public string FileDestination { get; set; } = Shared.FileDestination.Desktop;
+    public bool FileOverwrite { get; set; }
+
     public List<KnownStudent> Students { get; set; } = new();
 
     [System.Web.Script.Serialization.ScriptIgnore]

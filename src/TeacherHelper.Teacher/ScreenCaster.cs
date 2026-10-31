@@ -100,7 +100,9 @@ sealed class ScreenCaster
     static string BuildArguments(StreamPreset p, string encoder, string capture)
     {
         var screen = Screen.PrimaryScreen.Bounds; // a projector in "extend" mode must not widen the picture
-        int gop = p.Fps * 2;                       // a key frame every 2 s: a PC that missed data recovers quickly
+        // 5 s between full refreshes. A key frame every 2 s cost 1.5 Mbps on a still 1080p screen and, being
+        // squeezed by the bitrate cap, made text pulse between sharp and blurry (docs/video-benchmark.md).
+        int gop = p.Fps * 5;
         var hw = encoder != "libx264";
 
         var input = capture == "ddagrab"
@@ -109,9 +111,12 @@ sealed class ScreenCaster
             : $"-f gdigrab -framerate {p.Fps} -draw_mouse 1 -offset_x {screen.X} -offset_y {screen.Y} " +
               $"-video_size {screen.Width}x{screen.Height} -i desktop";
 
-        // Never upscale; keep the aspect ratio with an even width.
-        int height = Math.Min(p.Height, screen.Height) / 2 * 2;
-        var filter = $"-vf scale=-2:{height}:flags=bilinear,format={(hw ? "nv12" : "yuv420p")}";
+        // Native size when the screen fits the preset (sharpest text); otherwise scale down, keeping the aspect
+        // ratio with an even width. Never upscale.
+        var format = $"format={(hw ? "nv12" : "yuv420p")}";
+        var filter = screen.Height <= p.Height
+            ? $"-vf crop=trunc(iw/2)*2:trunc(ih/2)*2,{format}" // 4:2:0 needs even sizes
+            : $"-vf scale=-2:{p.Height / 2 * 2}:flags=bicubic,{format}";
 
         var rate = $"-b:v {p.BitrateKbps}k -maxrate {p.BitrateKbps}k -bufsize {p.BitrateKbps}k";
         var codec = encoder switch
@@ -119,9 +124,15 @@ sealed class ScreenCaster
             "h264_qsv" => $"-c:v h264_qsv -preset veryfast -look_ahead 0 -bf 0 -g {gop} {rate}",
             "h264_amf" => $"-c:v h264_amf -usage lowlatency -rc cbr -bf 0 -g {gop} {rate}",
             "h264_nvenc" => $"-c:v h264_nvenc -preset p1 -tune ll -zerolatency 1 -rc cbr -bf 0 -g {gop} {rate}",
-            // Software: constant quality capped at the preset bitrate, so a still screen (slides, code) costs
-            // almost nothing on the network while moving content never exceeds the cap.
-            _ => $"-c:v libx264 -preset ultrafast -tune zerolatency -g {gop} -keyint_min {gop} -sc_threshold 0 " +
+            // Software: constant quality capped at the preset bitrate, so a still screen (Word, Excel) costs
+            // little on the network while moving content never exceeds the cap. Periodic intra refresh instead of
+            // key frames: a column of fresh blocks sweeps the picture every 5 s, so a PC that lost packets or joined
+            // late heals without the bitrate spikes of a full key frame. Real key frames every 2 s during the
+            // first 10 s let every student start at once (also those that fall back to the TCP relay after 3 s).
+            // "superfast" (vs ultrafast): ~30 % less data on still text, recovers much faster after scrolling,
+            // ~25 % of one i3 core at 1080p15.
+            _ => $"-c:v libx264 -preset superfast -tune zerolatency -sc_threshold 0 -g {gop} -intra-refresh 1 " +
+                 "-force_key_frames expr:lt(t,10)*gte(t,2*n_forced) " +
                  $"-crf 23 -maxrate {p.BitrateKbps}k -bufsize {p.BitrateKbps}k",
         };
 
@@ -268,7 +279,7 @@ sealed class ScreenCaster
 
     /// <summary>
     /// A student fed over TCP. The queue holds ~2–3 s of video; when a slow PC falls further behind, its queue is
-    /// emptied (the picture freezes briefly and resumes at the next key frame) so it never slows down the others.
+    /// emptied (the picture freezes briefly and heals within one refresh period) so it never slows down the others.
     /// </summary>
     sealed class RelayClient
     {

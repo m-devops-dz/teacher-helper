@@ -13,6 +13,10 @@
             <MenuItem Header="فتح القفل" Click="Unlock_Click" />
             <MenuItem Header="عرض شاشتي على المحدد" Click="Share_Click" />
             <MenuItem Header="تنظيف سطح المكتب" Click="Clean_Click" />
+            <MenuItem Header="تشغيل موقع / برنامج..." Click="Run_Click" />
+            <MenuItem Header="إرسال ملفات..." Click="SendFiles_Click" />
+            <MenuItem Header="إيقاف التشغيل" Click="Shutdown_Click" />
+            <MenuItem Header="إعادة التشغيل" Click="Restart_Click" />
             <Separator />
             <MenuItem Header="إعادة تسمية..." Click="Rename_Click" />
             <MenuItem Header="حذف من القائمة (غير المتصل فقط)" Click="Forget_Click" />
@@ -64,24 +68,41 @@
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                         <local:ToolButton Content="الإعدادات" Icon="{StaticResource IconGear}" GlyphBrush="#7A7A7A" Click="Settings_Click" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal">
+                    <!-- Wraps to a second row on small screens (1024 px projectors) instead of hiding buttons -->
+                    <WrapPanel>
                         <local:ToolButton Content="قفل" Icon="{StaticResource IconLock}" Click="Lock_Click" ToolTip="قفل شاشات المحدد (أو الكل)" />
                         <local:ToolButton Content="فتح القفل" Icon="{StaticResource IconUnlock}" Click="Unlock_Click" />
-                        <Rectangle Width="1" Fill="#DDDDDD" Margin="8,4" />
+                        <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />
                         <local:ToolButton x:Name="ShareButton" Content="عرض شاشتي" Icon="{StaticResource IconMonitor}" GlyphBrush="#E8743B"
                                           Click="Share_Click" ToolTip="عرض شاشة الأستاذ على حواسيب التلاميذ بملء الشاشة" />
                         <local:ToolButton x:Name="StopShareButton" Content="إيقاف العرض" Icon="{StaticResource IconStop}" GlyphBrush="#D9534F"
                                           Click="StopShare_Click" />
-                        <Rectangle Width="1" Fill="#DDDDDD" Margin="8,4" />
+                        <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />
                         <local:ToolButton Content="تنظيف سطح المكتب" Icon="{StaticResource IconTrash}" GlyphBrush="#F5A623" Click="Clean_Click"
                                           ToolTip="إغلاق كل البرامج ونوافذ المستكشف عند التلاميذ (للفوج التالي)" />
-                    </StackPanel>
+                        <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />
+                        <local:ToolButton Content="تشغيل" Icon="{StaticResource IconRun}" GlyphBrush="#3BB273" Click="Run_Click"
+                                          ToolTip="فتح موقع أو برنامج أو مجلد، أو تنفيذ أمر، على حواسيب التلاميذ" />
+                        <local:ToolButton Content="إرسال ملفات" Icon="{StaticResource IconSend}" GlyphBrush="#1E5AA8" Click="SendFiles_Click"
+                                          ToolTip="نسخ ملفات من حاسوبك إلى سطح مكتب التلاميذ أو إلى مجلد" />
+                        <local:ToolButton Content="اختبار" Icon="{StaticResource IconQuiz}" GlyphBrush="#8E44AD" Click="Quiz_Click"
+                                          ToolTip="إنشاء اختبار (أسئلة متعددة الاختيارات) وإرساله ومتابعة الإجابات مباشرة" />
+                        <local:ToolButton Content="إيقاف التشغيل" Icon="{StaticResource IconPower}" GlyphBrush="#D9534F" Click="Power_Click"
+                                          ToolTip="إيقاف تشغيل حواسيب التلاميذ أو إعادة تشغيلها" />
+                    </WrapPanel>
                 </DockPanel>
             </Border>
 
             <!-- Tabs / selection row -->
             <DockPanel Grid.Row="1" Margin="16,14,16,6">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <TextBlock Text="ترتيب حسب:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
+                    <ComboBox x:Name="SortBox" Width="130" VerticalContentAlignment="Center" Margin="0,0,16,0"
+                              SelectedValuePath="Tag" SelectedValue="{Binding SortBy}">
+                        <ComboBoxItem Content="اسم الحاسوب" Tag="name" />
+                        <ComboBoxItem Content="عنوان IP" Tag="ip" />
+                        <ComboBoxItem Content="المستخدم" Tag="user" />
+                    </ComboBox>
                     <Button Style="{StaticResource FlatButton}" Content="تحديد الكل" Click="SelectAll_Click" Margin="0,0,6,0" />
                     <Button Style="{StaticResource FlatButton}" Content="إلغاء التحديد" Click="SelectNone_Click" />
                 </StackPanel>
@@ -103,7 +124,8 @@
                 <ListBox x:Name="StudentList" ItemsSource="{Binding Students}" SelectionMode="Extended"
                          Background="Transparent" BorderThickness="0" Padding="8,0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         SelectionChanged="StudentList_SelectionChanged" MouseDown="StudentList_MouseDown">
+                         SelectionChanged="StudentList_SelectionChanged" MouseDown="StudentList_MouseDown"
+                         KeyDown="StudentList_KeyDown">
                     <ListBox.ItemsPanel>
                         <ItemsPanelTemplate>
                             <WrapPanel />
@@ -135,20 +157,30 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type local:StudentItem}">
                             <Border Width="{Binding DataContext.TileWidth, RelativeSource={RelativeSource AncestorType=ListBox}}"
-                                    Background="White" BorderBrush="#D3D3D3" BorderThickness="1" ToolTip="{Binding PcName}">
+                                    Background="White" BorderBrush="#D3D3D3" BorderThickness="1" ToolTip="{Binding ToolTipText}">
                                 <StackPanel>
                                     <Grid Height="{Binding DataContext.TileHeight, RelativeSource={RelativeSource AncestorType=ListBox}}" Margin="4,4,4,0">
                                         <Border x:Name="ScreenBg" Background="{StaticResource OnlineScreen}" />
                                         <local:IconView x:Name="Glyph" Data="{StaticResource IconMonitor}" Margin="0,16,0,20" MaxHeight="60" />
+                                        <!-- Live picture of the student screen (the state badge and notes stay on top) -->
+                                        <Image x:Name="Thumb" Source="{Binding Thumbnail}" Stretch="Uniform" Visibility="Collapsed"
+                                               FlowDirection="LeftToRight" RenderOptions.BitmapScalingMode="HighQuality" />
+                                        <Border x:Name="LockShade" Background="#AA000000" Visibility="Collapsed">
+                                            <local:IconView Data="{StaticResource IconLock}" Brush="#F5A623" Margin="0,16,0,20" MaxHeight="60" />
+                                        </Border>
                                         <Border Background="#99000000" CornerRadius="9" Padding="8,2" Margin="6"
                                                 HorizontalAlignment="Left" VerticalAlignment="Top">
                                             <TextBlock Text="{Binding StateText}" Foreground="White" FontSize="11" />
                                         </Border>
-                                        <Border x:Name="NoteBox" Background="#E6F5A623" VerticalAlignment="Bottom" Padding="6,2"
-                                                Visibility="Visible">
-                                            <TextBlock Text="{Binding Note}" Foreground="Black" FontSize="11" TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding Note}" />
-                                        </Border>
+                                        <StackPanel VerticalAlignment="Bottom">
+                                            <Border x:Name="ProgressBox" Background="#E61E5AA8" Padding="6,2">
+                                                <TextBlock Text="{Binding Progress}" Foreground="White" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                            </Border>
+                                            <Border x:Name="NoteBox" Background="#E6F5A623" Padding="6,2">
+                                                <TextBlock Text="{Binding Note}" Foreground="Black" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding Note}" />
+                                            </Border>
+                                        </StackPanel>
                                     </Grid>
                                     <StackPanel Background="#E6E6E6" Margin="4,0,4,4" Height="44">
                                         <TextBlock Text="{Binding DisplayName}" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center"
@@ -162,6 +194,21 @@
                                 <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
                                     <Setter TargetName="NoteBox" Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding Progress}" Value="{x:Null}">
+                                    <Setter TargetName="ProgressBox" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ShowThumbnail}" Value="True">
+                                    <Setter TargetName="Thumb" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="ScreenBg" Property="Background" Value="Black" />
+                                </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding ShowThumbnail}" Value="True" />
+                                        <Condition Binding="{Binding State}" Value="Locked" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="LockShade" Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
                                 <DataTrigger Binding="{Binding State}" Value="Offline">
                                     <Setter TargetName="ScreenBg" Property="Background" Value="#A9A9A9" />
                                     <Setter TargetName="Glyph" Property="Opacity" Value="0.5" />

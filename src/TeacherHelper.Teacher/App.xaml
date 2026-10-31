@@ -21,6 +21,12 @@
         <Geometry x:Key="IconZoomOut">M10,4 A6,6 0 1 0 10,16 A6,6 0 1 0 10,4 Z M14.5,14.5 L20,20 M7,10 H13</Geometry>
         <Geometry x:Key="IconFit">M4,4 L9,9 M9,5 V9 H5 M20,20 L15,15 M15,19 V15 H19 M20,4 L15,9 M15,5 V9 H19 M4,20 L9,15 M5,15 H9 V19</Geometry>
         <Geometry x:Key="IconEye">M2,12 C5,6.5 19,6.5 22,12 C19,17.5 5,17.5 2,12 Z M12,9 A3,3 0 1 0 12,15 A3,3 0 1 0 12,9 Z</Geometry>
+        <Geometry x:Key="IconRun">M12,3 A9,9 0 1 0 12,21 A9,9 0 1 0 12,3 Z M10,8.5 L15.5,12 L10,15.5 Z</Geometry>
+        <Geometry x:Key="IconSend">M6,3 H14 L18,7 V12 M14,3 V7 H18 M6,3 V21 H12 M15,18 H22 M19,15 L22,18 L19,21</Geometry>
+        <Geometry x:Key="IconQuiz">M5,3 H19 V21 H5 Z M8,8 L9.5,9.5 L12,7 M14,8.5 H17 M8,14 L9.5,15.5 L12,13 M14,14.5 H17</Geometry>
+        <Geometry x:Key="IconPower">M12,3 V11 M7.5,6 A7.5,7.5 0 1 0 16.5,6</Geometry>
+        <Geometry x:Key="IconCheck">M5,12.5 L10,17.5 L19,7</Geometry>
+        <Geometry x:Key="IconCross">M6,6 L18,18 M18,6 L6,18</Geometry>
 
         <Style TargetType="local:ToolButton">
             <Setter Property="Background" Value="Transparent" />

@@ -18,6 +18,7 @@ public partial class SettingsWindow : Window
     public SettingsWindow(TeacherController controller)
     {
         InitializeComponent();
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height - 20); // 1366×768 screens
         _ctl = controller;
         _s = controller.Settings;
 
@@ -30,6 +31,9 @@ public partial class SettingsWindow : Window
         Quality.ItemsSource = TeacherSettings.Presets;
         Quality.SelectedItem = _s.Preset;
         Multicast.IsChecked = _s.Multicast;
+        Thumbnails.IsChecked = _s.Thumbnails;
+        ThumbSeconds.ItemsSource = new[] { 2, 3, 5, 10, 20 };
+        ThumbSeconds.SelectedItem = new[] { 2, 3, 5, 10, 20 }.Contains(_s.ThumbnailSeconds) ? _s.ThumbnailSeconds : 3;
 
         AlwaysClose.Text = string.Join(Environment.NewLine, _s.AlwaysClose);
         ProtectedApps.Text = string.Join(Environment.NewLine, _s.ProtectedApps);
@@ -72,6 +76,9 @@ public partial class SettingsWindow : Window
         _s.LockFontSize = LockFontSize.Value;
         _s.StreamQuality = (Quality.SelectedItem as StreamPreset)?.Key ?? "medium";
         _s.Multicast = Multicast.IsChecked == true;
+        bool thumbsChanged = _s.Thumbnails != (Thumbnails.IsChecked == true) || _s.ThumbnailSeconds != (int)ThumbSeconds.SelectedItem;
+        _s.Thumbnails = Thumbnails.IsChecked == true;
+        _s.ThumbnailSeconds = (int)ThumbSeconds.SelectedItem;
         _s.AlwaysClose = Lines(AlwaysClose.Text);
         _s.ProtectedApps = Lines(ProtectedApps.Text);
         _s.LockAfterClean = LockAfterClean.IsChecked == true;
@@ -92,6 +99,7 @@ public partial class SettingsWindow : Window
         }
 
         _s.Save();
+        if (thumbsChanged) _ctl.ApplyThumbnails();
         if (needsRestart) Dialogs.Info("أعد تشغيل البرنامج لتطبيق كلمة سر القسم أو اسم الحاسوب الجديد.");
         DialogResult = true;
     }

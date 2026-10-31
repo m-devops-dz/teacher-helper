@@ -1,0 +1,275 @@
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+using TeacherHelper.Shared;
+
+namespace TeacherHelper.Teacher;
+
+/// <summary>"Run" dialog: website, program, folder or command line, with the recently used ones.</summary>
+sealed class RunDialog : Window
+{
+    sealed class KindInfo
+    {
+        public KindInfo(string kind, string label, string hint)
+        {
+            Kind = kind;
+            Label = label;
+            Hint = hint;
+        }
+
+        public string Kind { get; }
+        public string Label { get; }
+        public string Hint { get; }
+    }
+
+    static readonly KindInfo[] Kinds =
+    {
+        new(RunKind.Website, "موقع ويب", "مثال: www.google.com أو عنوان موقع على خادم المدرسة 192.168.1.10/tp"),
+        new(RunKind.Program, "برنامج", "مسار البرنامج على حاسوب التلميذ، مثال: C:\\Program Files\\Scratch 3\\Scratch 3.exe أو اسم مثل winword / notepad / calc"),
+        new(RunKind.Folder, "مجلد", "مسار المجلد على حاسوب التلميذ، مثال: D:\\TP أو %USERPROFILE%\\Desktop"),
+        new(RunKind.Command, "أمر", "يُنفَّذ بـ cmd /c بصلاحيات التلميذ، مثال: start winword \"%USERPROFILE%\\Desktop\\tp.docx\""),
+    };
+
+    readonly List<RunPayload> _recent;
+    readonly List<RadioButton> _kinds = new();
+    readonly ComboBox _target = new() { IsEditable = true, FontSize = 14, Margin = new Thickness(0, 4, 0, 4), FlowDirection = FlowDirection.LeftToRight };
+    readonly TextBox _args = new() { FontSize = 14, Margin = new Thickness(0, 4, 0, 4), FlowDirection = FlowDirection.LeftToRight };
+    readonly StackPanel _argsPanel = new();
+    readonly TextBlock _hint = new() { Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
+    readonly Button _browse = new() { Content = "استعراض...", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 4, 8, 4) };
+
+    RunDialog(Window owner, List<RunPayload> recent, string targets)
+    {
+        _recent = recent;
+        Title = "تشغيل على حواسيب التلاميذ";
+        Owner = owner;
+        Width = 600;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        FlowDirection = FlowDirection.RightToLeft;
+        ShowInTaskbar = false;
+        FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
+        FontSize = 13;
+
+        var kinds = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 10) };
+        foreach (var k in Kinds)
+        {
+            var rb = new RadioButton { Content = k.Label, Tag = k.Kind, GroupName = "kind", Margin = new Thickness(0, 0, 18, 0), FontSize = 14 };
+            rb.Checked += (_, _) => KindChanged();
+            _kinds.Add(rb);
+            kinds.Children.Add(rb);
+        }
+
+        var targetRow = new DockPanel();
+        DockPanel.SetDock(_browse, Dock.Right);
+        targetRow.Children.Add(_browse);
+        targetRow.Children.Add(_target);
+        _browse.Click += (_, _) => Browse();
+
+        _argsPanel.Children.Add(new TextBlock { Text = "وسائط البرنامج (اختياري):" });
+        _argsPanel.Children.Add(_args);
+
+        var run = new Button { Content = "تشغيل", IsDefault = true, Width = 100, Padding = new Thickness(0, 5, 0, 5) };
+        var cancel = new Button { Content = "إلغاء", IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
+        run.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(_target.Text)) { _target.Focus(); return; }
+            DialogResult = true;
+        };
+
+        Content = new StackPanel
+        {
+            Margin = new Thickness(16),
+            Children =
+            {
+                new TextBlock { Text = "سيُشغَّل على: " + targets, FontWeight = FontWeights.SemiBold },
+                kinds,
+                new TextBlock { Text = "العنوان / المسار / الأمر:" },
+                targetRow,
+                _hint,
+                _argsPanel,
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Children = { run, cancel } },
+            },
+        };
+
+        _kinds[0].IsChecked = true;
+        if (recent.Count > 0) _kinds.First(r => (string)r.Tag == recent[0].Kind).IsChecked = true;
+        Loaded += (_, _) => _target.Focus();
+    }
+
+    string Kind => (string)_kinds.First(r => r.IsChecked == true).Tag;
+
+    void KindChanged()
+    {
+        var kind = Kind;
+        _hint.Text = Kinds.First(k => k.Kind == kind).Hint;
+        _browse.Visibility = kind is RunKind.Program or RunKind.Folder ? Visibility.Visible : Visibility.Collapsed;
+        _argsPanel.Visibility = kind == RunKind.Program ? Visibility.Visible : Visibility.Collapsed;
+        _target.ItemsSource = _recent.Where(r => r.Kind == kind).Select(r => r.Target).Distinct().ToList();
+        var last = _recent.FirstOrDefault(r => r.Kind == kind);
+        _target.Text = last?.Target ?? "";
+        _args.Text = last?.Arguments ?? "";
+    }
+
+    /// <summary>Browses the teacher PC: fine when the students have the same path (same software image).</summary>
+    void Browse()
+    {
+        if (Kind == RunKind.Program)
+        {
+            var dlg = new OpenFileDialog { Filter = "برامج|*.exe;*.bat;*.cmd;*.lnk|كل الملفات|*.*" };
+            if (dlg.ShowDialog(this) == true) _target.Text = dlg.FileName;
+        }
+        else
+        {
+            using var dlg = new System.Windows.Forms.FolderBrowserDialog();
+            if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK) _target.Text = dlg.SelectedPath;
+        }
+    }
+
+    public static RunPayload? Ask(Window owner, List<RunPayload> recent, string targets)
+    {
+        var dlg = new RunDialog(owner, recent, targets);
+        if (dlg.ShowDialog() != true) return null;
+        return new RunPayload
+        {
+            Kind = dlg.Kind,
+            Target = dlg._target.Text.Trim(),
+            Arguments = dlg.Kind == RunKind.Program && dlg._args.Text.Trim().Length > 0 ? dlg._args.Text.Trim() : null,
+        };
+    }
+}
+
+/// <summary>Choice made in <see cref="SendFilesDialog"/>.</summary>
+sealed class FileSendRequest
+{
+    public List<string> Paths { get; } = new();
+    public string Destination { get; set; } = FileDestination.Desktop;
+    public bool Overwrite { get; set; }
+}
+
+/// <summary>Picks the files and where they go on the student PCs.</summary>
+sealed class SendFilesDialog : Window
+{
+    readonly ListBox _files = new() { Height = 150, Margin = new Thickness(0, 4, 0, 4), FlowDirection = FlowDirection.LeftToRight };
+    readonly TextBlock _total = new() { Foreground = System.Windows.Media.Brushes.Gray };
+    readonly RadioButton _desktop = new() { Content = "سطح المكتب", GroupName = "dest", Margin = new Thickness(0, 4, 0, 4) };
+    readonly RadioButton _folder = new() { Content = "المجلد:", GroupName = "dest", VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox _folderPath = new() { Margin = new Thickness(8, 4, 0, 4), FlowDirection = FlowDirection.LeftToRight };
+    readonly CheckBox _overwrite = new() { Content = "استبدال الملفات الموجودة بنفس الاسم (وإلا تُحفظ باسم «ملف (2)»)", Margin = new Thickness(0, 8, 0, 0) };
+
+    SendFilesDialog(Window owner, TeacherSettings settings, string targets, IEnumerable<string> initial)
+    {
+        Title = "إرسال ملفات إلى التلاميذ";
+        Owner = owner;
+        Width = 600;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        FlowDirection = FlowDirection.RightToLeft;
+        ShowInTaskbar = false;
+        FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
+        FontSize = 13;
+        AllowDrop = true;
+        Drop += (_, e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] dropped) Add(dropped);
+        };
+
+        var add = new Button { Content = "إضافة ملفات...", Padding = new Thickness(10, 3, 10, 3) };
+        var remove = new Button { Content = "إزالة", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
+        add.Click += (_, _) =>
+        {
+            var dlg = new OpenFileDialog { Multiselect = true, Filter = "كل الملفات|*.*" };
+            if (dlg.ShowDialog(this) == true) Add(dlg.FileNames);
+        };
+        remove.Click += (_, _) =>
+        {
+            foreach (var f in _files.SelectedItems.Cast<string>().ToList()) _files.Items.Remove(f);
+            UpdateTotal();
+        };
+
+        _folderPath.Text = settings.FileDestination == FileDestination.Desktop ? @"D:\TP" : settings.FileDestination;
+        (settings.FileDestination == FileDestination.Desktop ? _desktop : _folder).IsChecked = true;
+        _folderPath.GotFocus += (_, _) => _folder.IsChecked = true;
+        _overwrite.IsChecked = settings.FileOverwrite;
+        var folderRow = new DockPanel();
+        DockPanel.SetDock(_folder, Dock.Left);
+        folderRow.Children.Add(_folder);
+        folderRow.Children.Add(_folderPath);
+
+        var send = new Button { Content = "إرسال", IsDefault = true, Width = 100, Padding = new Thickness(0, 5, 0, 5) };
+        var cancel = new Button { Content = "إلغاء", IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
+        send.Click += (_, _) =>
+        {
+            if (_files.Items.Count == 0) return;
+            if (_folder.IsChecked == true && !System.IO.Path.IsPathRooted(Environment.ExpandEnvironmentVariables(_folderPath.Text.Trim())))
+            {
+                Dialogs.Warn("اكتب مساراً كاملاً للمجلد، مثل D:\\TP");
+                return;
+            }
+            DialogResult = true;
+        };
+
+        Content = new StackPanel
+        {
+            Margin = new Thickness(16),
+            Children =
+            {
+                new TextBlock { Text = "إلى: " + targets, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) },
+                new TextBlock { Text = "الملفات (يمكنك سحبها وإفلاتها هنا):" },
+                _files,
+                new DockPanel { Children = { Docked(new StackPanel { Orientation = Orientation.Horizontal, Children = { add, remove } }, Dock.Right), _total } },
+                new TextBlock { Text = "مكان الحفظ عند التلميذ:", Margin = new Thickness(0, 12, 0, 0) },
+                _desktop,
+                folderRow,
+                new TextBlock
+                {
+                    Text = "يُنشأ المجلد إن لم يكن موجوداً. الحواسيب غير المتصلة تستلم الملفات عند اتصالها، والإرسال المنقطع يُستأنف تلقائياً.",
+                    Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap, FontSize = 12,
+                },
+                _overwrite,
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0), Children = { send, cancel } },
+            },
+        };
+        Add(initial);
+    }
+
+    static UIElement Docked(UIElement e, Dock dock)
+    {
+        DockPanel.SetDock(e, dock);
+        return e;
+    }
+
+    void Add(IEnumerable<string> paths)
+    {
+        foreach (var p in paths)
+        {
+            if (File.Exists(p) && !_files.Items.Contains(p)) _files.Items.Add(p);
+            else if (Directory.Exists(p)) Dialogs.Warn($"«{System.IO.Path.GetFileName(p)}» مجلد: اضغطه أولاً في ملف ZIP ثم أرسل الملف.");
+        }
+        UpdateTotal();
+    }
+
+    void UpdateTotal()
+    {
+        long size = _files.Items.Cast<string>().Sum(f => new FileInfo(f).Length);
+        _total.Text = $"{_files.Items.Count} ملف — {size / 1048576.0:0.##} م.ب";
+    }
+
+    public static FileSendRequest? Ask(Window owner, TeacherSettings settings, string targets, IEnumerable<string>? initial = null)
+    {
+        var dlg = new SendFilesDialog(owner, settings, targets, initial ?? Enumerable.Empty<string>());
+        if (dlg.ShowDialog() != true) return null;
+        var request = new FileSendRequest
+        {
+            Destination = dlg._desktop.IsChecked == true ? FileDestination.Desktop : dlg._folderPath.Text.Trim(),
+            Overwrite = dlg._overwrite.IsChecked == true,
+        };
+        request.Paths.AddRange(dlg._files.Items.Cast<string>());
+        settings.FileDestination = request.Destination;
+        settings.FileOverwrite = request.Overwrite;
+        settings.Save();
+        return request;
+    }
+}

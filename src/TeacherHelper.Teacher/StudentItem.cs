@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Windows.Media;
 using TeacherHelper.Shared;
 
 namespace TeacherHelper.Teacher;
@@ -24,16 +25,48 @@ public abstract class ObservableObject : INotifyPropertyChanged
 
 public enum StudentStateKind { Offline, Online, Locked, Viewing }
 
-/// <summary>One student PC tile.</summary>
+/// <summary>One student PC tile. A PC is recognised by its MAC address (names and IPs can change).</summary>
 public sealed class StudentItem : ObservableObject
 {
-    string? _alias, _ip, _user, _note;
+    string _pcName;
+    string? _alias, _ip, _user, _note, _progress, _mac;
     bool _online, _locked, _viewing;
     string? _transport;
+    DateTime? _lastSeen;
+    ImageSource? _thumbnail;
 
-    public StudentItem(string pcName) => PcName = pcName;
+    public StudentItem(string pcName, string? mac)
+    {
+        _pcName = pcName;
+        _mac = mac;
+    }
 
-    public string PcName { get; }
+    public string PcName
+    {
+        get => _pcName;
+        set { if (Set(ref _pcName, value)) Raise(nameof(DisplayName), nameof(ToolTipText)); }
+    }
+
+    /// <summary>"AA-BB-CC-DD-EE-FF" of the network card used to reach the teacher; null for PCs saved by v1.1.</summary>
+    public string? Mac { get => _mac; set { if (Set(ref _mac, value)) Raise(nameof(ToolTipText)); } }
+
+    public DateTime? LastSeen { get => _lastSeen; set { if (Set(ref _lastSeen, value)) Raise(nameof(ToolTipText)); } }
+
+    public string ToolTipText => string.Join(Environment.NewLine, new[]
+    {
+        PcName,
+        string.IsNullOrEmpty(Mac) ? null : "MAC: " + Mac,
+        // Invariant: Arabic Windows may use the Hijri calendar (1448/05/20) for the current culture.
+        LastSeen is { } seen ? "آخر اتصال: " + seen.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null,
+    }.Where(s => s is not null));
+
+    /// <summary>Last screen picture sent by the PC (null = none yet / thumbnails off).</summary>
+    public ImageSource? Thumbnail { get => _thumbnail; set { if (Set(ref _thumbnail, value)) RaiseState(); } }
+
+    public bool ShowThumbnail => Thumbnail is not null && Online && !Viewing;
+
+    /// <summary>Running task shown on the tile (file transfer progress...).</summary>
+    public string? Progress { get => _progress; set => Set(ref _progress, value); }
 
     public string? Alias
     {
@@ -80,6 +113,9 @@ public sealed class StudentItem : ObservableObject
     internal bool DesiredLocked { get; set; }
     internal bool DesiredViewing { get; set; }
 
+    /// <summary>File offers not finished yet; offered again when the PC comes back.</summary>
+    internal Dictionary<string, FileOfferPayload> PendingFiles { get; } = new();
+
     internal void ApplyState(StudentState s)
     {
         Locked = s.Locked;
@@ -88,7 +124,41 @@ public sealed class StudentItem : ObservableObject
         LockImageHash = s.LockImageHash;
     }
 
-    void RaiseState() => Raise(nameof(State), nameof(StateText));
+    void RaiseState() => Raise(nameof(State), nameof(StateText), nameof(ShowThumbnail));
+}
+
+/// <summary>Tile order chosen by the teacher.</summary>
+public static class StudentSort
+{
+    public const string Name = "name";
+    public const string Ip = "ip";
+    public const string User = "user";
+
+    public static IComparer<StudentItem> For(string sortBy) => sortBy switch
+    {
+        Ip => Comparer<StudentItem>.Create((a, b) => Then(CompareIp(a.Ip, b.Ip), a, b)),
+        User => Comparer<StudentItem>.Create((a, b) => Then(Last(a.User, b.User, NaturalComparer.Instance.Compare(a.User, b.User)), a, b)),
+        _ => Comparer<StudentItem>.Create((a, b) => NaturalComparer.Instance.Compare(a.DisplayName, b.DisplayName)),
+    };
+
+    static int Then(int first, StudentItem a, StudentItem b) =>
+        first != 0 ? first : NaturalComparer.Instance.Compare(a.DisplayName, b.DisplayName);
+
+    /// <summary>PCs without the value (never connected) go to the end.</summary>
+    static int Last(string? a, string? b, int otherwise) =>
+        string.IsNullOrEmpty(a) == string.IsNullOrEmpty(b) ? otherwise : string.IsNullOrEmpty(a) ? 1 : -1;
+
+    /// <summary>192.168.1.9 before 192.168.1.10.</summary>
+    static int CompareIp(string? a, string? b)
+    {
+        bool okA = System.Net.IPAddress.TryParse(a ?? "", out var ipA), okB = System.Net.IPAddress.TryParse(b ?? "", out var ipB);
+        if (!okA || !okB) return okA == okB ? 0 : okA ? -1 : 1;
+        var x = ipA!.GetAddressBytes();
+        var y = ipB!.GetAddressBytes();
+        for (int i = 0; i < Math.Min(x.Length, y.Length); i++)
+            if (x[i] != y[i]) return x[i].CompareTo(y[i]);
+        return x.Length.CompareTo(y.Length);
+    }
 }
 
 /// <summary>Sorts "PC-2" before "PC-10".</summary>

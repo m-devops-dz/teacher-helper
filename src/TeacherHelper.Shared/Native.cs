@@ -81,6 +81,9 @@ public static class Native
     public static extern uint GetCurrentThreadId();
 
     [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
     public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
 
     [DllImport("dwmapi.dll")]

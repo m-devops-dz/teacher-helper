@@ -21,6 +21,8 @@ sealed class TeacherLink
     volatile IPAddress? _discovered;
     volatile int _discoveredPort = Ports.Control;
     volatile SecureChannel? _channel;
+    readonly object _sendGate = new();
+    Task _sendTail = Task.FromResult(0);
 
     public TeacherLink(ClassFile cls, Dispatcher ui)
     {
@@ -46,15 +48,19 @@ sealed class TeacherLink
         _ = Task.Run(ConnectLoopAsync);
     }
 
+    /// <summary>Queued, in order (a quiz answer changed twice must arrive in the order it was given).</summary>
     public void Send(string type, object? payload = null)
     {
         var ch = _channel;
         if (ch is null) return;
-        _ = Task.Run(async () =>
+        lock (_sendGate)
         {
-            try { await ch.SendAsync(type, payload); }
-            catch (Exception ex) { Log.Error($"Send {type} failed", ex); }
-        });
+            _sendTail = _sendTail.ContinueWith(async _ =>
+            {
+                try { await ch.SendAsync(type, payload).ConfigureAwait(false); }
+                catch (Exception ex) { Log.Error($"Send {type} failed", ex); }
+            }, TaskScheduler.Default).Unwrap();
+        }
     }
 
     async Task DiscoveryLoopAsync()

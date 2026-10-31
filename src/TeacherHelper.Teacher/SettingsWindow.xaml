@@ -85,6 +85,19 @@
                     </StackPanel>
                 </GroupBox>
 
+                <GroupBox Header="صور شاشات التلاميذ">
+                    <StackPanel>
+                        <CheckBox x:Name="Thumbnails" Content="عرض صورة مصغرة لشاشة كل تلميذ في القائمة" Margin="0,4,0,6" />
+                        <DockPanel>
+                            <TextBlock Text="التحديث كل" VerticalAlignment="Center" />
+                            <ComboBox x:Name="ThumbSeconds" Width="70" Margin="8,0" />
+                            <TextBlock Text="ثانية" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
+                                   Text="تُرسل الصورة فقط عندما تتغير الشاشة (حوالي 20 ك.ب)، وتتوقف أثناء عرض شاشتك. على شبكة ويفي ضعيفة اختر مدة أطول." />
+                    </StackPanel>
+                </GroupBox>
+
                 <GroupBox Header="تنظيف سطح المكتب">
                     <StackPanel>
                         <TextBlock Style="{StaticResource Hint}"
