@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -25,7 +25,7 @@ sealed class TeacherLink
     public TeacherLink(ClassFile cls, Dispatcher ui)
     {
         _key = Crypto.DeriveClassKey(cls.ClassPassword);
-        _fixedHost = string.IsNullOrWhiteSpace(cls.TeacherHost) ? null : cls.TeacherHost.Trim();
+        _fixedHost = string.IsNullOrWhiteSpace(cls.TeacherHost) ? null : cls.TeacherHost!.Trim();
         _ui = ui;
     }
 
@@ -89,7 +89,8 @@ sealed class TeacherLink
     {
         while (true)
         {
-            var (host, port) = await ResolveTeacherAsync();
+            int port = _fixedHost is null ? _discoveredPort : Ports.Control;
+            var host = await ResolveTeacherAsync();
             if (host is null)
             {
                 await Task.Delay(1000);
@@ -119,26 +120,25 @@ sealed class TeacherLink
         }
     }
 
-    async Task<(IPAddress? Host, int Port)> ResolveTeacherAsync()
+    async Task<IPAddress?> ResolveTeacherAsync()
     {
-        if (_fixedHost is null) return (_discovered, _discoveredPort);
-        if (IPAddress.TryParse(_fixedHost, out var ip)) return (ip, Ports.Control);
+        if (_fixedHost is null) return _discovered;
+        if (IPAddress.TryParse(_fixedHost, out var ip)) return ip;
         try
         {
             var all = await Dns.GetHostAddressesAsync(_fixedHost);
-            return (all.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork), Ports.Control);
+            return all.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
         }
         catch
         {
-            return (null, 0);
+            return null;
         }
     }
 
     async Task RunSessionAsync(IPAddress host, int port)
     {
         using var tcp = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
-            await tcp.ConnectAsync(host, port, cts.Token);
+        await NetUtil.ConnectAsync(tcp, host, port, TimeSpan.FromSeconds(5));
 
         var ch = new SecureChannel(tcp.GetStream(), _key, isTeacher: false);
         var challenge = await ch.ReceiveRawAsync(TimeSpan.FromSeconds(10));

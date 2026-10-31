@@ -13,7 +13,6 @@
             <MenuItem Header="فتح القفل" Click="Unlock_Click" />
             <MenuItem Header="عرض شاشتي على المحدد" Click="Share_Click" />
             <MenuItem Header="تنظيف سطح المكتب" Click="Clean_Click" />
-            <MenuItem Header="إقران مع Sunshine" Click="Pair_Click" />
             <Separator />
             <MenuItem Header="إعادة تسمية..." Click="Rename_Click" />
             <MenuItem Header="حذف من القائمة (غير المتصل فقط)" Click="Forget_Click" />
@@ -35,14 +34,19 @@
         <Border Grid.Column="0" Background="{StaticResource SidebarBrush}">
             <DockPanel LastChildFill="False">
                 <Border DockPanel.Dock="Top" Height="96">
-                    <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="40" Foreground="White"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <local:IconView Data="{StaticResource IconHome}" Width="44" Height="44" />
                 </Border>
                 <Border DockPanel.Dock="Top" Background="#5A5A5A">
-                    <Button Style="{StaticResource SideButton}" Content="&#xE8A9;" ToolTip="الحواسيب" />
+                    <Button Style="{StaticResource SideButton}" ToolTip="الحواسيب">
+                        <local:IconView Data="{StaticResource IconGrid}" />
+                    </Button>
                 </Border>
-                <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" Content="&#xE713;" ToolTip="الإعدادات" Click="Settings_Click" />
-                <Button DockPanel.Dock="Bottom" Style="{StaticResource SideButton}" Content="&#xE946;" ToolTip="حول البرنامج" Click="About_Click" Margin="0,0,0,10" />
+                <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" ToolTip="الإعدادات" Click="Settings_Click">
+                    <local:IconView Data="{StaticResource IconGear}" />
+                </Button>
+                <Button DockPanel.Dock="Bottom" Style="{StaticResource SideButton}" ToolTip="حول البرنامج" Click="About_Click" Margin="0,0,0,10">
+                    <local:IconView Data="{StaticResource IconInfo}" />
+                </Button>
             </DockPanel>
         </Border>
 
@@ -58,23 +62,19 @@
             <Border Grid.Row="0" Background="White" BorderBrush="#8A8A8A" BorderThickness="0,0,0,4" Padding="12,8">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <local:ToolButton Content="الإعدادات" Glyph="&#xE713;" GlyphBrush="#7A7A7A" Click="Settings_Click" />
-                        <local:ToolButton Content="Sunshine" Glyph="&#xE7F4;" GlyphBrush="#E8743B" Click="SunshineUi_Click"
-                                          ToolTip="فتح صفحة إعدادات Sunshine" />
+                        <local:ToolButton Content="الإعدادات" Icon="{StaticResource IconGear}" GlyphBrush="#7A7A7A" Click="Settings_Click" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal">
-                        <local:ToolButton Content="قفل" Glyph="&#xE72E;" Click="Lock_Click" ToolTip="قفل شاشات المحدد (أو الكل)" />
-                        <local:ToolButton Content="فتح القفل" Glyph="&#xE785;" Click="Unlock_Click" />
+                        <local:ToolButton Content="قفل" Icon="{StaticResource IconLock}" Click="Lock_Click" ToolTip="قفل شاشات المحدد (أو الكل)" />
+                        <local:ToolButton Content="فتح القفل" Icon="{StaticResource IconUnlock}" Click="Unlock_Click" />
                         <Rectangle Width="1" Fill="#DDDDDD" Margin="8,4" />
-                        <local:ToolButton x:Name="ShareButton" Content="عرض شاشتي" Glyph="&#xE7F4;" GlyphBrush="#E8743B"
+                        <local:ToolButton x:Name="ShareButton" Content="عرض شاشتي" Icon="{StaticResource IconMonitor}" GlyphBrush="#E8743B"
                                           Click="Share_Click" ToolTip="عرض شاشة الأستاذ على حواسيب التلاميذ بملء الشاشة" />
-                        <local:ToolButton x:Name="StopShareButton" Content="إيقاف العرض" Glyph="&#xE71A;" GlyphBrush="#D9534F"
+                        <local:ToolButton x:Name="StopShareButton" Content="إيقاف العرض" Icon="{StaticResource IconStop}" GlyphBrush="#D9534F"
                                           Click="StopShare_Click" />
                         <Rectangle Width="1" Fill="#DDDDDD" Margin="8,4" />
-                        <local:ToolButton Content="تنظيف سطح المكتب" Glyph="&#xE74D;" GlyphBrush="#F5A623" Click="Clean_Click"
+                        <local:ToolButton Content="تنظيف سطح المكتب" Icon="{StaticResource IconTrash}" GlyphBrush="#F5A623" Click="Clean_Click"
                                           ToolTip="إغلاق كل البرامج ونوافذ المستكشف عند التلاميذ (للفوج التالي)" />
-                        <local:ToolButton x:Name="PairButton" Content="إقران الحواسيب" Glyph="&#xE71B;" GlyphBrush="#3BB273"
-                                          Click="Pair_Click" ToolTip="إقران Moonlight على حواسيب التلاميذ مع Sunshine (مرة واحدة)" />
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -139,9 +139,7 @@
                                 <StackPanel>
                                     <Grid Height="{Binding DataContext.TileHeight, RelativeSource={RelativeSource AncestorType=ListBox}}" Margin="4,4,4,0">
                                         <Border x:Name="ScreenBg" Background="{StaticResource OnlineScreen}" />
-                                        <Viewbox Margin="0,14,0,18" MaxHeight="64">
-                                            <TextBlock x:Name="Glyph" Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" Foreground="White" />
-                                        </Viewbox>
+                                        <local:IconView x:Name="Glyph" Data="{StaticResource IconMonitor}" Margin="0,16,0,20" MaxHeight="60" />
                                         <Border Background="#99000000" CornerRadius="9" Padding="8,2" Margin="6"
                                                 HorizontalAlignment="Left" VerticalAlignment="Top">
                                             <TextBlock Text="{Binding StateText}" Foreground="White" FontSize="11" />
@@ -170,12 +168,12 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding State}" Value="Locked">
                                     <Setter TargetName="ScreenBg" Property="Background" Value="#2E2E2E" />
-                                    <Setter TargetName="Glyph" Property="Text" Value="&#xE72E;" />
-                                    <Setter TargetName="Glyph" Property="Foreground" Value="#F5A623" />
+                                    <Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconLock}" />
+                                    <Setter TargetName="Glyph" Property="Brush" Value="#F5A623" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding State}" Value="Viewing">
                                     <Setter TargetName="ScreenBg" Property="Background" Value="#5B3FA8" />
-                                    <Setter TargetName="Glyph" Property="Text" Value="&#xE890;" />
+                                    <Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconEye}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
@@ -187,9 +185,15 @@
                            Text="لا توجد حواسيب بعد.&#x0a;شغّل برنامج التلميذ على حواسيب القسم وستظهر هنا تلقائياً." />
 
                 <StackPanel Grid.Column="1" Margin="12,6,16,0">
-                    <Button Style="{StaticResource SquareButton}" Content="&#xE8A3;" ToolTip="تكبير" Click="ZoomIn_Click" />
-                    <Button Style="{StaticResource SquareButton}" Content="&#xE71F;" ToolTip="تصغير" Click="ZoomOut_Click" />
-                    <Button Style="{StaticResource SquareButton}" Content="&#xE73F;" ToolTip="ملاءمة الشاشة" Click="ZoomFit_Click" />
+                    <Button Style="{StaticResource SquareButton}" ToolTip="تكبير" Click="ZoomIn_Click">
+                        <local:IconView Data="{StaticResource IconZoomIn}" />
+                    </Button>
+                    <Button Style="{StaticResource SquareButton}" ToolTip="تصغير" Click="ZoomOut_Click">
+                        <local:IconView Data="{StaticResource IconZoomOut}" />
+                    </Button>
+                    <Button Style="{StaticResource SquareButton}" ToolTip="ملاءمة الشاشة" Click="ZoomFit_Click">
+                        <local:IconView Data="{StaticResource IconFit}" />
+                    </Button>
                 </StackPanel>
             </Grid>
 
@@ -202,14 +206,14 @@
                                 <Style TargetType="Ellipse">
                                     <Setter Property="Fill" Value="#D9534F" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SunshineOk}" Value="True">
+                                        <DataTrigger Binding="{Binding CasterOk}" Value="True">
                                             <Setter Property="Fill" Value="#3BB273" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Ellipse.Style>
                         </Ellipse>
-                        <TextBlock Text="{Binding SunshineText}" />
+                        <TextBlock Text="{Binding CasterText}" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="{Binding CountText}" FontWeight="SemiBold" />

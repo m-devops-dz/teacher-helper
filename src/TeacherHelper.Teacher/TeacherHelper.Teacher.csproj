@@ -2,8 +2,8 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>TeacherHelper.Teacher</RootNamespace>
     <AssemblyName>TeacherHelper.Teacher</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -12,10 +12,6 @@
 
   <ItemGroup>
     <Resource Include="..\..\assets\teacher.ico" Link="teacher.ico" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\TeacherHelper.Shared\TeacherHelper.Shared.csproj" />
   </ItemGroup>
 
 </Project>

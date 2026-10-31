@@ -7,7 +7,7 @@ public static class Native
 {
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040;
-    public const int WH_KEYBOARD_LL = 13;
+    public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
     public const int GWL_EXSTYLE = -20;
     public const long WS_EX_TOOLWINDOW = 0x00000080;
     public const uint GW_OWNER = 4;
@@ -16,6 +16,7 @@ public static class Native
     public const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
     public const int SW_RESTORE = 9;
 
+    /// <summary>Callback for both low-level keyboard and mouse hooks.</summary>
     public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -96,24 +97,26 @@ public static class Native
         DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
 
     /// <summary>Visible, un-owned, non-tool, non-cloaked top-level windows with a title: what a user sees as "open windows".</summary>
-    public static List<(IntPtr Hwnd, int Pid)> GetAppWindows()
+    public static List<AppWindow> GetAppWindows()
     {
-        var list = new List<(IntPtr, int)>();
+        var list = new List<AppWindow>();
         EnumWindows((h, _) =>
         {
             if (IsWindowVisible(h)
                 && GetWindow(h, GW_OWNER) == IntPtr.Zero
-                && (GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64() & WS_EX_TOOLWINDOW) == 0
+                && (GetExStyle(h) & WS_EX_TOOLWINDOW) == 0
                 && GetWindowTextLength(h) > 0
                 && !IsCloaked(h))
             {
                 GetWindowThreadProcessId(h, out uint pid);
-                list.Add((h, (int)pid));
+                list.Add(new AppWindow(h, (int)pid));
             }
             return true;
         }, IntPtr.Zero);
         return list;
     }
+
+    static long GetExStyle(IntPtr hWnd) => GetWindowLongPtr(hWnd, GWL_EXSTYLE).ToInt64();
 
     public static void MakeTopmost(IntPtr hWnd) =>
         SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -131,4 +134,17 @@ public static class Native
         SetForegroundWindow(hWnd);
         if (attached) AttachThreadInput(me, fgThread, false);
     }
+}
+
+/// <summary>A visible top-level window and the process that owns it.</summary>
+public readonly struct AppWindow
+{
+    public AppWindow(IntPtr hwnd, int pid)
+    {
+        Hwnd = hwnd;
+        Pid = pid;
+    }
+
+    public IntPtr Hwnd { get; }
+    public int Pid { get; }
 }

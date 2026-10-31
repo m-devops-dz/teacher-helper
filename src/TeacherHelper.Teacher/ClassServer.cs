@@ -25,7 +25,7 @@ sealed class StudentSession
     public HelloPayload Hello { get; }
     public IPAddress RemoteIp { get; }
 
-    /// <summary>The teacher address this student reached us on — what Moonlight must connect to.</summary>
+    /// <summary>The teacher address this student reached us on — where it fetches the unicast screen stream.</summary>
     public IPAddress LocalIp { get; }
 
     public bool Closed { get; private set; }
@@ -110,12 +110,12 @@ sealed class ClassServer
             tcp.NoDelay = true;
             var ch = new SecureChannel(tcp.GetStream(), _key, isTeacher: true);
             var teacherNonce = Crypto.NewNonce();
-            await ch.SendAsync(MsgType.Challenge, new ChallengePayload(teacherNonce, _teacherName));
+            await ch.SendAsync(MsgType.Challenge, new ChallengePayload { Nonce = teacherNonce, TeacherName = _teacherName });
 
             var first = await ch.ReceiveRawAsync(TimeSpan.FromSeconds(10));
             if (first.T != MsgType.Hello || string.IsNullOrEmpty(first.N))
                 throw new InvalidDataException("Expected hello");
-            ch.EstablishSession(teacherNonce, first.N);
+            ch.EstablishSession(teacherNonce, first.N!);
             ch.Verify(first);
 
             session = new StudentSession(tcp, ch, first.Data<HelloPayload>());
@@ -133,13 +133,13 @@ sealed class ClassServer
         }
         catch (Exception ex)
         {
-            var who = session?.Hello.PcName ?? tcp.Client.RemoteEndPoint?.ToString();
+            var who = session?.Hello.PcName ?? "unknown PC"; // the socket may already be closed here
             Log.Info($"Connection with {who} ended: {ex.Message}");
         }
         finally
         {
             session?.Close();
-            tcp.Dispose();
+            tcp.Close();
             if (session is not null)
             {
                 var s = session;
@@ -176,34 +176,13 @@ sealed class ClassServer
     static IEnumerable<IPAddress> BroadcastAddresses()
     {
         yield return IPAddress.Broadcast;
-        foreach (var ip in LocalAddresses(withMask: true))
+        foreach (var ip in NetUtil.LocalAddresses(withMask: true))
         {
             var addr = ip.Address.GetAddressBytes();
             var mask = ip.IPv4Mask.GetAddressBytes();
             var bc = new byte[4];
             for (int i = 0; i < 4; i++) bc[i] = (byte)(addr[i] | ~mask[i]);
             yield return new IPAddress(bc);
-        }
-    }
-
-    public static IEnumerable<UnicastIPAddressInformation> LocalAddresses(bool withMask = false)
-    {
-        NetworkInterface[] nics;
-        try { nics = NetworkInterface.GetAllNetworkInterfaces(); }
-        catch { yield break; }
-
-        foreach (var nic in nics)
-        {
-            if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
-                continue;
-            foreach (var u in nic.GetIPProperties().UnicastAddresses)
-            {
-                if (u.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                if (u.Address.GetAddressBytes() is [169, 254, ..]) continue; // link-local (no DHCP), unreachable
-
-                if (withMask && u.IPv4Mask is null) continue;
-                yield return u;
-            }
         }
     }
 }

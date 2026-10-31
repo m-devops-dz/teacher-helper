@@ -1,7 +1,5 @@
-using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 namespace TeacherHelper.Shared;
 
@@ -23,8 +21,8 @@ public sealed class Envelope
     /// <summary>HMAC signature (base64).</summary>
     public string? H { get; set; }
 
-    public T Data<T>() => JsonSerializer.Deserialize<T>(P, Json.Options)
-        ?? throw new InvalidDataException($"Empty payload for '{this.T}'");
+    public TPayload Data<TPayload>() => Json.Deserialize<TPayload>(P)
+        ?? throw new InvalidDataException($"Empty payload for '{T}'");
 }
 
 /// <summary>
@@ -57,16 +55,16 @@ public sealed class SecureChannel
     public void EstablishSession(string teacherNonce, string studentNonce) =>
         _sessionKey = Crypto.Hmac(_classKey, $"session|{teacherNonce}|{studentNonce}");
 
-    public async Task SendAsync(string type, object? payload = null, string? nonce = null, CancellationToken ct = default)
+    public async Task SendAsync(string type, object? payload = null, string? nonce = null)
     {
         var env = new Envelope
         {
             T = type,
-            P = payload is null ? "{}" : JsonSerializer.Serialize(payload, payload.GetType(), Json.Options),
+            P = payload is null ? "{}" : Json.Serialize(payload),
             N = nonce,
         };
 
-        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+        await _sendLock.WaitAsync().ConfigureAwait(false);
         try
         {
             if (_sessionKey is not null)
@@ -74,12 +72,12 @@ public sealed class SecureChannel
                 env.S = ++_sendSeq;
                 env.H = Sign(_myDir, env);
             }
-            var body = JsonSerializer.SerializeToUtf8Bytes(env, Json.Options);
-            var header = new byte[4];
-            BinaryPrimitives.WriteInt32LittleEndian(header, body.Length);
-            await _stream.WriteAsync(header, ct).ConfigureAwait(false);
-            await _stream.WriteAsync(body, ct).ConfigureAwait(false);
-            await _stream.FlushAsync(ct).ConfigureAwait(false);
+            var body = Encoding.UTF8.GetBytes(Json.Serialize(env));
+            var frame = new byte[4 + body.Length];
+            Buffer.BlockCopy(BitConverter.GetBytes(body.Length), 0, frame, 0, 4); // little-endian on x86/x64
+            Buffer.BlockCopy(body, 0, frame, 4, body.Length);
+            await _stream.WriteAsync(frame, 0, frame.Length).ConfigureAwait(false);
+            await _stream.FlushAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -90,14 +88,11 @@ public sealed class SecureChannel
     /// <summary>Reads one frame without checking the signature (only for the handshake).</summary>
     public async Task<Envelope> ReceiveRawAsync(TimeSpan timeout)
     {
-        using var cts = new CancellationTokenSource(timeout);
-        var header = new byte[4];
-        await _stream.ReadExactlyAsync(header, cts.Token).ConfigureAwait(false);
-        int len = BinaryPrimitives.ReadInt32LittleEndian(header);
+        var header = await ReadExactlyAsync(4, timeout).ConfigureAwait(false);
+        int len = BitConverter.ToInt32(header, 0);
         if (len <= 0 || len > MaxFrame) throw new InvalidDataException($"Bad frame length {len}");
-        var body = new byte[len];
-        await _stream.ReadExactlyAsync(body, cts.Token).ConfigureAwait(false);
-        return JsonSerializer.Deserialize<Envelope>(body, Json.Options) ?? throw new InvalidDataException("Empty frame");
+        var body = await ReadExactlyAsync(len, timeout).ConfigureAwait(false);
+        return Json.Deserialize<Envelope>(Encoding.UTF8.GetString(body)) ?? throw new InvalidDataException("Empty frame");
     }
 
     public async Task<Envelope> ReceiveAsync(TimeSpan timeout)
@@ -115,6 +110,29 @@ public sealed class SecureChannel
         _recvSeq = env.S;
     }
 
+    /// <summary>
+    /// .NET Framework's NetworkStream ignores cancellation once a read has started, so a timeout closes the
+    /// stream instead (the pending read then fails and the connection is re-established).
+    /// </summary>
+    async Task<byte[]> ReadExactlyAsync(int count, TimeSpan timeout)
+    {
+        var buffer = new byte[count];
+        int offset = 0;
+        while (offset < count)
+        {
+            var read = _stream.ReadAsync(buffer, offset, count - offset);
+            if (await Task.WhenAny(read, Task.Delay(timeout)).ConfigureAwait(false) != read)
+            {
+                _stream.Dispose();
+                throw new TimeoutException("No data received in time");
+            }
+            int n = await read.ConfigureAwait(false);
+            if (n == 0) throw new EndOfStreamException("Connection closed");
+            offset += n;
+        }
+        return buffer;
+    }
+
     string Sign(string dir, Envelope env) =>
         Crypto.HmacBase64(_sessionKey!, $"{dir}|{env.S}|{env.T}|{env.N}|{env.P}");
 }
@@ -122,13 +140,25 @@ public sealed class SecureChannel
 /// <summary>UDP discovery beacon sent by the teacher.</summary>
 public static class Beacon
 {
-    sealed record Packet(string C, int P, string N, string H);
+    sealed class Packet
+    {
+        public string C { get; set; } = "";
+        public int P { get; set; }
+        public string N { get; set; } = "";
+        public string H { get; set; } = "";
+    }
 
     public static byte[] Create(byte[] classKey, int port, string teacherName)
     {
         var tag = Crypto.ClassTag(classKey);
-        var sig = Crypto.HmacBase64(classKey, $"beacon|{tag}|{port}|{teacherName}");
-        return JsonSerializer.SerializeToUtf8Bytes(new Packet(tag, port, teacherName, sig), Json.Options);
+        var packet = new Packet
+        {
+            C = tag,
+            P = port,
+            N = teacherName,
+            H = Crypto.HmacBase64(classKey, $"beacon|{tag}|{port}|{teacherName}"),
+        };
+        return Encoding.UTF8.GetBytes(Json.Serialize(packet));
     }
 
     public static bool TryRead(byte[] data, byte[] classKey, out int port, out string teacherName)
@@ -137,7 +167,7 @@ public static class Beacon
         teacherName = "";
         try
         {
-            var p = JsonSerializer.Deserialize<Packet>(data, Json.Options);
+            var p = Json.Deserialize<Packet>(Encoding.UTF8.GetString(data));
             if (p is null || p.C != Crypto.ClassTag(classKey)) return false;
             if (!Crypto.SameText(p.H, Crypto.HmacBase64(classKey, $"beacon|{p.C}|{p.P}|{p.N}"))) return false;
             port = p.P;

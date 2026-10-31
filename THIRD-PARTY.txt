@@ -1,0 +1,10 @@
+Teacher Helper bundles the following third-party software, unmodified:
+
+FFmpeg (ffmpeg.exe on the teacher PC, ffplay.exe on student PCs)
+  Build:   "essentials" build by Gyan Doshi, https://www.gyan.dev/ffmpeg/builds/
+  License: GNU General Public License v3 (the build includes GPL components such as x264)
+  Source:  https://ffmpeg.org/download.html  —  build scripts and versions: https://www.gyan.dev/ffmpeg/builds/
+  FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
+
+Microsoft .NET Framework 4.8 offline installer (ndp48-x86-x64-allos-enu.exe, only used on Windows 7)
+  Redistributed under the Microsoft .NET Framework redistribution terms.

@@ -1,8 +1,10 @@
-﻿; Student PC installer: agent + Moonlight + firewall + start at logon for every user.
+﻿; Student PC installer: agent + ffplay (shows the teacher's screen) + firewall + start at logon for every user.
+; Works on Windows 7 SP1 → 11 (64-bit), fully offline.
 ;
 ; Designed for 15 PCs: put class.json (written by the teacher installer) next to this setup on the USB stick,
 ; then on each PC: double-click -> "Yes" on the Windows prompt -> done. No page, no question.
 ; Without class.json a single page asks for the class password.
+; Windows 7 without .NET 4.5+: ndp48-x86-x64-allos-enu.exe must also be next to the setup.
 ; Fully silent alternative: TeacherHelper-Student-Setup.exe /VERYSILENT /password=CLASS_PASSWORD [/teacher=IP]
 
 #include "common.iss"
@@ -21,57 +23,48 @@ DisableFinishedPage=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=6.1sp1
 OutputDir=..\dist
 OutputBaseFilename=TeacherHelper-Student-Setup
 SetupIconFile=..\assets\student.ico
 UninstallDisplayIcon={app}\TeacherHelper.Student.exe
 UninstallDisplayName=مساعد الأستاذ - التلميذ
-Compression=lzma2
+Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ; The old version is closed in PrepareToInstall: no "applications in use" page (one more click per PC).
 CloseApplications=no
 WizardSizePercent=100
 
+[InstallDelete]
+; Version 1.0 registered the task with this PowerShell script
+Type: files; Name: "{app}\student-task.ps1"
+
 [Files]
 Source: "..\publish\student\TeacherHelper.Student.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "scripts\student-task.ps1"; DestDir: "{app}"; Flags: ignoreversion
-#if FileExists(SourcePath + "tools\MoonlightSetup.exe")
-Source: "tools\MoonlightSetup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
-#endif
-#if FileExists(SourcePath + "tools\VC_redist.x64.exe")
-Source: "tools\VC_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
-#endif
+Source: "..\publish\student\TeacherHelper.Student.exe.config"; DestDir: "{app}"; Flags: ignoreversion
+Source: "tools\ffplay.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Run]
-; Moonlight's own setup downloads the Visual C++ runtime from the Internet; install it first so no Internet is needed.
-#if FileExists(SourcePath + "tools\VC_redist.x64.exe")
-Filename: "{tmp}\VC_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "تثبيت مكتبات Visual C++..."; Check: not MoonlightInstalled; Flags: waituntilterminated
-#endif
-#if FileExists(SourcePath + "tools\MoonlightSetup.exe")
-Filename: "{tmp}\MoonlightSetup.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "تثبيت Moonlight..."; Check: not MoonlightInstalled; Flags: waituntilterminated
-#endif
+; One rule for the agent: discovery beacons (UDP 47700) and the class-wide screen stream (multicast UDP 47710).
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Student"""; Flags: runhidden
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""TeacherHelper Student"" dir=in action=allow protocol=UDP localport=47700 program=""{app}\TeacherHelper.Student.exe"""; Flags: runhidden
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\student-task.ps1"" -Exe ""{app}\TeacherHelper.Student.exe"""; StatusMsg: "تسجيل التشغيل التلقائي..."; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""TeacherHelper Student"" dir=in action=allow program=""{app}\TeacherHelper.Student.exe"" enable=yes"; Flags: runhidden
+; The agent registers its own scheduled task (Task Scheduler API): stripped-down Windows 7 builds have no PowerShell.
+Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--register-task"; StatusMsg: "تسجيل التشغيل التلقائي..."; Flags: waituntilterminated
 ; Start the agent right away (no "Finish" page to click), through the task so it runs as the signed-in user, not elevated.
 Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN ""TeacherHelper Student"""; Flags: runhidden
 
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Student"" /F"; Flags: runhidden; RunOnceId: "DeleteTask"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM TeacherHelper.Student.exe"; Flags: runhidden; RunOnceId: "KillAgent"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ffplay.exe"; Flags: runhidden; RunOnceId: "KillPlayer"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Student"""; Flags: runhidden; RunOnceId: "DeleteFirewall"
 
 [Code]
 var
   ClassPage: TInputQueryWizardPage;
   KnownPassword, KnownTeacher: String;
-
-function MoonlightInstalled: Boolean;
-begin
-  Result := FileExists(ExpandConstant('{commonpf64}\Moonlight Game Streaming\Moonlight.exe'))
-    or FileExists(ExpandConstant('{commonpf32}\Moonlight Game Streaming\Moonlight.exe'));
-end;
 
 { Password from the command line, else class.json next to the setup, else the one already installed (upgrade). }
 procedure FindClassSettings;
@@ -81,6 +74,11 @@ begin
   if KnownPassword <> '' then Exit;
   if ReadClassFile(SetupFolderClassFile, KnownPassword, KnownTeacher) then Exit;
   ReadClassFile(ExpandConstant('{commonappdata}\TeacherHelper\' + ClassFileName), KnownPassword, KnownTeacher);
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := CheckDotNet;
 end;
 
 { When the password is already known there is nothing to ask. Inno Setup still insists on showing the
@@ -120,8 +118,11 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  KillProcess('TeacherHelper.Student.exe');
   Result := '';
+  KillProcess('TeacherHelper.Student.exe');
+  KillProcess('ffplay.exe');
+  if not InstallDotNetIfNeeded then
+    Result := 'تعذر تثبيت .NET Framework. أعد تشغيل الحاسوب ثم أعد المحاولة.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

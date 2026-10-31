@@ -16,8 +16,13 @@
         <Border x:Name="Shade" Background="#59000000" />
 
         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="60">
-            <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="96" Foreground="White"
-                       HorizontalAlignment="Center" Margin="0,0,0,30" Opacity="0.9" />
+            <!-- Vector lock (the Segoe MDL2 Assets icon font does not exist on Windows 7 / 8) -->
+            <Viewbox Width="96" Height="96" Margin="0,0,0,30" Opacity="0.9" FlowDirection="LeftToRight">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M7,11 V8 A5,5 0 0 1 17,8 V11 M5,11 H19 V21 H5 Z M12,15 V17" Stroke="White"
+                          StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                </Canvas>
+            </Viewbox>
             <TextBlock x:Name="Message" Foreground="White" FontWeight="Bold" FontSize="64"
                        TextAlignment="Center" TextWrapping="Wrap">
                 <TextBlock.Effect>

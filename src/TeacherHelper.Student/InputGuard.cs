@@ -4,13 +4,16 @@ using TeacherHelper.Shared;
 namespace TeacherHelper.Student;
 
 /// <summary>
-/// Swallows every keystroke (Win, Alt+Tab, Alt+F4, Ctrl+Esc, Ctrl+Shift+Esc...) while the screen is locked
-/// or the teacher's screen is shown. Ctrl+Alt+Del cannot be blocked by any user-mode program.
+/// While the screen is locked or the teacher's screen is shown: swallow every keystroke (Win, Alt+Tab, Alt+F4,
+/// Ctrl+Esc, Ctrl+Shift+Esc...) and every mouse click (a double-click would take the viewer out of full screen).
+/// Mouse movement stays allowed. Ctrl+Alt+Del cannot be blocked by any user-mode program.
 /// </summary>
-static class KeyboardBlocker
+static class InputBlocker
 {
-    static IntPtr _hook;
-    static Native.LowLevelKeyboardProc? _proc;
+    const int WM_MOUSEMOVE = 0x0200;
+
+    static readonly LowLevelHook Keyboard = new(Native.WH_KEYBOARD_LL, _ => true);
+    static readonly LowLevelHook Mouse = new(Native.WH_MOUSE_LL, message => message != WM_MOUSEMOVE);
     static bool _active;
 
     public static bool Active
@@ -20,29 +23,43 @@ static class KeyboardBlocker
         {
             if (value == _active) return;
             _active = value;
-            // Windows silently drops low-level hooks that ever time out, so (re)install on each activation.
-            Uninstall();
-            if (value) Install();
+            Keyboard.Enabled = value;
+            Mouse.Enabled = value;
         }
     }
 
-    static void Install()
+    sealed class LowLevelHook
     {
-        _proc = Callback;
-        _hook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, _proc, Native.GetModuleHandle(null), 0);
-        if (_hook == IntPtr.Zero) Log.Error("Keyboard hook could not be installed");
-    }
+        readonly int _kind;
+        readonly Func<int, bool> _swallow;
+        readonly Native.LowLevelKeyboardProc _proc;
+        IntPtr _hook;
 
-    public static void Uninstall()
-    {
-        if (_hook != IntPtr.Zero) Native.UnhookWindowsHookEx(_hook);
-        _hook = IntPtr.Zero;
-    }
+        public LowLevelHook(int kind, Func<int, bool> swallow)
+        {
+            _kind = kind;
+            _swallow = swallow;
+            _proc = Callback;
+        }
 
-    static IntPtr Callback(int nCode, IntPtr wParam, IntPtr lParam)
-    {
-        if (nCode >= 0 && _active) return 1;
-        return Native.CallNextHookEx(_hook, nCode, wParam, lParam);
+        public bool Enabled
+        {
+            set
+            {
+                // Windows silently drops low-level hooks that ever time out, so reinstall on each activation.
+                if (_hook != IntPtr.Zero) Native.UnhookWindowsHookEx(_hook);
+                _hook = IntPtr.Zero;
+                if (!value) return;
+                _hook = Native.SetWindowsHookEx(_kind, _proc, Native.GetModuleHandle(null), 0);
+                if (_hook == IntPtr.Zero) Log.Error($"Input hook {_kind} could not be installed");
+            }
+        }
+
+        IntPtr Callback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0 && _active && _swallow(wParam.ToInt32())) return new IntPtr(1);
+            return Native.CallNextHookEx(_hook, nCode, wParam, lParam);
+        }
     }
 }
 

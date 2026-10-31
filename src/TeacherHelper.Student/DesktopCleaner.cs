@@ -12,7 +12,7 @@ static class DesktopCleaner
     /// <summary>Shell and system processes whose windows are never closed.</summary>
     static readonly string[] AlwaysProtected =
     {
-        "explorer", "TeacherHelper.Student", "TeacherHelper.Teacher", "Moonlight", "sunshine",
+        "explorer", "TeacherHelper.Student", "TeacherHelper.Teacher", "ffplay", "ffmpeg",
         "ShellExperienceHost", "StartMenuExperienceHost", "SearchApp", "SearchHost", "SearchUI",
         "TextInputHost", "LockApp", "dwm", "csrss", "winlogon", "sihost", "ctfmon", "SecurityHealthSystray",
     };
@@ -23,13 +23,15 @@ static class DesktopCleaner
     {
         var protectedNames = new HashSet<string>(AlwaysProtected.Concat(request.Protected), StringComparer.OrdinalIgnoreCase);
         int session = Process.GetCurrentProcess().SessionId;
-        int me = Environment.ProcessId;
+        int me = Process.GetCurrentProcess().Id;
         var toKill = new HashSet<int>();
         int closed = 0;
 
         // 1) Politely close every visible window (File Explorer folders included, without killing the shell).
-        foreach (var (hwnd, pid) in Native.GetAppWindows())
+        foreach (var window in Native.GetAppWindows())
         {
+            var hwnd = window.Hwnd;
+            int pid = window.Pid;
             if (pid == me) continue;
             var name = ProcessNameOf(pid);
             if (name is null) continue;
@@ -74,7 +76,7 @@ static class DesktopCleaner
     }
 
     static string TrimExe(string name) =>
-        name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name.Trim();
+        name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 4) : name.Trim();
 
     static string? ProcessNameOf(int pid)
     {
@@ -94,7 +96,7 @@ static class DesktopCleaner
         try
         {
             using var p = Process.GetProcessById(pid);
-            if (!p.HasExited) p.Kill(entireProcessTree: true);
+            if (!p.HasExited) p.Kill();
         }
         catch { }
     }

@@ -78,9 +78,10 @@
                         <TextBlock Text="جودة البث:" />
                         <ComboBox x:Name="Quality" DisplayMemberPath="Label" Margin="0,2,0,6" />
                         <TextBlock Style="{StaticResource Hint}"
-                                   Text="كل حاسوب يستقبل بثاً مستقلاً: 15 حاسوب × 1.5 ميغابت ≈ 22 ميغابت. على شبكة ويفي بطيئة اختر «منخفضة»، ويُفضّل ربط حاسوب الأستاذ بالراوتر بكابل." />
-                        <TextBlock Text="اسم التطبيق في Sunshine:" />
-                        <TextBox x:Name="StreamApp" FlowDirection="LeftToRight" />
+                                   Text="الشاشة تُضغط مرة واحدة فقط مهما كان عدد التلاميذ. الشاشات الثابتة (شرائح، كود) تستهلك أقل بكثير من الحد الأقصى." />
+                        <CheckBox x:Name="Multicast" Content="إرسال جماعي (Multicast): نسخة واحدة على الشبكة لكل القسم" Margin="0,4,0,2" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="الحاسوب الذي لا يصله الإرسال الجماعي (بعض الراوترات والويفي) يتحول تلقائياً إلى إرسال فردي. ألغِ هذا الخيار إن تقطعت الصورة عند كل الحواسيب." />
                     </StackPanel>
                 </GroupBox>
 
@@ -103,18 +104,6 @@
                                    Text="يجب أن تكون نفسها على حواسيب التلاميذ (تُحدَّد عند تثبيت برنامج التلميذ). تغييرها يتطلب إعادة تشغيل البرنامج." />
                         <TextBlock Text="اسم حاسوب الأستاذ:" />
                         <TextBox x:Name="TeacherName" FlowDirection="LeftToRight" />
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="Sunshine (خادم البث على هذا الحاسوب)">
-                    <StackPanel>
-                        <TextBlock Text="العنوان:" />
-                        <TextBox x:Name="SunshineUrl" FlowDirection="LeftToRight" />
-                        <TextBlock Text="اسم المستخدم:" />
-                        <TextBox x:Name="SunshineUser" FlowDirection="LeftToRight" />
-                        <TextBlock Text="كلمة السر:" />
-                        <PasswordBox x:Name="SunshinePassword" FlowDirection="LeftToRight" Padding="4,3" Margin="0,2,0,8" />
-                        <Button Content="فتح صفحة Sunshine" HorizontalAlignment="Left" Padding="12,4" Click="OpenSunshine_Click" />
                     </StackPanel>
                 </GroupBox>
 

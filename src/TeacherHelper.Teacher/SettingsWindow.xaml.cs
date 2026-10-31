@@ -29,7 +29,7 @@ public partial class SettingsWindow : Window
 
         Quality.ItemsSource = TeacherSettings.Presets;
         Quality.SelectedItem = _s.Preset;
-        StreamApp.Text = _s.StreamApp;
+        Multicast.IsChecked = _s.Multicast;
 
         AlwaysClose.Text = string.Join(Environment.NewLine, _s.AlwaysClose);
         ProtectedApps.Text = string.Join(Environment.NewLine, _s.ProtectedApps);
@@ -37,10 +37,6 @@ public partial class SettingsWindow : Window
 
         ClassPassword.Text = _s.ClassPassword;
         TeacherName.Text = _s.TeacherName;
-
-        SunshineUrl.Text = _s.SunshineUrl;
-        SunshineUser.Text = _s.SunshineUser;
-        SunshinePassword.Password = _s.SunshinePassword ?? "";
 
         StartWithWindows.IsChecked = Autostart.IsEnabled;
     }
@@ -68,8 +64,6 @@ public partial class SettingsWindow : Window
 
     void ShowPreview(string? path) => ImagePreview.Source = path is null ? null : Load(path, 512);
 
-    void OpenSunshine_Click(object sender, RoutedEventArgs e) => Sunshine.OpenWebUi(_s);
-
     void Save_Click(object sender, RoutedEventArgs e)
     {
         bool needsRestart = ClassPassword.Text.Trim() != (_s.ClassPassword ?? "") || TeacherName.Text.Trim() != _s.TeacherName;
@@ -77,15 +71,12 @@ public partial class SettingsWindow : Window
         _s.LockText = string.IsNullOrWhiteSpace(LockText.Text) ? "تابع مع الأستاذ" : LockText.Text.Trim();
         _s.LockFontSize = LockFontSize.Value;
         _s.StreamQuality = (Quality.SelectedItem as StreamPreset)?.Key ?? "medium";
-        _s.StreamApp = string.IsNullOrWhiteSpace(StreamApp.Text) ? Defaults.StreamApp : StreamApp.Text.Trim();
+        _s.Multicast = Multicast.IsChecked == true;
         _s.AlwaysClose = Lines(AlwaysClose.Text);
         _s.ProtectedApps = Lines(ProtectedApps.Text);
         _s.LockAfterClean = LockAfterClean.IsChecked == true;
         _s.ClassPassword = ClassPassword.Text.Trim();
         _s.TeacherName = string.IsNullOrWhiteSpace(TeacherName.Text) ? Environment.MachineName : TeacherName.Text.Trim();
-        _s.SunshineUrl = SunshineUrl.Text.Trim();
-        _s.SunshineUser = SunshineUser.Text.Trim();
-        _s.SunshinePassword = SunshinePassword.Password;
         Autostart.Set(StartWithWindows.IsChecked == true);
 
         try
@@ -106,7 +97,7 @@ public partial class SettingsWindow : Window
     }
 
     static List<string> Lines(string text) =>
-        text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).Where(s => s.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>Re-encodes the picture as a ≤1920px JPEG so it travels quickly to 15 PCs over Wi-Fi.</summary>

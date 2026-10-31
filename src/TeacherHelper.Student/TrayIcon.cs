@@ -35,7 +35,7 @@ sealed class TrayIcon : IDisposable
     {
         _status.Text = text;
         var tip = "مساعد الأستاذ — " + text;
-        _icon.Text = tip.Length > 63 ? tip[..63] : tip;
+        _icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         _icon.Icon = connected ? _online : _offline;
     }
 

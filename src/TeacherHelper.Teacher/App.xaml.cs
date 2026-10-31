@@ -14,12 +14,7 @@ public partial class App : Application
         base.OnStartup(e);
         Log.Init(Path.Combine(AppPaths.RoamingDir, "teacher.log"));
 
-        // Installer helpers (no window).
-        if (e.Args.Length >= 3 && e.Args[0] == "--configure-sunshine")
-        {
-            Shutdown(Sunshine.Configure(e.Args[1], e.Args[2]));
-            return;
-        }
+        // Installer helper (no window).
         if (e.Args.Length >= 1 && e.Args[0] == "--register-autostart")
         {
             Autostart.Set(true);
@@ -42,6 +37,7 @@ public partial class App : Application
         };
 
         var controller = new TeacherController(Dispatcher);
+        Exit += (_, _) => controller.Shutdown(); // never leave ffmpeg capturing the screen
         try
         {
             controller.Start();

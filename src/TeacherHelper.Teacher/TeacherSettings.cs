@@ -1,4 +1,3 @@
-using System.IO;
 using TeacherHelper.Shared;
 
 namespace TeacherHelper.Teacher;
@@ -11,23 +10,40 @@ public sealed class KnownStudent
     public string? LastUser { get; set; }
 }
 
-public sealed record StreamPreset(string Key, string Label, int Width, int Height, int Fps, int BitrateKbps);
+/// <summary>Screen-sharing quality. Static screens (slides, code) use far less than the bitrate cap.</summary>
+public sealed class StreamPreset
+{
+    public StreamPreset(string key, string label, int height, int fps, int bitrateKbps)
+    {
+        Key = key;
+        Label = label;
+        Height = height;
+        Fps = fps;
+        BitrateKbps = bitrateKbps;
+    }
+
+    public string Key { get; }
+    public string Label { get; }
+    public int Height { get; }
+    public int Fps { get; }
+    public int BitrateKbps { get; }
+}
 
 /// <summary>Teacher settings, %AppData%\TeacherHelper\teacher.json.</summary>
 public sealed class TeacherSettings
 {
     public static readonly StreamPreset[] Presets =
     {
-        new("low", "منخفضة — 720p، 1 ميغابت (شبكة ضعيفة جداً)", 1280, 720, 30, 1000),
-        new("medium", "متوسطة — 720p، 1.5 ميغابت (موصى بها)", 1280, 720, 30, 1500),
-        new("high", "عالية — 1080p، 3 ميغابت (شبكة جيدة)", 1920, 1080, 30, 3000),
+        new("low", "منخفضة — 576p، 10 صور/ث، حتى 0.6 ميغابت (شبكة ضعيفة جداً)", 576, 10, 600),
+        new("medium", "متوسطة — 720p، 15 صورة/ث، حتى 1 ميغابت (موصى بها)", 720, 15, 1000),
+        new("high", "عالية — 900p، 15 صورة/ث، حتى 2 ميغابت (شبكة جيدة)", 900, 15, 2000),
     };
 
     public static readonly string[] DefaultAlwaysClose =
     {
         "winword", "excel", "powerpnt", "msaccess", "mspub", "onenote", "notepad", "wordpad", "write", "mspaint",
         "chrome", "msedge", "firefox", "opera", "brave", "iexplore", "AcroRd32", "Acrobat", "vlc", "wmplayer",
-        "CalculatorApp", "Calculator", "Scratch 3", "Scratch Desktop", "soffice.bin",
+        "CalculatorApp", "Calculator", "calc", "Scratch 3", "Scratch Desktop", "soffice.bin",
     };
 
     public string? ClassPassword { get; set; }
@@ -37,19 +53,22 @@ public sealed class TeacherSettings
     public double LockFontSize { get; set; } = 64;
 
     public string StreamQuality { get; set; } = "medium";
-    public string StreamApp { get; set; } = Defaults.StreamApp;
+
+    /// <summary>One copy of the stream for the whole class; PCs that do not receive it switch to unicast.</summary>
+    public bool Multicast { get; set; } = true;
+
+    /// <summary>Encoder / capture method found to work on this PC (detected once, see <see cref="ScreenCaster"/>).</summary>
+    public string? Encoder { get; set; }
+    public string? Capture { get; set; }
 
     public List<string> AlwaysClose { get; set; } = new(DefaultAlwaysClose);
     public List<string> ProtectedApps { get; set; } = new();
     public bool LockAfterClean { get; set; }
 
-    public string SunshineUrl { get; set; } = "https://localhost:47990";
-    public string? SunshineUser { get; set; }
-    public string? SunshinePassword { get; set; }
-
     public double TileWidth { get; set; } = 200;
     public List<KnownStudent> Students { get; set; } = new();
 
+    [System.Web.Script.Serialization.ScriptIgnore]
     public StreamPreset Preset => Presets.FirstOrDefault(p => p.Key == StreamQuality) ?? Presets[1];
 
     public static string FilePath => Path.Combine(AppPaths.RoamingDir, "teacher.json");
@@ -58,14 +77,8 @@ public sealed class TeacherSettings
     public static TeacherSettings Load()
     {
         var s = JsonFile.Load<TeacherSettings>(FilePath);
-        // First run: take the class password and Sunshine credentials written by the installer.
+        // First run: take the class password written by the installer.
         s.ClassPassword ??= ClassFile.Load().ClassPassword;
-        if (string.IsNullOrEmpty(s.SunshineUser))
-        {
-            var creds = SunshineCredentials.Load();
-            s.SunshineUser = creds.User;
-            s.SunshinePassword = creds.Password;
-        }
         return s;
     }
 
@@ -74,14 +87,4 @@ public sealed class TeacherSettings
         try { JsonFile.Save(FilePath, this); }
         catch (Exception ex) { Log.Error("Saving teacher settings failed", ex); }
     }
-}
-
-/// <summary>Sunshine web-UI credentials, written by the installer to %ProgramData%\TeacherHelper\sunshine.json.</summary>
-public sealed class SunshineCredentials
-{
-    public string? User { get; set; }
-    public string? Password { get; set; }
-
-    public static string FilePath => Path.Combine(AppPaths.MachineDir, "sunshine.json");
-    public static SunshineCredentials Load() => JsonFile.Load<SunshineCredentials>(FilePath);
 }

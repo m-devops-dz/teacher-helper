@@ -1,0 +1,384 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using TeacherHelper.Shared;
+using Screen = System.Windows.Forms.Screen;
+
+namespace TeacherHelper.Teacher;
+
+/// <summary>
+/// Shares the teacher's screen: FFmpeg captures and compresses it ONCE (H.264 in MPEG-TS), then the same bytes go
+/// to every student — as one UDP multicast stream for the whole class, plus a TCP copy for each PC that cannot
+/// receive the multicast. The cost on the teacher PC does not grow with the number of students.
+/// </summary>
+sealed class ScreenCaster
+{
+    /// <summary>7 MPEG-TS packets: the classic size that fits one Ethernet / Wi-Fi frame.</summary>
+    const int ChunkSize = 7 * 188;
+
+    readonly object _gate = new();
+    readonly List<RelayClient> _clients = new();
+    readonly List<UdpClient> _multicast = new();
+    TcpListener? _listener;
+    Process? _ffmpeg;
+    IPEndPoint _group = new(IPAddress.Parse(Defaults.MulticastGroup), Ports.Multicast);
+    string _token = "";
+
+    public static string? FfmpegPath
+    {
+        get
+        {
+            var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
+            return File.Exists(path) ? path : null;
+        }
+    }
+
+    /// <summary>Secret the students present to the relay; new for each share.</summary>
+    public string Token => _token;
+
+    public bool IsRunning => _ffmpeg is not null;
+
+    /// <summary>FFmpeg stopped on its own (worker thread). Argument: last error line.</summary>
+    public event Action<string>? Crashed;
+
+    public void Start(StreamPreset preset, bool multicast, string encoder, string capture)
+    {
+        Stop();
+        _token = Crypto.NewNonce();
+        EnsureRelayListener();
+        if (multicast) OpenMulticastSockets();
+
+        var args = BuildArguments(preset, encoder, capture);
+        Log.Info($"Starting ffmpeg: {args}");
+        var psi = new ProcessStartInfo(FfmpegPath!, args)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        var proc = Process.Start(psi)!;
+        try { proc.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
+        _ffmpeg = proc;
+
+        var lastError = new StringBuilder();
+        proc.ErrorDataReceived += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            Log.Info("ffmpeg: " + e.Data);
+            lock (lastError) lastError.Clear().Append(e.Data);
+        };
+        proc.BeginErrorReadLine();
+        var thread = new Thread(() => Pump(proc, lastError)) { IsBackground = true, Name = "ScreenCaster" };
+        thread.Start();
+    }
+
+    public void Stop()
+    {
+        var proc = _ffmpeg;
+        _ffmpeg = null;
+        if (proc is not null)
+        {
+            try { if (!proc.HasExited) proc.Kill(); } catch { }
+            proc.Dispose();
+        }
+        List<RelayClient> clients;
+        lock (_gate)
+        {
+            foreach (var u in _multicast) u.Close();
+            _multicast.Clear();
+            clients = _clients.ToList(); // Close() removes the client from _clients
+            _clients.Clear();
+        }
+        foreach (var c in clients) c.Close();
+    }
+
+    // ------------------------------------------------------------------ FFmpeg
+
+    static string BuildArguments(StreamPreset p, string encoder, string capture)
+    {
+        var screen = Screen.PrimaryScreen.Bounds; // a projector in "extend" mode must not widen the picture
+        int gop = p.Fps * 2;                       // a key frame every 2 s: a PC that missed data recovers quickly
+        var hw = encoder != "libx264";
+
+        var input = capture == "ddagrab"
+            // Desktop Duplication (Windows 8+): captured by the GPU, much lighter than GDI.
+            ? $"-f lavfi -i ddagrab=output_idx=0:framerate={p.Fps}:draw_mouse=1,hwdownload,format=bgra"
+            : $"-f gdigrab -framerate {p.Fps} -draw_mouse 1 -offset_x {screen.X} -offset_y {screen.Y} " +
+              $"-video_size {screen.Width}x{screen.Height} -i desktop";
+
+        // Never upscale; keep the aspect ratio with an even width.
+        int height = Math.Min(p.Height, screen.Height) / 2 * 2;
+        var filter = $"-vf scale=-2:{height}:flags=bilinear,format={(hw ? "nv12" : "yuv420p")}";
+
+        var rate = $"-b:v {p.BitrateKbps}k -maxrate {p.BitrateKbps}k -bufsize {p.BitrateKbps}k";
+        var codec = encoder switch
+        {
+            "h264_qsv" => $"-c:v h264_qsv -preset veryfast -look_ahead 0 -bf 0 -g {gop} {rate}",
+            "h264_amf" => $"-c:v h264_amf -usage lowlatency -rc cbr -bf 0 -g {gop} {rate}",
+            "h264_nvenc" => $"-c:v h264_nvenc -preset p1 -tune ll -zerolatency 1 -rc cbr -bf 0 -g {gop} {rate}",
+            // Software: constant quality capped at the preset bitrate, so a still screen (slides, code) costs
+            // almost nothing on the network while moving content never exceeds the cap.
+            _ => $"-c:v libx264 -preset ultrafast -tune zerolatency -g {gop} -keyint_min {gop} -sc_threshold 0 " +
+                 $"-crf 23 -maxrate {p.BitrateKbps}k -bufsize {p.BitrateKbps}k",
+        };
+
+        return $"-hide_banner -loglevel error {input} {filter} {codec} -an " +
+               "-f mpegts -muxdelay 0 -muxpreload 0 -flush_packets 1 pipe:1";
+    }
+
+    void Pump(Process proc, StringBuilder lastError)
+    {
+        var buffer = new byte[ChunkSize * 16];
+        int filled = 0;
+        try
+        {
+            var output = proc.StandardOutput.BaseStream;
+            int n;
+            while ((n = output.Read(buffer, filled, buffer.Length - filled)) > 0)
+            {
+                filled += n;
+                int offset = 0;
+                for (; filled - offset >= ChunkSize; offset += ChunkSize)
+                {
+                    var chunk = new byte[ChunkSize];
+                    Buffer.BlockCopy(buffer, offset, chunk, 0, ChunkSize);
+                    Distribute(chunk);
+                }
+                Buffer.BlockCopy(buffer, offset, buffer, 0, filled - offset);
+                filled -= offset;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"ffmpeg output ended: {ex.Message}");
+        }
+
+        if (ReferenceEquals(proc, _ffmpeg))
+        {
+            string error;
+            lock (lastError) error = lastError.ToString();
+            Log.Error($"ffmpeg stopped unexpectedly: {error}");
+            Crashed?.Invoke(error);
+        }
+    }
+
+    void Distribute(byte[] chunk)
+    {
+        lock (_gate)
+        {
+            foreach (var udp in _multicast)
+            {
+                try { udp.Send(chunk, chunk.Length, _group); }
+                catch { /* interface went down */ }
+            }
+            foreach (var client in _clients) client.Enqueue(chunk);
+        }
+    }
+
+    /// <summary>
+    /// One sender per network card, with TTL 1 (never leaves the classroom network). The default route is not
+    /// always the classroom card (VirtualBox, VPN, second Wi-Fi...), so each card gets its own copy.
+    /// </summary>
+    void OpenMulticastSockets()
+    {
+        _group = new IPEndPoint(IPAddress.Parse(Defaults.MulticastGroup), Ports.Multicast);
+        lock (_gate)
+        {
+            foreach (var address in NetUtil.LocalAddresses())
+            {
+                try
+                {
+                    var udp = new UdpClient(new IPEndPoint(address.Address, 0));
+                    udp.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, 1);
+                    udp.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface,
+                        address.Address.GetAddressBytes());
+                    udp.Client.SendBufferSize = 512 * 1024;
+                    _multicast.Add(udp);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"Multicast sender on {address.Address} failed", ex);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ TCP relay
+
+    void EnsureRelayListener()
+    {
+        if (_listener is not null) return;
+        _listener = new TcpListener(IPAddress.Any, Ports.Relay);
+        _listener.Start();
+        _ = Task.Run(AcceptLoopAsync);
+    }
+
+    async Task AcceptLoopAsync()
+    {
+        while (true)
+        {
+            try
+            {
+                var tcp = await _listener!.AcceptTcpClientAsync().ConfigureAwait(false);
+                _ = Task.Run(() => AdmitAsync(tcp));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Relay accept failed", ex);
+                await Task.Delay(1000).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>The student first sends the share token and a newline.</summary>
+    async Task AdmitAsync(TcpClient tcp)
+    {
+        try
+        {
+            tcp.NoDelay = true;
+            tcp.SendBufferSize = 256 * 1024;
+            var stream = tcp.GetStream();
+            var line = new StringBuilder();
+            var one = new byte[1];
+            while (line.Length < 64)
+            {
+                var read = stream.ReadAsync(one, 0, 1);
+                if (await Task.WhenAny(read, Task.Delay(5000)).ConfigureAwait(false) != read || await read == 0)
+                    throw new IOException("No token");
+                if (one[0] == (byte)'\n') break;
+                line.Append((char)one[0]);
+            }
+            if (_ffmpeg is null || !Crypto.SameText(line.ToString(), _token))
+                throw new IOException("Wrong token");
+
+            var client = new RelayClient(tcp);
+            lock (_gate) _clients.Add(client);
+            client.Closed += () => { lock (_gate) _clients.Remove(client); };
+            Log.Info($"Relay client {tcp.Client.RemoteEndPoint} admitted");
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"Relay client rejected: {ex.Message}");
+            tcp.Close();
+        }
+    }
+
+    /// <summary>
+    /// A student fed over TCP. The queue holds ~2–3 s of video; when a slow PC falls further behind, its queue is
+    /// emptied (the picture freezes briefly and resumes at the next key frame) so it never slows down the others.
+    /// </summary>
+    sealed class RelayClient
+    {
+        const int MaxQueued = 300;
+
+        readonly TcpClient _tcp;
+        readonly BlockingCollection<byte[]> _queue = new(new ConcurrentQueue<byte[]>(), MaxQueued);
+        int _closed;
+
+        public RelayClient(TcpClient tcp)
+        {
+            _tcp = tcp;
+            new Thread(SendLoop) { IsBackground = true, Name = "Relay" }.Start();
+        }
+
+        public event Action? Closed;
+
+        public void Enqueue(byte[] chunk)
+        {
+            if (_queue.TryAdd(chunk)) return;
+            while (_queue.TryTake(out _)) { }
+            _queue.TryAdd(chunk);
+        }
+
+        void SendLoop()
+        {
+            try
+            {
+                var stream = _tcp.GetStream();
+                foreach (var chunk in _queue.GetConsumingEnumerable())
+                    stream.Write(chunk, 0, chunk.Length);
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"Relay client left: {ex.Message}");
+            }
+            Close();
+        }
+
+        public void Close()
+        {
+            if (Interlocked.Exchange(ref _closed, 1) == 1) return;
+            _queue.CompleteAdding();
+            try { _tcp.Close(); } catch { }
+            Closed?.Invoke();
+        }
+    }
+
+    // ------------------------------------------------------------------ hardware detection
+
+    /// <summary>
+    /// Finds, once, the lightest encoder and capture method that work on this PC:
+    /// Intel Quick Sync, AMD, NVIDIA, else software x264; Desktop Duplication (8+), else GDI (7).
+    /// </summary>
+    public static CasterHardware Detect()
+    {
+        string encoder = "libx264";
+        foreach (var candidate in new[] { "h264_qsv", "h264_amf", "h264_nvenc" })
+        {
+            if (Probe($"-f lavfi -i color=c=black:s=640x360:r=10 -frames:v 5 -vf format=nv12 -c:v {candidate} -f null -"))
+            {
+                encoder = candidate;
+                break;
+            }
+        }
+
+        var capture = Environment.OSVersion.Version >= new Version(6, 2)
+                      && Probe("-f lavfi -i ddagrab=framerate=5,hwdownload,format=bgra -frames:v 2 -f null -")
+            ? "ddagrab"
+            : "gdigrab";
+
+        Log.Info($"Screen sharing will use encoder={encoder}, capture={capture}");
+        return new CasterHardware(encoder, capture);
+    }
+
+    static bool Probe(string args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(FfmpegPath!, "-hide_banner -loglevel error " + args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+            };
+            using var p = Process.Start(psi)!;
+            _ = p.StandardError.ReadToEndAsync(); // drain so ffmpeg never blocks on a full pipe
+            if (!p.WaitForExit(15000))
+            {
+                p.Kill();
+                return false;
+            }
+            return p.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+
+/// <summary>Encoder and capture method chosen for this PC (see <see cref="ScreenCaster.Detect"/>).</summary>
+sealed class CasterHardware
+{
+    public CasterHardware(string encoder, string capture)
+    {
+        Encoder = encoder;
+        Capture = capture;
+    }
+
+    public string Encoder { get; }
+    public string Capture { get; }
+}

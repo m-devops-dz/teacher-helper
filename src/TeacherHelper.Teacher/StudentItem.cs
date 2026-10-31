@@ -28,7 +28,8 @@ public enum StudentStateKind { Offline, Online, Locked, Viewing }
 public sealed class StudentItem : ObservableObject
 {
     string? _alias, _ip, _user, _note;
-    bool _online, _locked, _viewing, _paired, _moonlightFound = true;
+    bool _online, _locked, _viewing;
+    string? _transport;
 
     public StudentItem(string pcName) => PcName = pcName;
 
@@ -53,8 +54,8 @@ public sealed class StudentItem : ObservableObject
     public bool Online { get => _online; set { if (Set(ref _online, value)) RaiseState(); } }
     public bool Locked { get => _locked; set { if (Set(ref _locked, value)) RaiseState(); } }
     public bool Viewing { get => _viewing; set { if (Set(ref _viewing, value)) RaiseState(); } }
-    public bool Paired { get => _paired; set { if (Set(ref _paired, value)) RaiseState(); } }
-    public bool MoonlightFound { get => _moonlightFound; set { if (Set(ref _moonlightFound, value)) RaiseState(); } }
+    /// <summary>Multicast / unicast while viewing.</summary>
+    public string? Transport { get => _transport; set { if (Set(ref _transport, value)) RaiseState(); } }
 
     public StudentStateKind State =>
         !Online ? StudentStateKind.Offline
@@ -65,9 +66,10 @@ public sealed class StudentItem : ObservableObject
     public string StateText => State switch
     {
         StudentStateKind.Offline => "غير متصل",
-        StudentStateKind.Viewing => "يشاهد شاشتك",
+        StudentStateKind.Viewing => Transport == Shared.Transport.Multicast ? "يشاهد (جماعي)"
+            : Transport == Shared.Transport.Unicast ? "يشاهد (فردي)" : "يشاهد شاشتك",
         StudentStateKind.Locked => "مقفل",
-        _ => !MoonlightFound ? "Moonlight غير مثبت" : !Paired ? "متصل — غير مقترن" : "متصل",
+        _ => "متصل",
     };
 
     // Teacher-side bookkeeping (not shown).
@@ -78,14 +80,11 @@ public sealed class StudentItem : ObservableObject
     internal bool DesiredLocked { get; set; }
     internal bool DesiredViewing { get; set; }
 
-    internal TaskCompletionSource<ResultPayload>? PendingPair { get; set; }
-
     internal void ApplyState(StudentState s)
     {
         Locked = s.Locked;
         Viewing = s.Viewing;
-        Paired = s.Paired;
-        MoonlightFound = s.MoonlightFound;
+        Transport = s.Transport;
         LockImageHash = s.LockImageHash;
     }
 
@@ -108,8 +107,8 @@ public sealed class NaturalComparer : IComparer<string>
                 int si = i, sj = j;
                 while (i < a.Length && char.IsDigit(a[i])) i++;
                 while (j < b.Length && char.IsDigit(b[j])) j++;
-                var na = a[si..i].TrimStart('0');
-                var nb = b[sj..j].TrimStart('0');
+                var na = a.Substring(si, i - si).TrimStart('0');
+                var nb = b.Substring(sj, j - sj).TrimStart('0');
                 int c = na.Length != nb.Length ? na.Length.CompareTo(nb.Length) : string.CompareOrdinal(na, nb);
                 if (c != 0) return c;
             }

@@ -1,6 +1,4 @@
 using System.Collections.ObjectModel;
-using System.IO;
-using System.Security.Cryptography;
 using System.Windows.Threading;
 using TeacherHelper.Shared;
 
@@ -9,15 +7,13 @@ namespace TeacherHelper.Teacher;
 /// <summary>Holds the classroom state and implements every toolbar action.</summary>
 public sealed class TeacherController : ObservableObject
 {
-    const int ShareBatchSize = 3;
-    static readonly TimeSpan ShareBatchDelay = TimeSpan.FromSeconds(1.5);
-
     readonly Dispatcher _ui;
     readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    readonly ScreenCaster _caster = new();
     ClassServer? _server;
     string? _lockImageHash;
     byte[]? _lockImage;
-    bool _isSharing, _sunshineRunning, _busy;
+    bool _isSharing, _detecting;
     string _activity = "";
 
     public TeacherController(Dispatcher ui)
@@ -28,6 +24,7 @@ public sealed class TeacherController : ObservableObject
         foreach (var known in Settings.Students)
             Insert(new StudentItem(known.PcName) { Alias = known.Alias, Ip = known.LastIp, User = known.LastUser });
         _statusTimer.Tick += (_, _) => RefreshStatus();
+        _caster.Crashed += error => _ui.BeginInvoke(new Action(() => OnCasterCrashed(error)));
     }
 
     public ObservableCollection<StudentItem> Students { get; } = new();
@@ -38,7 +35,7 @@ public sealed class TeacherController : ObservableObject
         get => Settings.TileWidth;
         set
         {
-            var v = Math.Clamp(value, 140, 420);
+            var v = Math.Max(140, Math.Min(420, value));
             if (v == Settings.TileWidth) return;
             Settings.TileWidth = v;
             Raise(nameof(TileWidth), nameof(TileHeight));
@@ -48,7 +45,6 @@ public sealed class TeacherController : ObservableObject
     public double TileHeight => Math.Round(TileWidth * 0.6);
 
     public bool IsSharing { get => _isSharing; private set => Set(ref _isSharing, value); }
-    public bool Busy { get => _busy; private set => Set(ref _busy, value); }
 
     /// <summary>Progress / result of the last action, shown in the status bar.</summary>
     public string Activity { get => _activity; set => Set(ref _activity, value); }
@@ -60,15 +56,25 @@ public sealed class TeacherController : ObservableObject
     {
         get
         {
-            var ips = ClassServer.LocalAddresses().Select(u => u.Address.ToString()).Distinct().ToList();
+            var ips = NetUtil.LocalAddresses().Select(u => u.Address.ToString()).Distinct().ToList();
             return ips.Count == 0 ? "لا توجد شبكة" : "عنوان الأستاذ: " + string.Join("، ", ips);
         }
     }
 
-    public string SunshineText =>
-        !Sunshine.IsInstalled ? "Sunshine غير مثبت" : _sunshineRunning ? "Sunshine يعمل" : "Sunshine متوقف";
+    public bool CasterOk => ScreenCaster.FfmpegPath is not null;
 
-    public bool SunshineOk => _sunshineRunning;
+    public string CasterText =>
+        ScreenCaster.FfmpegPath is null ? "ffmpeg.exe غير موجود — أعد التثبيت"
+        : _detecting ? "فحص كرت الشاشة..."
+        : "عرض الشاشة: " + EncoderLabel(Settings.Encoder) + (Settings.Multicast ? " · جماعي" : " · فردي");
+
+    static string EncoderLabel(string? encoder) => encoder switch
+    {
+        "h264_qsv" => "Intel Quick Sync",
+        "h264_amf" => "AMD",
+        "h264_nvenc" => "NVIDIA",
+        _ => "المعالج",
+    };
 
     public void Start()
     {
@@ -79,12 +85,26 @@ public sealed class TeacherController : ObservableObject
         _server.Start();
         RefreshStatus();
         _statusTimer.Start();
+        _ = DetectHardwareAsync();
     }
 
-    void RefreshStatus()
+    public void Shutdown() => _caster.Stop();
+
+    void RefreshStatus() =>
+        Raise(nameof(CasterText), nameof(CasterOk), nameof(TeacherIps), nameof(CountText), nameof(OnlineCount));
+
+    /// <summary>Once per PC: pick the hardware encoder and capture method (a few seconds, in the background).</summary>
+    async Task DetectHardwareAsync()
     {
-        _sunshineRunning = Sunshine.IsRunning();
-        Raise(nameof(SunshineText), nameof(SunshineOk), nameof(TeacherIps), nameof(CountText), nameof(OnlineCount));
+        if (ScreenCaster.FfmpegPath is null || Settings.Encoder is not null) return;
+        _detecting = true;
+        RefreshStatus();
+        var found = await Task.Run(ScreenCaster.Detect);
+        Settings.Encoder ??= found.Encoder;
+        Settings.Capture ??= found.Capture;
+        Settings.Save();
+        _detecting = false;
+        RefreshStatus();
     }
 
     // ---------------------------------------------------------------- connections
@@ -132,7 +152,6 @@ public sealed class TeacherController : ObservableObject
         if (item is null) return;
         item.Session = null;
         item.Online = false;
-        item.PendingPair?.TrySetResult(new ResultPayload(MsgType.Pair, false, "انقطع الاتصال"));
         RefreshStatus();
     }
 
@@ -149,7 +168,6 @@ public sealed class TeacherController : ObservableObject
                     break;
                 case MsgType.Result:
                     var r = env.Data<ResultPayload>();
-                    if (r.Command == MsgType.Pair) item.PendingPair?.TrySetResult(r);
                     if (!r.Ok) item.Note = r.Message;
                     else if (r.Command == MsgType.ShareStart) item.Note = null;
                     break;
@@ -207,10 +225,16 @@ public sealed class TeacherController : ObservableObject
         // The background image is sent once per PC and cached there (keeps the slow Wi-Fi free).
         if (_lockImageHash is not null && item.LockImageHash != _lockImageHash)
         {
-            if (await Send(item, MsgType.LockImage, new LockImagePayload(_lockImageHash, Convert.ToBase64String(_lockImage!))))
+            var image = new LockImagePayload { Hash = _lockImageHash, Data = Convert.ToBase64String(_lockImage!) };
+            if (await Send(item, MsgType.LockImage, image))
                 item.LockImageHash = _lockImageHash;
         }
-        await Send(item, MsgType.Lock, new LockPayload(Settings.LockText, Settings.LockFontSize, _lockImageHash));
+        await Send(item, MsgType.Lock, new LockPayload
+        {
+            Text = Settings.LockText,
+            FontSize = Settings.LockFontSize,
+            ImageHash = _lockImageHash,
+        });
     }
 
     public void LoadLockImage()
@@ -229,28 +253,67 @@ public sealed class TeacherController : ObservableObject
 
     // ---------------------------------------------------------------- screen sharing
 
-    public async Task StartShareAsync(IReadOnlyList<StudentItem> targets)
+    /// <summary>Returns an error message, or null when sharing started.</summary>
+    public async Task<string?> StartShareAsync(IReadOnlyList<StudentItem> targets)
     {
+        if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود بجانب برنامج الأستاذ — أعد التثبيت.";
+        try
+        {
+            StartCaster();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Screen capture could not start", ex);
+            return "تعذر بدء التقاط الشاشة: " + ex.Message;
+        }
+
         IsSharing = true;
         foreach (var t in targets) t.DesiredViewing = true;
-
-        // Start in small batches so 15 video streams do not hit the Wi-Fi in the same second.
         var online = targets.Where(t => t.Online).ToList();
-        for (int i = 0; i < online.Count; i += ShareBatchSize)
-        {
-            if (!IsSharing) return;
-            await Task.WhenAll(online.Skip(i).Take(ShareBatchSize).Select(SendShareAsync));
-            Activity = $"بدء عرض الشاشة: {Math.Min(i + ShareBatchSize, online.Count)} / {online.Count}";
-            if (i + ShareBatchSize < online.Count) await Task.Delay(ShareBatchDelay);
-        }
+        await Task.WhenAll(online.Select(SendShareAsync));
         Activity = $"شاشتك معروضة على {online.Count} حاسوب";
+        return null;
+    }
+
+    void StartCaster() =>
+        _caster.Start(Settings.Preset, Settings.Multicast, Settings.Encoder ?? "libx264", Settings.Capture ?? "gdigrab");
+
+    /// <summary>
+    /// FFmpeg died while sharing (driver problem, screen mode change...): fall back to the safest settings
+    /// (software encoder + GDI capture) and restart; students keep listening and resume by themselves.
+    /// </summary>
+    void OnCasterCrashed(string error)
+    {
+        if (!IsSharing) return;
+        if (Settings.Encoder != "libx264" || Settings.Capture != "gdigrab")
+        {
+            Log.Info($"Falling back to libx264 + gdigrab after: {error}");
+            Settings.Encoder = "libx264";
+            Settings.Capture = "gdigrab";
+            Settings.Save();
+            RefreshStatus();
+            try
+            {
+                StartCaster();
+                return;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Restart failed", ex);
+            }
+        }
+        Activity = "توقف التقاط الشاشة: " + error;
     }
 
     Task<bool> SendShareAsync(StudentItem item)
     {
-        var p = Settings.Preset;
-        var host = item.Session?.LocalIp.ToString() ?? "";
-        return Send(item, MsgType.ShareStart, new SharePayload(host, Settings.StreamApp, p.Width, p.Height, p.Fps, p.BitrateKbps));
+        if (item.Session is null) return Task.FromResult(false);
+        return Send(item, MsgType.ShareStart, new SharePayload
+        {
+            Host = item.Session.LocalIp.ToString(),
+            Token = _caster.Token,
+            ForceUnicast = !Settings.Multicast,
+        });
     }
 
     public async Task StopShareAsync()
@@ -259,102 +322,30 @@ public sealed class TeacherController : ObservableObject
         var viewers = Students.Where(s => s.DesiredViewing || s.Viewing).ToList();
         foreach (var s in viewers) s.DesiredViewing = false;
         await Task.WhenAll(viewers.Where(s => s.Online).Select(s => Send(s, MsgType.ShareStop)));
+        _caster.Stop();
         Activity = "توقف عرض الشاشة";
     }
-
-    public int ViewerTargetCount => Students.Count(s => s.DesiredViewing);
 
     // ---------------------------------------------------------------- clean desktop
 
     public async Task CleanAsync(IReadOnlyList<StudentItem> targets)
     {
-        var request = new CleanPayload(Settings.AlwaysClose.ToArray(), Settings.ProtectedApps.ToArray());
+        var request = new CleanPayload
+        {
+            AlwaysClose = Settings.AlwaysClose.ToArray(),
+            Protected = Settings.ProtectedApps.ToArray(),
+        };
         var online = targets.Where(t => t.Online).ToList();
         await Task.WhenAll(online.Select(t => Send(t, MsgType.Clean, request)));
         if (Settings.LockAfterClean) await LockAsync(targets);
         Activity = $"تم إرسال أمر التنظيف إلى {online.Count} حاسوب";
     }
 
-    // ---------------------------------------------------------------- pairing
-
-    /// <summary>
-    /// One-time Moonlight ↔ Sunshine pairing: the student starts "moonlight pair" with a PIN and we hand the
-    /// same PIN to Sunshine through its local API. Done one PC at a time (Sunshine keeps one pending request).
-    /// </summary>
-    public async Task PairAsync(IReadOnlyList<StudentItem> targets)
-    {
-        if (Busy) return;
-        Busy = true;
-        int ok = 0, failed = 0;
-        try
-        {
-            var online = targets.Where(t => t.Online).ToList();
-            for (int i = 0; i < online.Count; i++)
-            {
-                var item = online[i];
-                Activity = $"إقران {item.DisplayName} ({i + 1} / {online.Count})...";
-                if (await PairOneAsync(item)) ok++; else failed++;
-            }
-            Activity = $"الإقران: نجح {ok}، فشل {failed}";
-        }
-        catch (SunshineAuthException)
-        {
-            Activity = "اسم المستخدم أو كلمة سر Sunshine غير صحيحة — راجع الإعدادات";
-        }
-        finally
-        {
-            Busy = false;
-        }
-    }
-
-    async Task<bool> PairOneAsync(StudentItem item)
-    {
-        if (item.Session is null) return false;
-        var pin = RandomNumberGenerator.GetInt32(0, 10000).ToString("D4");
-        var done = new TaskCompletionSource<ResultPayload>(TaskCreationOptions.RunContinuationsAsynchronously);
-        item.PendingPair = done;
-        try
-        {
-            if (!await Send(item, MsgType.Pair, new PairPayload(item.Session.LocalIp.ToString(), pin))) return false;
-
-            // Wait until Moonlight's request reaches Sunshine, then submit the PIN.
-            bool accepted = false;
-            for (int attempt = 0; attempt < 12 && !accepted && !done.Task.IsCompleted; attempt++)
-            {
-                await Task.Delay(1500);
-                try { accepted = await Sunshine.SendPinAsync(Settings, pin, item.DisplayName); }
-                catch (SunshineAuthException) { throw; }
-                catch (Exception ex) { Log.Error("Sunshine PIN request failed", ex); }
-            }
-
-            var result = await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            if (result.Ok)
-            {
-                item.Paired = true;
-                item.Note = null;
-            }
-            else
-            {
-                item.Note = result.Message ?? "فشل الإقران";
-            }
-            return result.Ok;
-        }
-        catch (TimeoutException)
-        {
-            item.Note = "انتهت مهلة الإقران";
-            return false;
-        }
-        finally
-        {
-            item.PendingPair = null;
-        }
-    }
-
     // ---------------------------------------------------------------- list management
 
     public void Rename(StudentItem item, string? alias)
     {
-        item.Alias = string.IsNullOrWhiteSpace(alias) ? null : alias.Trim();
+        item.Alias = string.IsNullOrWhiteSpace(alias) ? null : alias!.Trim();
         Students.Remove(item);
         Insert(item);
         Remember(item);

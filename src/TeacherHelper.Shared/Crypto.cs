@@ -9,20 +9,63 @@ public static class Crypto
 
     /// <summary>Derives the shared class key from the class password set at install time.</summary>
     public static byte[] DeriveClassKey(string? password) =>
-        Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password ?? ""), Salt, 20_000, HashAlgorithmName.SHA256, 32);
+        Pbkdf2Sha256(Encoding.UTF8.GetBytes(password ?? ""), Salt, 20_000);
 
-    public static byte[] Hmac(byte[] key, string data) => HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(data));
+    /// <summary>
+    /// PBKDF2-HMAC-SHA256, single 32-byte block (.NET 4.5's Rfc2898DeriveBytes only offers SHA-1).
+    /// Same result as Rfc2898DeriveBytes.Pbkdf2(..., SHA256, 32) on newer .NET.
+    /// </summary>
+    static byte[] Pbkdf2Sha256(byte[] password, byte[] salt, int iterations)
+    {
+        using var hmac = new HMACSHA256(password);
+        var first = new byte[salt.Length + 4];
+        Buffer.BlockCopy(salt, 0, first, 0, salt.Length);
+        first[first.Length - 1] = 1; // block index 1, big-endian
+        var u = hmac.ComputeHash(first);
+        var result = (byte[])u.Clone();
+        for (int i = 1; i < iterations; i++)
+        {
+            u = hmac.ComputeHash(u);
+            for (int j = 0; j < result.Length; j++) result[j] ^= u[j];
+        }
+        return result;
+    }
+
+    public static byte[] Hmac(byte[] key, string data)
+    {
+        using var hmac = new HMACSHA256(key);
+        return hmac.ComputeHash(Encoding.UTF8.GetBytes(data));
+    }
 
     public static string HmacBase64(byte[] key, string data) => Convert.ToBase64String(Hmac(key, data));
 
-    public static string NewNonce() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+    public static string NewNonce()
+    {
+        var bytes = new byte[16];
+        using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(bytes);
+        return Hex(bytes);
+    }
 
     /// <summary>Short public tag so a student ignores beacons from other classrooms without verifying them.</summary>
-    public static string ClassTag(byte[] key) => Convert.ToHexString(Hmac(key, "class-tag"))[..12];
+    public static string ClassTag(byte[] key) => Hex(Hmac(key, "class-tag")).Substring(0, 12);
 
-    public static bool SameText(string? a, string? b) =>
-        a is not null && b is not null &&
-        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
+    /// <summary>Constant-time comparison (no early exit that would leak how much of a signature matched).</summary>
+    public static bool SameText(string? a, string? b)
+    {
+        if (a is null || b is null) return false;
+        var x = Encoding.UTF8.GetBytes(a);
+        var y = Encoding.UTF8.GetBytes(b);
+        if (x.Length != y.Length) return false;
+        int diff = 0;
+        for (int i = 0; i < x.Length; i++) diff |= x[i] ^ y[i];
+        return diff == 0;
+    }
 
-    public static string Sha256Hex(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
+    public static string Sha256Hex(byte[] data)
+    {
+        using var sha = SHA256.Create();
+        return Hex(sha.ComputeHash(data));
+    }
+
+    static string Hex(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "");
 }

@@ -2,24 +2,17 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>TeacherHelper.Student</RootNamespace>
     <AssemblyName>TeacherHelper.Student</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <ApplicationIcon>..\..\assets\student.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- WPF and WinForms both define Application, MessageBox...; WinForms is only used for the tray icon and Screen. -->
-    <Using Remove="System.Windows.Forms" />
-    <Using Remove="System.Drawing" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\TeacherHelper.Shared\TeacherHelper.Shared.csproj" />
+    <!-- "dynamic" calls into the Task Scheduler COM API (StudentTask) -->
+    <Reference Include="Microsoft.CSharp" />
   </ItemGroup>
 
 </Project>

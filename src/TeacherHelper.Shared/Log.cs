@@ -16,7 +16,10 @@ public static class Log
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             if (File.Exists(path) && new FileInfo(path).Length > MaxSize)
-                File.Move(path, path + ".old", overwrite: true);
+            {
+                File.Delete(path + ".old");
+                File.Move(path, path + ".old");
+            }
         }
         catch { }
     }

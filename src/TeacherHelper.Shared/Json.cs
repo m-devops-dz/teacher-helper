@@ -1,18 +1,15 @@
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Web.Script.Serialization;
 
 namespace TeacherHelper.Shared;
 
+/// <summary>JSON through the serializer built into .NET Framework (no extra DLL to ship).</summary>
 public static class Json
 {
-    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+    static JavaScriptSerializer Create() => new() { MaxJsonLength = int.MaxValue };
 
-    public static readonly JsonSerializerOptions FileOptions = new(Options) { WriteIndented = true };
+    public static string Serialize(object value) => Create().Serialize(value);
+
+    public static T Deserialize<T>(string json) => Create().Deserialize<T>(json);
 }
 
 public static class JsonFile
@@ -22,7 +19,10 @@ public static class JsonFile
         try
         {
             if (File.Exists(path))
-                return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json.FileOptions) ?? new T();
+            {
+                var value = Json.Deserialize<T>(File.ReadAllText(path));
+                if (value is not null) return value;
+            }
         }
         catch (Exception ex)
         {
@@ -35,7 +35,8 @@ public static class JsonFile
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(value, Json.FileOptions));
-        File.Move(tmp, path, overwrite: true);
+        File.WriteAllText(tmp, Json.Serialize(value!));
+        if (File.Exists(path)) File.Delete(path);
+        File.Move(tmp, path);
     }
 }

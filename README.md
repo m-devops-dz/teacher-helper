@@ -1,33 +1,34 @@
-# مساعد الأستاذ (Teacher Helper)
+# مساعد الأستاذ (Teacher Helper) — فرع `legacy-windows`
 
-بديل مجاني ومبسّط لـ NetSupport School: قفل الشاشات، عرض شاشة الأستاذ (عبر Sunshine و Moonlight)، وتنظيف سطح المكتب بين الأفواج.
+بديل مجاني ومبسّط لـ NetSupport School: قفل الشاشات، عرض شاشة الأستاذ، وتنظيف سطح المكتب بين الأفواج.
+هذا الفرع يعمل على **ويندوز 7 إلى 11** (64 بت) بدون إنترنت، وعلى حاسوب أستاذ ضعيف.
+
+| | فرع `main` | فرع `legacy-windows` |
+|---|---|---|
+| ويندوز | 10 / 11 | **7 SP1 → 11** |
+| المنصة | .NET 8 (exe ‏68 MB) | **.NET Framework 4.5** (exe ‏~100 KB، مدمج في 8/8.1/10/11) |
+| عرض الشاشة | Sunshine + Moonlight: ترميز لكل تلميذ، إقران | **FFmpeg: ترميز واحد للقسم كله**، Multicast + رجوع تلقائي للإرسال الفردي، بلا إقران |
+| حجم المثبّتات | 95 + 134 MB | **29 + 29 MB** |
 
 - دليل التثبيت والاستعمال: [docs/دليل-التثبيت.md](docs/دليل-التثبيت.md)
-- المثبّتات بعد البناء: `dist\TeacherHelper-Teacher-Setup.exe` و `dist\TeacherHelper-Student-Setup.exe`
 
 ## البناء
 
-المتطلبات: .NET 8 SDK، و Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
+المتطلبات: .NET SDK 8 (يبني net45)، و Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
 
 ```powershell
-.\installer\tools\download.ps1   # مرة واحدة: تنزيل مثبّتي Moonlight و Sunshine الرسميين
-.\build.ps1                      # publish\ (ملف exe واحد لكل برنامج) + dist\ (المثبّتات)
+.\installer\tools\download.ps1   # مرة واحدة: ffmpeg.exe / ffplay.exe (gyan.dev essentials) + .NET 4.8 offline
+.\build.ps1                      # publish\ + dist\ (المثبّتان + مثبّت .NET لويندوز 7)
 ```
 
 ## البنية
 
 ```
-src/TeacherHelper.Shared    البروتوكول، التوقيع (HMAC)، السجل، Win32
-src/TeacherHelper.Teacher   تطبيق الأستاذ (WPF): ClassServer, TeacherController, MainWindow
-src/TeacherHelper.Student   برنامج التلميذ (WPF، أيقونة فقط): TeacherLink, LockScreen, MoonlightController, DesktopCleaner
-installer/                  سكربتات Inno Setup + تسجيل المهمة المجدولة
+src/TeacherHelper.Shared    مصدر مشترك يُترجم داخل كل برنامج: البروتوكول، التوقيع (HMAC)، JSON، Win32
+src/TeacherHelper.Teacher   الأستاذ (WPF): ClassServer, ScreenCaster (FFmpeg + Multicast + Relay), TeacherController
+src/TeacherHelper.Student   التلميذ (WPF، أيقونة فقط): TeacherLink, StreamReceiver, ViewerController (ffplay), LockScreen, DesktopCleaner
+installer/                  Inno Setup
 ```
 
-**الاتصال:** الأستاذ يبث إشارة UDP موقّعة كل ثانيتين على المنفذ 47700. كل تلميذ يتصل بالأستاذ عبر TCP على المنفذ 47701
-ويبقى متصلاً (نبضة كل 5 ثوان). كل رسالة موقّعة بمفتاح جلسة مشتق من كلمة سر القسم ومن رقمين عشوائيين (واحد من كل طرف)،
-مع رقم تسلسلي، فلا يمكن انتحال الأستاذ ولا إعادة إرسال رسائل مسجلة.
-
-**الحالة المرغوبة:** الأستاذ يتذكر أي حاسوب يجب أن يكون مقفلاً أو يعرض الشاشة، ويعيد تطبيق ذلك عند إعادة اتصاله.
-
-**مستقبلاً:** أنواع الرسائل `thumbnail` (صورة مصغرة لشاشة التلميذ) و `help` (طلب مساعدة) و `message` محجوزة في
-[Protocol.cs](src/TeacherHelper.Shared/Protocol.cs)، وبطاقة الحاسوب في واجهة الأستاذ فيها مكان الصورة المصغرة.
+**الاتصال:** إشارة UDP موقّعة (47700) لاكتشاف الأستاذ، قناة تحكم TCP موقّعة (47701)، بث الشاشة
+MPEG‑TS/H.264 على Multicast ‏`239.255.47.1:47710` (TTL=1) ونسخة TCP فردية (47702، برمز سري لكل جلسة عرض).

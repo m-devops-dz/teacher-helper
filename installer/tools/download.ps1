@@ -1,19 +1,23 @@
-# Downloads the latest official Moonlight (student) and Sunshine (teacher) Windows installers from GitHub
-# so the setup programs can install them silently. Run once before build.ps1 (needs Internet).
+# Downloads the third-party files bundled with the installers (run once before build.ps1; needs Internet).
+#   ffmpeg.exe / ffplay.exe  - gyan.dev "essentials" build (64-bit, runs on Windows 7 and newer; tested 9.0.2)
+#   ndp48-x86-x64-allos-enu.exe - offline .NET Framework 4.8, only needed by Windows 7 PCs without .NET 4.5+
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-function Get-LatestAsset([string]$repo, [string]$pattern, [string]$target) {
-    $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'TeacherHelper' }
-    $asset = $release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
-    if (-not $asset) { throw "No asset matching '$pattern' in $repo $($release.tag_name)" }
-    Write-Host "$repo $($release.tag_name): $($asset.name) -> $target"
-    Invoke-WebRequest $asset.browser_download_url -OutFile (Join-Path $PSScriptRoot $target) -UseBasicParsing
+$work = Join-Path $env:TEMP "teacher-helper-download"
+Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+New-Item -ItemType Directory $work | Out-Null
+
+Write-Host 'FFmpeg essentials (gyan.dev)...'
+Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile "$work\ffmpeg.zip" -UseBasicParsing
+Expand-Archive "$work\ffmpeg.zip" "$work\ffmpeg" -Force
+foreach ($exe in 'ffmpeg.exe', 'ffplay.exe') {
+    $file = Get-ChildItem "$work\ffmpeg" -Recurse -Filter $exe | Select-Object -First 1
+    Copy-Item $file.FullName (Join-Path $PSScriptRoot $exe) -Force
 }
+& (Join-Path $PSScriptRoot 'ffmpeg.exe') -hide_banner -version | Select-Object -First 1
 
-Get-LatestAsset 'moonlight-stream/moonlight-qt' '^MoonlightSetup-.*\.exe$' 'MoonlightSetup.exe'
-Get-LatestAsset 'LizardByte/Sunshine' '^Sunshine-Windows-AMD64-installer\.msi$' 'SunshineSetup.msi'
+Write-Host '.NET Framework 4.8 offline installer...'
+Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2088631' -OutFile (Join-Path $PSScriptRoot 'ndp48-x86-x64-allos-enu.exe') -UseBasicParsing
 
-# Moonlight's setup otherwise downloads the Visual C++ runtime during installation (fails without Internet).
-Write-Host 'Microsoft Visual C++ runtime -> VC_redist.x64.exe'
-Invoke-WebRequest 'https://aka.ms/vc14/vc_redist.x64.exe' -OutFile (Join-Path $PSScriptRoot 'VC_redist.x64.exe') -UseBasicParsing
+Remove-Item -Recurse -Force $work

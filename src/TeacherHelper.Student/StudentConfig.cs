@@ -1,4 +1,3 @@
-using System.IO;
 using TeacherHelper.Shared;
 
 namespace TeacherHelper.Student;
@@ -6,11 +5,11 @@ namespace TeacherHelper.Student;
 /// <summary>Optional machine-wide tuning, %ProgramData%\TeacherHelper\student.json (all fields optional).</summary>
 public sealed class StudentConfig
 {
-    /// <summary>Full path to Moonlight.exe; empty = look in the default install folders.</summary>
-    public string? MoonlightPath { get; set; }
+    /// <summary>Full path to ffplay.exe; empty = next to the student program.</summary>
+    public string? FfplayPath { get; set; }
 
-    /// <summary>Extra command-line arguments appended to "Moonlight.exe stream ...".</summary>
-    public List<string> MoonlightExtraArgs { get; set; } = new();
+    /// <summary>Extra command-line arguments for ffplay.</summary>
+    public List<string> FfplayExtraArgs { get; set; } = new();
 
     /// <summary>Unlock and stop viewing when the teacher has been unreachable this long. 0 = never.</summary>
     public int AutoUnlockMinutes { get; set; } = 5;
@@ -24,7 +23,6 @@ public sealed class StudentConfig
 public sealed class LocalState
 {
     public string? LockImageHash { get; set; }
-    public List<string> PairedTeachers { get; set; } = new();
 
     public static string FilePath => Path.Combine(AppPaths.LocalDir, "state.json");
     public static string LockImagePath => Path.Combine(AppPaths.LocalDir, "lock-image.jpg");
@@ -35,14 +33,5 @@ public sealed class LocalState
     {
         try { JsonFile.Save(FilePath, this); }
         catch (Exception ex) { Log.Error("Saving state failed", ex); }
-    }
-
-    public bool IsPaired(string teacher) => PairedTeachers.Contains(teacher, StringComparer.OrdinalIgnoreCase);
-
-    public void MarkPaired(string teacher)
-    {
-        if (IsPaired(teacher)) return;
-        PairedTeachers.Add(teacher);
-        Save();
     }
 }

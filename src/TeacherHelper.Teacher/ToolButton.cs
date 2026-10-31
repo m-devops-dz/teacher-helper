@@ -4,20 +4,20 @@ using System.Windows.Media;
 
 namespace TeacherHelper.Teacher;
 
-/// <summary>Toolbar button: big coloured glyph (Segoe MDL2 Assets) above a caption, like NetSupport's ribbon.</summary>
+/// <summary>Toolbar button: big coloured line icon above a caption, like NetSupport's ribbon.</summary>
 public sealed class ToolButton : Button
 {
-    public static readonly DependencyProperty GlyphProperty =
-        DependencyProperty.Register(nameof(Glyph), typeof(string), typeof(ToolButton), new PropertyMetadata(""));
+    public static readonly DependencyProperty IconProperty =
+        DependencyProperty.Register(nameof(Icon), typeof(Geometry), typeof(ToolButton), new PropertyMetadata(null));
 
     public static readonly DependencyProperty GlyphBrushProperty =
         DependencyProperty.Register(nameof(GlyphBrush), typeof(Brush), typeof(ToolButton),
             new PropertyMetadata(new SolidColorBrush(Color.FromRgb(0x3A, 0xA0, 0xD8))));
 
-    public string Glyph
+    public Geometry? Icon
     {
-        get => (string)GetValue(GlyphProperty);
-        set => SetValue(GlyphProperty, value);
+        get => (Geometry?)GetValue(IconProperty);
+        set => SetValue(IconProperty, value);
     }
 
     public Brush GlyphBrush

@@ -19,7 +19,7 @@ public partial class MainWindow : Window
         _ctl.Students.CollectionChanged += (_, _) => UpdateHints();
         _ctl.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(TeacherController.IsSharing) or nameof(TeacherController.Busy)) UpdateButtons();
+            if (e.PropertyName == nameof(TeacherController.IsSharing)) UpdateButtons();
         };
         UpdateHints();
         UpdateButtons();
@@ -51,7 +51,6 @@ public partial class MainWindow : Window
     {
         ShareButton.IsEnabled = !_ctl.IsSharing;
         StopShareButton.IsEnabled = _ctl.IsSharing;
-        PairButton.IsEnabled = !_ctl.Busy;
     }
 
     // ---------------------------------------------------------------- actions
@@ -69,25 +68,29 @@ public partial class MainWindow : Window
             Dialogs.Warn("لا يوجد أي حاسوب متصل.");
             return;
         }
-        if (!Sunshine.IsRunning() &&
-            !Dialogs.Confirm("برنامج Sunshine لا يعمل على هذا الحاسوب، لذلك لن تظهر شاشتك عند التلاميذ.\nهل تريد المتابعة رغم ذلك؟"))
+        var error = await _ctl.StartShareAsync(targets);
+        if (error is not null)
+        {
+            Dialogs.Warn(error);
             return;
+        }
 
-        var unpaired = targets.Count(t => t.Online && !t.Paired);
-        if (unpaired > 0)
-            _ctl.Activity = $"تنبيه: {unpaired} حاسوب غير مقترن — استعمل زر «إقران الحواسيب» إن لم تظهر الشاشة عندهم";
-
+        _stateBeforeShare = WindowState;
         WindowState = WindowState.Minimized;
         _shareBar = new ShareBar(targets.Count(t => t.Online));
         _shareBar.StopRequested += async () => await StopShareAsync();
-        _shareBar.OpenRequested += () =>
-        {
-            WindowState = WindowState.Normal;
-            Activate();
-        };
+        _shareBar.OpenRequested += RestoreWindow;
         _shareBar.Show();
-        await _ctl.StartShareAsync(targets);
     }
+
+    /// <summary>Back to the size the window had before sharing (normally maximized).</summary>
+    void RestoreWindow()
+    {
+        WindowState = _stateBeforeShare;
+        Activate();
+    }
+
+    WindowState _stateBeforeShare = WindowState.Maximized;
 
     async void StopShare_Click(object sender, RoutedEventArgs e) => await StopShareAsync();
 
@@ -96,8 +99,7 @@ public partial class MainWindow : Window
         _shareBar?.Close();
         _shareBar = null;
         await _ctl.StopShareAsync();
-        WindowState = WindowState.Normal;
-        Activate();
+        RestoreWindow();
     }
 
     async void Clean_Click(object sender, RoutedEventArgs e)
@@ -105,32 +107,6 @@ public partial class MainWindow : Window
         var text = $"سيتم إغلاق كل البرامج المفتوحة (Word، المتصفحات، نوافذ المستكشف...) على {TargetDescription()} دون حفظ.\n\nهل تريد المتابعة؟";
         if (!Dialogs.Confirm(text)) return;
         await _ctl.CleanAsync(Targets());
-    }
-
-    async void Pair_Click(object sender, RoutedEventArgs e)
-    {
-        if (string.IsNullOrEmpty(_ctl.Settings.SunshinePassword))
-        {
-            Dialogs.Warn("أدخل اسم المستخدم وكلمة سر Sunshine في الإعدادات أولاً.");
-            OpenSettings();
-            return;
-        }
-        if (!Sunshine.IsRunning())
-        {
-            Dialogs.Warn("برنامج Sunshine لا يعمل على هذا الحاسوب. شغّله ثم أعد المحاولة.");
-            return;
-        }
-
-        // When nothing is selected, only pair the PCs that need it.
-        var targets = StudentList.SelectedItems.Count > 0
-            ? Targets()
-            : _ctl.Students.Where(s => s.Online && !s.Paired).ToList();
-        if (targets.Count == 0)
-        {
-            Dialogs.Info("كل الحواسيب المتصلة مقترنة. لإعادة إقران حاسوب، حدده ثم اضغط «إقران الحواسيب».");
-            return;
-        }
-        await _ctl.PairAsync(targets);
     }
 
     void Rename_Click(object sender, RoutedEventArgs e)
@@ -154,12 +130,10 @@ public partial class MainWindow : Window
         win.ShowDialog();
     }
 
-    void SunshineUi_Click(object sender, RoutedEventArgs e) => Sunshine.OpenWebUi(_ctl.Settings);
-
     void About_Click(object sender, RoutedEventArgs e)
     {
         var v = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3);
-        Dialogs.Info($"مساعد الأستاذ {v}\n\nبرنامج مجاني لإدارة قاعة الإعلاميات.\nعرض الشاشة يعتمد على Sunshine (عند الأستاذ) و Moonlight (عند التلاميذ).");
+        Dialogs.Info($"مساعد الأستاذ {v}\n\nبرنامج مجاني لإدارة قاعة الإعلاميات (ويندوز 7 إلى 11).\nعرض الشاشة يعتمد على FFmpeg: تُضغط الشاشة مرة واحدة وتُرسل لكل التلاميذ.");
     }
 
     // ---------------------------------------------------------------- selection & zoom
