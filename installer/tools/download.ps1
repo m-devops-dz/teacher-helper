@@ -1,5 +1,6 @@
 # Downloads the third-party files bundled with the installers (run once before build.ps1; needs Internet).
-#   ffmpeg.exe / ffplay.exe  - gyan.dev "essentials" build (64-bit, runs on Windows 7 and newer; tested 9.0.2)
+#   ffmpeg.exe / ffplay.exe  - gyan.dev "essentials" build (64-bit, runs on Windows 7 and newer; tested 9.0.2).
+#                              build-ffmpeg.sh then replaces them with the minimal build (~100 MB -> ~10 MB each).
 #   ndp48-x86-x64-allos-enu.exe - offline .NET Framework 4.8, only needed by Windows 7 PCs without .NET 4.5+
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

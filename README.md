@@ -20,6 +20,8 @@
 
 ```powershell
 .\installer\tools\download.ps1   # مرة واحدة: ffmpeg.exe / ffplay.exe (gyan.dev essentials) + .NET 4.8 offline
+# اختياري: FFmpeg مصغّر (9 و12 ميغا بدل 100): في MSYS2 MINGW64 — راجع رأس الملف
+#   bash installer/tools/build-ffmpeg.sh <مجلد مصدر FFmpeg>
 .\build.ps1                      # publish\ + dist\ (المثبّتان + مثبّت .NET لويندوز 7)
 ```
 

@@ -1,9 +1,13 @@
 Teacher Helper bundles the following third-party software, unmodified:
 
-FFmpeg (ffmpeg.exe on the teacher PC, ffplay.exe on student PCs)
-  Build:   "essentials" build by Gyan Doshi, https://www.gyan.dev/ffmpeg/builds/
+FFmpeg 9.0.2 (ffmpeg.exe on the teacher PC, ffplay.exe on student PCs)
+  Build:   our own minimal static build, made by installer/tools/build-ffmpeg.sh (configure options in that file),
+           MSYS2 MINGW64, linking x264, SDL2, libvpl, zlib, AMF and nv-codec headers from MSYS2 packages
   License: GNU General Public License v3 (the build includes GPL components such as x264)
-  Source:  https://ffmpeg.org/download.html  —  build scripts and versions: https://www.gyan.dev/ffmpeg/builds/
+  Source:  https://github.com/FFmpeg/FFmpeg/releases/tag/n9.0.2 (also https://ffmpeg.org/download.html);
+           library sources: https://packages.msys2.org (mingw-w64-x86_64-x264, -SDL2, -libvpl, -zlib)
+  Fallback: installer/tools/download.ps1 fetches the gyan.dev "essentials" build instead
+           (https://www.gyan.dev/ffmpeg/builds/)
   FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 
 Microsoft .NET Framework 4.8 offline installer (ndp48-x86-x64-allos-enu.exe, only used on Windows 7)
