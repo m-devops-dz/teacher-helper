@@ -82,7 +82,8 @@ static class Restrictions
     static bool? _shellHidesIcon;
 
     /// <summary><paramref name="locked"/>: Task Manager is also disabled while the lock screen is shown.</summary>
-    public static void Apply(RestrictionsPayload r, bool locked, byte[] classKey)
+    /// <paramref name="exiting"/>: the agent is closing, so the task is started now (a background task would die with it).
+    public static void Apply(RestrictionsPayload r, bool locked, byte[] classKey, bool exiting = false)
     {
         bool taskManager = r.DisableTaskManager || locked;
         var wanted = $"{r.BlockCtrlAltDel}/{taskManager}/{r.HideNetworkIcon}";
@@ -102,6 +103,13 @@ static class Restrictions
         catch (Exception ex)
         {
             Log.Error("Requesting restrictions failed", ex);
+            return;
+        }
+
+        if (exiting)
+        {
+            try { StudentTask.RunPolicyTask(); }
+            catch (Exception ex) { Log.Error("Starting the policy task failed", ex); }
             return;
         }
 

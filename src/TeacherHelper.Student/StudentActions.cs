@@ -12,6 +12,8 @@ static class StudentActions
     public static void Run(RunPayload run)
     {
         var target = Environment.ExpandEnvironmentVariables(run.Target ?? "").Trim();
+        // Explorer's "Copy as path" (Windows 10/11) adds quotes, and Path.* throws on them under .NET 4.5.
+        if (run.Kind is RunKind.Program or RunKind.Folder) target = target.Trim('"').Trim();
         if (target.Length == 0) throw new ArgumentException("لا يوجد ما يُشغَّل");
 
         switch (run.Kind)

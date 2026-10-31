@@ -67,7 +67,15 @@ public partial class App : Application
             return;
         }
 
-        _mutex = new Mutex(true, @"Local\TeacherHelper.Student", out bool first);
+        bool first;
+        try
+        {
+            _mutex = new Mutex(true, @"Local\TeacherHelper.Student", out first);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            first = false; // held by the elevated agent the task started: a normal start may not even open it
+        }
         if (!first)
         {
             Shutdown();
@@ -162,7 +170,7 @@ public partial class App : Application
         _sender?.Stop();
         InputBlocker.AllowInjected = false;
         _lockScreen?.Hide();
-        if (_state is not null) Restrictions.Apply(_state.Restrictions, locked: false, _classKey);
+        if (_state is not null) Restrictions.Apply(_state.Restrictions, locked: false, _classKey, exiting: true);
         _receiver?.Stop();
         _viewer?.Stop();
         _tray?.Dispose();
