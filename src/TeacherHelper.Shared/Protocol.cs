@@ -61,6 +61,7 @@ public static class MsgType
     public const string QuizStart = "quizStart";
     public const string QuizStop = "quizStop";
     public const string QuizScore = "quizScore";
+    public const string QuizTime = "quizTime";
     public const string Restrictions = "restrictions";
     public const string WifiScan = "wifiScan";
     public const string ViewStart = "viewStart";
@@ -423,6 +424,9 @@ public sealed class QuizStartPayload
     public bool ShuffleAnswers { get; set; } = true;
     public List<QuizQuestionPayload> Questions { get; set; } = new();
 
+    /// <summary>Time left when sent, in seconds (null = no time limit). Seconds, not a clock time: the PCs' clocks differ.</summary>
+    public int? SecondsLeft { get; set; }
+
     /// <summary>When resent (PC rebooted, wrong name): what the student had already entered.</summary>
     public string? Name { get; set; }
     public Dictionary<string, string> Answers { get; set; } = new();
@@ -444,6 +448,16 @@ public sealed class QuizAnswerPayload
 public sealed class QuizSubmitPayload
 {
     public string QuizId { get; set; } = "";
+
+    /// <summary>Sent by the PC itself when the time ran out (not by the student).</summary>
+    public bool TimeUp { get; set; }
+}
+
+/// <summary>The teacher added time (or set a limit during the quiz).</summary>
+public sealed class QuizTimePayload
+{
+    public string QuizId { get; set; } = "";
+    public int? SecondsLeft { get; set; }
 }
 
 public sealed class QuizScorePayload

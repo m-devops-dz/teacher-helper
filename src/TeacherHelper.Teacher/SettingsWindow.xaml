@@ -124,7 +124,7 @@
                 <GroupBox Header="حماية حواسيب التلاميذ">
                     <StackPanel>
                         <CheckBox x:Name="BlockCtrlAltDel" Margin="0,4,0,2"
-                                  Content="تعطيل خيارات Ctrl+Alt+Del: تغيير كلمة السر، القفل، تسجيل الخروج، إيقاف التشغيل" />
+                                  Content="تعطيل خيارات Ctrl+Alt+Del: تغيير كلمة السر وتسجيل الخروج (يبقى القفل وإعادة التشغيل وإيقاف التشغيل)" />
                         <TextBlock Style="{StaticResource Hint}"
                                    Text="لا يستطيع التلميذ تغيير كلمة سر الحساب. يمكنك دائماً إيقاف الحواسيب أو إعادة تشغيلها من هذا البرنامج." />
                         <CheckBox x:Name="DisableTaskManager" Margin="0,4,0,2"

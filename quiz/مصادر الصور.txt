@@ -1,0 +1,43 @@
+مصادر الصور المستعملة في الاختبارات
+Image sources used in the quizzes (Wikimedia Commons; licences as listed)
+
+laptop: File:Schenker VIA14 Laptop asv2021-01.jpg — A.Savin — FAL — https://commons.wikimedia.org/wiki/File:Schenker_VIA14_Laptop_asv2021-01.jpg
+keyboard: File:Razer Ornata Chroma keyboard-top PNr°0463.jpg — D-Kuru — CC BY-SA 3.0 at — https://commons.wikimedia.org/wiki/File:Razer_Ornata_Chroma_keyboard-top_PNr%C2%B00463.jpg
+mouse: File:Generic computer mouse with scrollwheel.jpg — Peter Astbury — CC0 — https://commons.wikimedia.org/wiki/File:Generic_computer_mouse_with_scrollwheel.jpg
+mouse_ball: File:Ball Mouse semi-inside view.jpg — Grain — Public domain — https://commons.wikimedia.org/wiki/File:Ball_Mouse_semi-inside_view.jpg
+microphone: File:AKG C214 Condenser microphone.jpg — Lucasbosch — CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:AKG_C214_Condenser_microphone.jpg
+barcode: File:Honeywell 4600g-8663.jpg — Raimond Spekking — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Honeywell_4600g-8663.jpg
+flatbed: File:Scanner.view.750pix.jpg — Users Boffy b, Arpingstone on en.wikipedia — Public domain — https://commons.wikimedia.org/wiki/File:Scanner.view.750pix.jpg
+camera: File:Sony Cybershot DSC W210.jpg — Joydeep — CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:Sony_Cybershot_DSC_W210.jpg
+webcam: File:USB webcam for PC.jpg — WrS.tm.pl — CC0 — https://commons.wikimedia.org/wiki/File:USB_webcam_for_PC.jpg
+touchpad: File:Laptop touchpad 20190320.jpg — Santeri Viinamäki — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Laptop_touchpad_20190320.jpg
+psu: File:Power Supply ATX-450PNF.jpg — Victor Korniyenko — CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:Power_Supply_ATX-450PNF.jpg
+motherboard: File:Dell PowerEdge 500SC ATX motherboard front.jpg — RichardG867 — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Dell_PowerEdge_500SC_ATX_motherboard_front.jpg
+cpu: File:Intel CPU Core 2 Duo E8400 Wolfdale top.jpg — Eric Gaba (Sting - fr:Sting) — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Intel_CPU_Core_2_Duo_E8400_Wolfdale_top.jpg
+ram: File:KVR400X64C3AK2 - 2G.jpg — Mister rf — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:KVR400X64C3AK2_-_2G.jpg
+atm: File:ちょっと待った! セブン銀行ATM 2007 (354805893).jpg — Jon Rawlinson — CC BY 2.0 — https://commons.wikimedia.org/wiki/File:%E3%81%A1%E3%82%87%E3%81%A3%E3%81%A8%E5%BE%85%E3%81%A3%E3%81%9F!_%E3%82%BB%E3%83%96%E3%83%B3%E9%8A%80%E8%A1%8CATM_2007_(354805893).jpg
+hdd: File:Seagate Pipeline HD.2 500GB Internal HDD.jpg — Gpkp — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Seagate_Pipeline_HD.2_500GB_Internal_HDD.jpg
+hdd_ext: File:Toshiba 1 TB External USB Hard Drive.jpg — Editor182 (talk) — Public domain — https://commons.wikimedia.org/wiki/File:Toshiba_1_TB_External_USB_Hard_Drive.jpg
+cd: File:2, CD-Rom, Backside.jpg — Kent Madsen — CC BY-SA 2.0 — https://commons.wikimedia.org/wiki/File:2,_CD-Rom,_Backside.jpg
+usb: File:Kingston Technology DataTraveler G4 USB flash drive USB 3.0 32 Gb.jpg — Dmitry Makeev — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Kingston_Technology_DataTraveler_G4_USB_flash_drive_USB_3.0_32_Gb.jpg
+sdcard: File:2014 Karta pamięci Sandisk SDHC.jpg — Jacek Halicki — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:2014_Karta_pami%C4%99ci_Sandisk_SDHC.jpg
+nic: File:GB Network PCI Card.jpg — Harke — Public domain — https://commons.wikimedia.org/wiki/File:GB_Network_PCI_Card.jpg
+gpu: File:Sapphire-Radeon-HD-5570-Video-Card.jpg — Evan-Amos — Public domain — https://commons.wikimedia.org/wiki/File:Sapphire-Radeon-HD-5570-Video-Card.jpg
+soundcard: File:DCS S81X-SF Sound Card.jpg — Mister rf — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:DCS_S81X-SF_Sound_Card.jpg
+inkjet: File:Epson-inkjet-printer.jpg — Somebody in the WWW at English Wikipedia — CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:Epson-inkjet-printer.jpg
+crt: File:HP Pavilion v72 17 inch CRT Monitor front view IMG 9419.JPG — Scott A. Miller — CC BY 3.0 — https://commons.wikimedia.org/wiki/File:HP_Pavilion_v72_17_inch_CRT_Monitor_front_view_IMG_9419.JPG
+speakers: File:PC speakers adapter plug and 3.5mm audio plug.jpg — Leon Brooks — Public domain — https://commons.wikimedia.org/wiki/File:PC_speakers_adapter_plug_and_3.5mm_audio_plug.jpg
+sata: File:SATA Data Cable.jpg — ? — CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:SATA_Data_Cable.jpg
+paste: File:Thermal grease.jpg — No machine-readable author provided. Audriusa assumed (based on copyright claims). — CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:Thermal_grease.jpg
+switch: File:2550T-PWR-Front.jpg — Geek2003 — CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:2550T-PWR-Front.jpg
+rj45: File:Assemblaggio cavo RJ45 passo 11.jpg — Giacomo Alessandroni — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Assemblaggio_cavo_RJ45_passo_11.jpg
+ethcable: File:Cat5 cable top view.jpg — Elijah K Jewell — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:Cat5_cable_top_view.jpg
+crimp: File:Crimptång för modulär kontakt RJ11 och RJ45 Crimping pliers.jpg — No machine-readable author provided. Magma assumed (based on copyright claims). — CC BY-SA 3.0 — https://commons.wikimedia.org/wiki/File:Crimpt%C3%A5ng_f%C3%B6r_modul%C3%A4r_kontakt_RJ11_och_RJ45_Crimping_pliers.jpg
+router: File:ASUS Wi-Fi ROUTER TUF 6500.jpg — Dinkun Chen — CC BY-SA 4.0 — https://commons.wikimedia.org/wiki/File:ASUS_Wi-Fi_ROUTER_TUF_6500.jpg
+server: File:Computer server rack.jpg — ? — CC BY-SA 2.5 — https://commons.wikimedia.org/wiki/File:Computer_server_rack.jpg
+bios: File:Award BIOS setup utility.png — Award Software International Inc., recreated by User:Kephir — Public domain — https://commons.wikimedia.org/wiki/File:Award_BIOS_setup_utility.png
+disk: File:Disk-structure2.svg — Heron2/MistWiz — Public domain — https://commons.wikimedia.org/wiki/File:Disk-structure2.svg
+tux: File:Tux.svg — Larry Ewing, Simon Budig, Garrett LeSage — Attribution — https://commons.wikimedia.org/wiki/File:Tux.svg
+android: File:Android robot.svg — Google Inc., employer for hire; designed by Irina Blok — CC BY 3.0 — https://commons.wikimedia.org/wiki/File:Android_robot.svg
+
+رسومات من إنجاز المشروع (Drawn for this project): lan, os_layers, partitions, topo_bus, topo_ring, topo_star

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -23,6 +24,8 @@ sealed class QuizWindow : Window
     static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0x1E, 0x5A, 0xA8));
     static readonly Brush Chosen = new SolidColorBrush(Color.FromRgb(0xD6, 0xEA, 0xFB));
     static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77));
+    static readonly Brush ClockNormal = new SolidColorBrush(Color.FromRgb(0x16, 0x45, 0x82));
+    static readonly Brush ClockLow = new SolidColorBrush(Color.FromRgb(0xD9, 0x53, 0x4F));
 
     readonly QuizStartPayload _quiz;
     readonly List<QuizQuestionPayload> _order;
@@ -35,6 +38,21 @@ sealed class QuizWindow : Window
     int _index;
     bool _submitted, _asking;
     TextBlock? _scoreText;
+
+    // Time limit: counted with a stopwatch (changing the PC clock changes nothing). Null = no limit.
+    readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly Stopwatch _since = new();
+    int? _secondsAtStart;
+    readonly Border _clockBox = new() { Background = ClockNormal, CornerRadius = new CornerRadius(4), Padding = new Thickness(12, 4, 12, 4) };
+    readonly TextBlock _clockText = new() { FontSize = 22, FontWeight = FontWeights.Bold, Foreground = Brushes.White, FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _clockToggle = new()
+    {
+        FontSize = 13, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0), Focusable = false,
+        Background = Brushes.Transparent, Foreground = Brushes.White, BorderBrush = Brushes.White, Cursor = Cursors.Hand,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+    readonly StackPanel _clockPanel = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 24, 0), MinHeight = 37, Visibility = Visibility.Collapsed };
+    bool _clockHidden, _lastMinuteShown;
 
     public QuizWindow(QuizStartPayload quiz)
     {
@@ -64,6 +82,7 @@ sealed class QuizWindow : Window
             Children =
             {
                 Docked(new TextBlock { Text = quiz.Title, FontSize = 22, FontWeight = FontWeights.Bold, Foreground = Brushes.White }, Dock.Right),
+                Docked(_clockPanel, Dock.Left),
                 _header,
             },
         };
@@ -79,9 +98,33 @@ sealed class QuizWindow : Window
         });
         Content = root;
 
+        _clockBox.Child = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                new TextBlock { Text = "الوقت المتبقي", FontSize = 15, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) },
+                _clockText,
+            },
+        };
+        _clockPanel.Children.Add(_clockBox);
+        _clockPanel.Children.Add(_clockToggle);
+        _clockToggle.Click += (_, _) =>
+        {
+            _clockHidden = !_clockHidden;
+            UpdateClock();
+        };
+        _clock.Tick += (_, _) => UpdateClock();
+        SetTimeLeft(quiz.SecondsLeft);
+
         SourceInitialized += (_, _) => Reassert();
         _topmost.Tick += (_, _) => KeepInFront();
-        Loaded += (_, _) => _topmost.Start();
+        Loaded += (_, _) =>
+        {
+            _topmost.Start();
+            _clock.Start();
+            UpdateClock(); // time already over (PC rebooted after the end): hands in at once
+        };
         ShowNamePage();
     }
 
@@ -89,11 +132,55 @@ sealed class QuizWindow : Window
     public string? StudentName { get; private set; }
     public IReadOnlyDictionary<string, string> Answers => _answers;
     public bool IsSubmitted => _submitted;
+
+    /// <summary>Handed in by the end of the time, not by the student.</summary>
+    public bool TimedOut { get; private set; }
     public bool AllowClose { get; set; }
 
     public event Action<string>? NameEntered;
     public event Action<string, string>? Answered;
-    public event Action? Submitted;
+
+    /// <summary>True when the time ran out.</summary>
+    public event Action<bool>? Submitted;
+
+    /// <summary>The teacher added time (or set a limit); null = no limit.</summary>
+    public void SetTimeLeft(int? seconds)
+    {
+        if (_submitted) return;
+        _secondsAtStart = seconds;
+        _since.Reset();
+        _since.Start();
+        if (seconds > 60) _lastMinuteShown = false;
+        if (IsLoaded) UpdateClock();
+    }
+
+    int? SecondsLeft => _secondsAtStart is { } s ? (int)Math.Max(0, Math.Ceiling(s - _since.Elapsed.TotalSeconds)) : null;
+
+    void UpdateClock()
+    {
+        if (_submitted || SecondsLeft is not { } left)
+        {
+            _clockPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (left == 0)
+        {
+            Finish(timeUp: true);
+            return;
+        }
+        // Hidden by the student: shown again once when one minute is left.
+        if (left <= 60 && !_lastMinuteShown)
+        {
+            _lastMinuteShown = true;
+            _clockHidden = false;
+        }
+        var t = TimeSpan.FromSeconds(left);
+        _clockText.Text = t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
+        _clockBox.Background = left <= 60 ? ClockLow : ClockNormal;
+        _clockBox.Visibility = _clockHidden ? Visibility.Collapsed : Visibility.Visible;
+        _clockToggle.Content = _clockHidden ? "إظهار الوقت" : "إخفاء";
+        _clockPanel.Visibility = Visibility.Visible;
+    }
 
     public void ShowScore(int score, int total)
     {
@@ -227,20 +314,24 @@ sealed class QuizWindow : Window
         ShowQuestion();
     }
 
-    void Finish()
+    void Finish(bool timeUp = false)
     {
+        if (_submitted) return;
         int missing = _order.Count - _answers.Count;
-        if (missing > 0)
+        if (missing > 0 && !timeUp)
         {
             var text = $"لم تُجب عن {missing} سؤال. هل تريد إنهاء الاختبار؟";
             _asking = true;
             var answer = MessageBox.Show(this, text, Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No,
                 MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
             _asking = false;
-            if (answer != MessageBoxResult.Yes) return;
+            if (_submitted || answer != MessageBoxResult.Yes) return; // _submitted: the time ran out meanwhile
         }
         _submitted = true;
-        Submitted?.Invoke();
+        TimedOut = timeUp;
+        _clock.Stop();
+        _clockPanel.Visibility = Visibility.Collapsed;
+        Submitted?.Invoke(timeUp);
         _header.Text = "";
         _scoreText = new TextBlock { FontSize = 40, FontWeight = FontWeights.Bold, Foreground = Accent, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 24) };
         var close = BigButton("إغلاق");
@@ -249,6 +340,12 @@ sealed class QuizWindow : Window
         {
             Children =
             {
+                new TextBlock
+                {
+                    Text = "انتهى الوقت", FontSize = 34, FontWeight = FontWeights.Bold, Foreground = ClockLow,
+                    HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8),
+                    Visibility = timeUp ? Visibility.Visible : Visibility.Collapsed,
+                },
                 new TextBlock { Text = "تم إرسال إجاباتك إلى الأستاذ", FontSize = 30, HorizontalAlignment = HorizontalAlignment.Center },
                 _scoreText,
                 close,
@@ -332,6 +429,7 @@ sealed class QuizWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _topmost.Stop();
+        _clock.Stop();
         base.OnClosed(e);
     }
 }

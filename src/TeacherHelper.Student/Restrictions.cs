@@ -40,12 +40,23 @@ static class Restrictions
 
     static readonly Policy TaskManager = new(SystemKey, "DisableTaskMgr");
 
-    /// <summary>With these (and Task Manager off), the Ctrl+Alt+Del screen only shows "Cancel".</summary>
+    /// <summary>
+    /// No "Change a password" and no "Sign out" on the Ctrl+Alt+Del screen. "Lock", "Restart" and "Shut down" stay:
+    /// the students need them at the end of the lesson.
+    /// </summary>
     static readonly Policy[] CtrlAltDel =
     {
-        new(SystemKey, "DisableLockWorkstation"),
         new(SystemKey, "DisableChangePassword"),
         new(ExplorerKey, "NoLogoff"),
+    };
+
+    /// <summary>
+    /// Set with the others up to version 1.2.7: they also removed "Lock" (and Win+L) and the power button, from the
+    /// Ctrl+Alt+Del screen and from the Start menu. Now only removed where this program set them.
+    /// </summary>
+    static readonly Policy[] FormerCtrlAltDel =
+    {
+        new(SystemKey, "DisableLockWorkstation"),
         new(ExplorerKey, "NoClose"),
     };
 
@@ -58,7 +69,7 @@ static class Restrictions
     /// </summary>
     static readonly Policy QuickSettings = new(@"Software\Policies\Microsoft\Windows\Explorer", "DisableControlCenter");
 
-    static IEnumerable<Policy> All => CtrlAltDel.Concat(new[] { TaskManager, NetworkIcon, QuickSettings });
+    static IEnumerable<Policy> All => CtrlAltDel.Concat(FormerCtrlAltDel).Concat(new[] { TaskManager, NetworkIcon, QuickSettings });
 
     public sealed class Request
     {
@@ -195,6 +206,7 @@ static class Restrictions
                 MigrateOldMarker(hive, markers);
                 Set(hive, markers, TaskManager, req.DisableTaskManager);
                 foreach (var v in CtrlAltDel) Set(hive, markers, v, req.BlockCtrlAltDel);
+                foreach (var v in FormerCtrlAltDel) Set(hive, markers, v, false);
                 Set(hive, markers, NetworkIcon, req.HideNetworkIcon);
                 Set(hive, markers, QuickSettings, false);
                 markers.SetValue("Seq", req.Seq.ToString());

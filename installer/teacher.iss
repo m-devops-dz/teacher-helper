@@ -38,10 +38,18 @@ Source: "..\publish\teacher\TeacherHelper.Teacher.exe"; DestDir: "{app}"; Flags:
 Source: "..\publish\teacher\TeacherHelper.Teacher.exe.config"; DestDir: "{app}"; Flags: ignoreversion
 Source: "tools\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
+; Ready-made quizzes: never overwritten (the teacher may have changed them) and kept on uninstall.
+Source: "..\quiz\*.quiz"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\quiz\مصادر الصور.txt"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: ignoreversion uninsneveruninstall
+
+[Dirs]
+; Every account of the PC can add and change quizzes here (the program runs without administrator rights).
+Name: "{commonappdata}\TeacherHelper\quizzes"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [Icons]
 Name: "{autodesktop}\مساعد الأستاذ"; Filename: "{app}\TeacherHelper.Teacher.exe"
 Name: "{autoprograms}\مساعد الأستاذ"; Filename: "{app}\TeacherHelper.Teacher.exe"
+Name: "{autoprograms}\اختبارات مساعد الأستاذ"; Filename: "{commonappdata}\TeacherHelper\quizzes"
 
 [Run]
 ; Students connect in on TCP 47701 (control) and 47702 (personal copy of the screen stream).

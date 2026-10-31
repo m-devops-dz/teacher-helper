@@ -101,6 +101,10 @@ public sealed class TeacherSettings
 
     /// <summary>Small live pictures of the student screens.</summary>
     public bool Thumbnails { get; set; } = true;
+
+    /// <summary>Where the teacher last opened a quiz from, and the last quiz opened or saved (the editor starts there).</summary>
+    public string? LastQuizFolder { get; set; }
+    public string? LastQuizFile { get; set; }
     public int ThumbnailSeconds { get; set; } = 3;
 
     /// <summary>Last things started with "Run" (newest first).</summary>

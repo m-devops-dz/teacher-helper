@@ -13,6 +13,7 @@ sealed class QuizEditorWindow : Window
     const int MaxAnswers = 6;
     static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0x1E, 0x5A, 0xA8));
 
+    readonly TeacherSettings _settings;
     Quiz _quiz = NewQuiz();
     string? _path;
     QuizQuestion? _current;
@@ -21,14 +22,16 @@ sealed class QuizEditorWindow : Window
     readonly TextBox _title = new() { FontSize = 16, Width = 320, Padding = new Thickness(4, 2, 4, 2) };
     readonly CheckBox _shuffle = new() { Content = "ترتيب الأجوبة عشوائي", Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly CheckBox _showScore = new() { Content = "إظهار النتيجة للتلميذ في النهاية", Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox _duration = new() { Width = 46, Padding = new Thickness(4, 2, 4, 2), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly ListBox _list = new() { FontSize = 13 };
     readonly StackPanel _editor = new() { Margin = new Thickness(16) };
     readonly TextBlock _info = new() { Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center };
 
-    public QuizEditorWindow(Window owner, string targets)
+    public QuizEditorWindow(Window owner, string targets, TeacherSettings settings)
     {
         Title = "منشئ الاختبارات";
         Owner = owner;
+        _settings = settings;
         // Never larger than the screen (1024×768 projectors, small VMs): in RTL the cut-off side would be the start.
         Width = Math.Min(1100, SystemParameters.WorkArea.Width - 20);
         Height = Math.Min(760, SystemParameters.WorkArea.Height - 20);
@@ -59,6 +62,9 @@ sealed class QuizEditorWindow : Window
             {
                 new TextBlock { Text = "العنوان:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) },
                 _title, _shuffle, _showScore,
+                new TextBlock { Text = "المدة:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 6, 0) },
+                _duration,
+                new TextBlock { Text = "دقيقة (0 = بدون وقت)", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) },
                 new Border { Width = 24 }, newBtn, openBtn, saveBtn,
             },
         });
@@ -67,6 +73,13 @@ sealed class QuizEditorWindow : Window
         _shuffle.Unchecked += (_, _) => _quiz.ShuffleAnswers = false;
         _showScore.Checked += (_, _) => _quiz.ShowScore = true;
         _showScore.Unchecked += (_, _) => _quiz.ShowScore = false;
+        _duration.TextChanged += (_, _) =>
+        {
+            var text = _duration.Text.Trim();
+            // Not a number: -1, which Quiz.Problem() reports when sending.
+            _quiz.DurationMinutes = text.Length == 0 ? 0 : int.TryParse(text, out int minutes) ? minutes : -1;
+        };
+        _duration.ToolTip = "يظهر الوقت المتبقي عند التلميذ؛ عند انتهائه تُرسل إجاباته تلقائياً. يمكنك إضافة وقت أثناء الاختبار.";
 
         // --- question list
         _list.SelectionChanged += (_, _) =>
@@ -101,7 +114,9 @@ sealed class QuizEditorWindow : Window
         });
         Content = root;
 
-        var last = QuizStore.List().FirstOrDefault();
+        // The quiz opened or saved last time (it may be in the teacher's own folder), else the newest saved one.
+        QuizStore.Prepare();
+        var last = File.Exists(_settings.LastQuizFile) ? _settings.LastQuizFile : QuizStore.List().FirstOrDefault();
         if (last is not null) TryLoad(last);
         else Load(_quiz, null);
     }
@@ -130,6 +145,7 @@ sealed class QuizEditorWindow : Window
         _title.Text = quiz.Title;
         _shuffle.IsChecked = quiz.ShuffleAnswers;
         _showScore.IsChecked = quiz.ShowScore;
+        _duration.Text = quiz.DurationMinutes.ToString();
         if (_quiz.Questions.Count == 0) _quiz.Questions.Add(NewQuestion());
         RefreshList(0);
     }
@@ -266,21 +282,37 @@ sealed class QuizEditorWindow : Window
 
     // ---------------------------------------------------------------- files
 
+    /// <summary>Starts in the folder the teacher last opened a quiz from, else in the quiz folder.</summary>
     void Open()
     {
-        Directory.CreateDirectory(QuizStore.Folder);
-        var dlg = new OpenFileDialog { InitialDirectory = QuizStore.Folder, Filter = "اختبارات|*.quiz" };
-        if (dlg.ShowDialog(this) == true) TryLoad(dlg.FileName);
+        var folder = Directory.Exists(_settings.LastQuizFolder) ? _settings.LastQuizFolder : QuizStore.Folder;
+        var dlg = new OpenFileDialog { InitialDirectory = folder, Filter = "اختبارات|*.quiz" };
+        if (_path is not null && Path.GetDirectoryName(_path) == folder) dlg.FileName = Path.GetFileName(_path);
+        if (dlg.ShowDialog(this) != true) return;
+        _settings.LastQuizFolder = Path.GetDirectoryName(dlg.FileName);
+        if (TryLoad(dlg.FileName)) Remember();
+        else _settings.Save();
     }
 
-    void TryLoad(string path)
+    void Remember()
     {
-        try { Load(QuizStore.Load(path), path); }
+        _settings.LastQuizFile = _path;
+        _settings.Save();
+    }
+
+    bool TryLoad(string path)
+    {
+        try
+        {
+            Load(QuizStore.Load(path), path);
+            return true;
+        }
         catch (Exception ex)
         {
             Log.Error($"Quiz {path} could not be opened", ex);
             Dialogs.Warn("تعذر فتح الاختبار: " + ex.Message);
             Load(NewQuiz(), null);
+            return false;
         }
     }
 
@@ -290,6 +322,7 @@ sealed class QuizEditorWindow : Window
         {
             _path = QuizStore.Save(_quiz, _path);
             _info.Text = $"{_quiz.Questions.Count} سؤال — محفوظ";
+            Remember();
             return true;
         }
         catch (Exception ex)

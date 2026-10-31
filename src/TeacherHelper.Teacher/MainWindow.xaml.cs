@@ -177,7 +177,7 @@ public partial class MainWindow : Window
         var s = _ctl.Settings;
         var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, PlacementTarget = (UIElement)sender };
         menu.Items.Add(ProtectItem("تعطيل مدير المهام (Task Manager)", s.DisableTaskManager, on => s.DisableTaskManager = on));
-        menu.Items.Add(ProtectItem("تعطيل خيارات Ctrl+Alt+Del (كلمة السر، القفل، الخروج)", s.BlockCtrlAltDel, on => s.BlockCtrlAltDel = on));
+        menu.Items.Add(ProtectItem("تعطيل خيارات Ctrl+Alt+Del (تغيير كلمة السر، تسجيل الخروج)", s.BlockCtrlAltDel, on => s.BlockCtrlAltDel = on));
         menu.Items.Add(ProtectItem("إخفاء رمز الشبكة من شريط المهام (Windows 7–10)", s.HideNetworkIcon, on => s.HideNetworkIcon = on));
         menu.Items.Add(new Separator());
         var wifi = new MenuItem { Header = s.AllowedSsids.Count == 0 ? "شبكات الواي فاي المسموحة..." : $"شبكات الواي فاي المسموحة ({s.AllowedSsids.Count})..." };
@@ -210,7 +210,7 @@ public partial class MainWindow : Window
             return;
         }
         var targets = Targets();
-        var editor = new QuizEditorWindow(this, TargetDescription());
+        var editor = new QuizEditorWindow(this, TargetDescription(), _ctl.Settings);
         if (editor.ShowDialog() != true || editor.Result is null) return;
         await _ctl.StartQuizAsync(editor.Result, targets);
         if (_ctl.Quiz is { } session) ShowQuizResults(session);

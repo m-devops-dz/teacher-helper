@@ -315,6 +315,11 @@ public partial class App : Application
                     if (_quiz?.QuizId == score.QuizId) _quiz.ShowScore(score.Score, score.Total);
                     return;
 
+                case MsgType.QuizTime:
+                    var time = env.Data<QuizTimePayload>();
+                    if (_quiz?.QuizId == time.QuizId) _quiz.SetTimeLeft(time.SecondsLeft);
+                    return;
+
                 default:
                     Log.Info($"Ignoring unknown command '{env.T}'");
                     return;
@@ -515,7 +520,7 @@ public partial class App : Application
         w.NameEntered += name => _link.Send(MsgType.QuizName, new QuizNamePayload { QuizId = quiz.QuizId, Name = name });
         w.Answered += (question, answer) => _link.Send(MsgType.QuizAnswer,
             new QuizAnswerPayload { QuizId = quiz.QuizId, QuestionId = question, AnswerId = answer });
-        w.Submitted += () => _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = quiz.QuizId });
+        w.Submitted += timeUp => _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = quiz.QuizId, TimeUp = timeUp });
         w.Closed += (_, _) =>
         {
             if (_quiz != w) return;
@@ -547,7 +552,7 @@ public partial class App : Application
         foreach (var a in w.Answers)
             _link.Send(MsgType.QuizAnswer, new QuizAnswerPayload { QuizId = w.QuizId, QuestionId = a.Key, AnswerId = a.Value });
         if (w.IsSubmitted)
-            _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = w.QuizId });
+            _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = w.QuizId, TimeUp = w.TimedOut });
     }
 
     string? ImageFor(LockPayload info) =>

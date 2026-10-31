@@ -32,12 +32,16 @@ public sealed class Quiz
 
     /// <summary>Show the score to the student right after they finish.</summary>
     public bool ShowScore { get; set; } = true;
+
+    /// <summary>Time allowed, in minutes; 0 = no limit. The teacher can add time during the quiz.</summary>
+    public int DurationMinutes { get; set; }
     public List<QuizQuestion> Questions { get; set; } = new();
 
     /// <summary>Returns what is missing before the quiz can be sent, or null.</summary>
     public string? Problem()
     {
         if (Questions.Count == 0) return "أضف سؤالاً واحداً على الأقل.";
+        if (DurationMinutes < 0 || DurationMinutes > QuizSession.MaxMinutes) return $"مدة الاختبار: من 0 (بدون حد) إلى {QuizSession.MaxMinutes} دقيقة.";
         for (int i = 0; i < Questions.Count; i++)
         {
             var q = Questions[i];
@@ -67,10 +71,36 @@ public sealed class Quiz
     };
 }
 
-/// <summary>Quizzes are saved as JSON files in %AppData%\TeacherHelper\quizzes (pictures included).</summary>
+/// <summary>
+/// Quizzes are JSON files (pictures included) in %ProgramData%\TeacherHelper\quizzes: the teacher installer puts the
+/// ready-made quizzes there and lets every account of the PC change them.
+/// </summary>
 static class QuizStore
 {
-    public static string Folder => Path.Combine(AppPaths.RoamingDir, "quizzes");
+    public static string Folder => Path.Combine(AppPaths.MachineDir, "quizzes");
+
+    /// <summary>Up to version 1.2.7 each Windows account had its own folder.</summary>
+    static string OldFolder => Path.Combine(AppPaths.RoamingDir, "quizzes");
+
+    /// <summary>Creates the folder and copies in the quizzes of the old per-account folder (once: those already there are kept).</summary>
+    public static void Prepare()
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            if (!Directory.Exists(OldFolder)) return;
+            foreach (var old in Directory.GetFiles(OldFolder, "*.quiz"))
+            {
+                var target = Path.Combine(Folder, Path.GetFileName(old));
+                if (!File.Exists(target)) File.Copy(old, target);
+            }
+            Directory.Move(OldFolder, OldFolder + ".old");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Preparing the quiz folder failed", ex);
+        }
+    }
 
     public static IEnumerable<string> List() =>
         Directory.Exists(Folder)
@@ -145,7 +175,7 @@ public sealed class QuizCell : ObservableObject
 public sealed class QuizRow : ObservableObject
 {
     string? _name;
-    bool _submitted;
+    bool _submitted, _timedOut;
     int _score;
 
     public QuizRow(StudentItem pc, int questions)
@@ -164,10 +194,13 @@ public sealed class QuizRow : ObservableObject
     public bool Submitted { get => _submitted; set { if (Set(ref _submitted, value)) Raise(nameof(Status)); } }
     public int Score { get => _score; set { if (Set(ref _score, value)) Raise(nameof(ScoreText)); } }
 
+    /// <summary>Submitted by the PC because the time ran out.</summary>
+    public bool TimedOut { get => _timedOut; set { if (Set(ref _timedOut, value)) Raise(nameof(Status)); } }
+
     public string ScoreText => $"{Score} / {Cells.Count}";
 
     public string Status =>
-        Submitted ? "أنهى"
+        Submitted ? (TimedOut ? "انتهى وقته" : "أنهى")
         : !Pc.Online ? "غير متصل"
         : Name is null ? "يكتب اسمه..."
         : $"يجيب ({Answers.Count}/{Cells.Count})";
@@ -177,14 +210,35 @@ public sealed class QuizRow : ObservableObject
 
 public sealed class QuizSession
 {
+    public const int MaxMinutes = 600;
+
     public QuizSession(Quiz quiz)
     {
         Quiz = quiz;
         Id = Crypto.NewNonce();
+        if (quiz.DurationMinutes > 0) EndsAt = DateTime.UtcNow.AddMinutes(quiz.DurationMinutes);
     }
 
     public Quiz Quiz { get; }
     public string Id { get; }
+
+    /// <summary>End of the quiz on the teacher's clock (UTC); null = no time limit.</summary>
+    public DateTime? EndsAt { get; private set; }
+
+    /// <summary>Whole seconds left, rounded up; null = no time limit.</summary>
+    public int? SecondsLeft => EndsAt is { } end ? (int)Math.Max(0, Math.Ceiling((end - DateTime.UtcNow).TotalSeconds)) : null;
+
+    /// <summary>
+    /// More time for everyone. Without a limit yet, this sets one; after the end, the new time counts from now.
+    /// </summary>
+    public void AddTime(int minutes)
+    {
+        var now = DateTime.UtcNow;
+        var from = EndsAt is { } end && end > now ? end : now;
+        var next = from.AddMinutes(minutes);
+        if (next > now.AddMinutes(MaxMinutes)) next = now.AddMinutes(MaxMinutes);
+        EndsAt = next;
+    }
     public ObservableCollection<QuizRow> Rows { get; } = new();
 
     public QuizRow? RowFor(StudentItem pc) => Rows.FirstOrDefault(r => r.Pc == pc);
@@ -203,6 +257,7 @@ public sealed class QuizSession
     {
         var p = Quiz.ToPayload(Id);
         p.Name = row.Name;
+        p.SecondsLeft = SecondsLeft;
         p.Answers = new Dictionary<string, string>(row.Answers);
         return p;
     }
@@ -227,6 +282,7 @@ public sealed class QuizSession
         row.Score = 0;
         row.Name = null;
         row.Submitted = false;
+        row.TimedOut = false;
     }
 
     /// <summary>

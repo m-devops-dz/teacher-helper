@@ -32,6 +32,13 @@
         <Border DockPanel.Dock="Top" Background="White" BorderBrush="#D6D6D6" BorderThickness="0,0,0,1" Padding="14,10">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <!-- Time left (also when there is no limit: the buttons then set one) -->
+                    <Border x:Name="TimeBox" CornerRadius="4" Background="#EAF1FB" Padding="10,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="TimeLeft" FontSize="17" FontWeight="Bold" Foreground="#1E5AA8" VerticalAlignment="Center" />
+                    </Border>
+                    <Button x:Name="AddFiveButton" Content="5 دقائق إضافية" Padding="10,5" Margin="0,0,4,0" Click="AddFive_Click"
+                            ToolTip="خمس دقائق إضافية لكل التلاميذ" />
+                    <Button x:Name="AddTimeButton" Content="إضافة وقت..." Padding="10,5" Margin="0,0,16,0" Click="AddTime_Click" />
                     <Button Content="حفظ النتائج (Excel)..." Padding="12,5" Margin="0,0,8,0" Click="Export_Click" />
                     <Button x:Name="StopButton" Content="إنهاء الاختبار" Padding="12,5" Background="#D9534F" Foreground="White" Click="Stop_Click" />
                 </StackPanel>

@@ -297,8 +297,12 @@ public sealed class TeacherController : ObservableObject
         if (item.PendingUpgrade is { } upgrade) await SendUpgradeAsync(item, upgrade);
 
         // Rebooted during the quiz: give it back with the answers already given.
-        if (Quiz is { } quiz && quiz.RowFor(item) is { Submitted: false } row && state.QuizId != quiz.Id)
-            await Send(item, MsgType.QuizStart, quiz.PayloadFor(row));
+        if (Quiz is { } quiz && quiz.RowFor(item) is { Submitted: false } row)
+        {
+            if (state.QuizId != quiz.Id) await Send(item, MsgType.QuizStart, quiz.PayloadFor(row));
+            // Only the Wi-Fi dropped: time may have been added meanwhile.
+            else if (quiz.EndsAt is not null) await Send(item, MsgType.QuizTime, new QuizTimePayload { QuizId = quiz.Id, SecondsLeft = quiz.SecondsLeft });
+        }
     }
 
     void OnSessionClosed(StudentSession s)
@@ -375,8 +379,10 @@ public sealed class TeacherController : ObservableObject
                         q2.Answer(answerRow, answer.QuestionId, answer.AnswerId);
                     break;
                 case MsgType.QuizSubmit:
-                    if (Quiz is { } q3 && env.Data<QuizSubmitPayload>().QuizId == q3.Id && q3.RowFor(item) is { } doneRow)
+                    var submit = env.Data<QuizSubmitPayload>();
+                    if (Quiz is { } q3 && submit.QuizId == q3.Id && q3.RowFor(item) is { } doneRow)
                     {
+                        doneRow.TimedOut = submit.TimeUp;
                         doneRow.Submitted = true;
                         if (q3.Quiz.ShowScore)
                             _ = Send(item, MsgType.QuizScore, new QuizScorePayload { QuizId = q3.Id, Score = doneRow.Score, Total = doneRow.Cells.Count });
@@ -944,8 +950,36 @@ public sealed class TeacherController : ObservableObject
     {
         if (Quiz is null) return Task.FromResult(false);
         if (reset) Quiz.Reset(row);
-        else row.Submitted = false;
+        else
+        {
+            row.Submitted = false;
+            row.TimedOut = false;
+        }
         return Send(row.Pc, MsgType.QuizStart, Quiz.PayloadFor(row));
+    }
+
+    /// <summary>
+    /// More time for the whole class. PCs that were stopped by the end of the time get the quiz back, with their
+    /// answers; PCs that are off get the new time when they reconnect.
+    /// </summary>
+    public async Task AddQuizTimeAsync(int minutes)
+    {
+        if (Quiz is not { } quiz) return;
+        quiz.AddTime(minutes);
+        var time = new QuizTimePayload { QuizId = quiz.Id, SecondsLeft = quiz.SecondsLeft };
+        var sends = new List<Task<bool>>();
+        foreach (var row in quiz.Rows.Where(r => r.Pc.Online))
+        {
+            if (row.Submitted && row.TimedOut)
+            {
+                row.Submitted = false;
+                row.TimedOut = false;
+                sends.Add(Send(row.Pc, MsgType.QuizStart, quiz.PayloadFor(row)));
+            }
+            else if (!row.Submitted) sends.Add(Send(row.Pc, MsgType.QuizTime, time));
+        }
+        await Task.WhenAll(sends);
+        Activity = $"تمت إضافة {minutes} دقيقة للاختبار";
     }
 
     public async Task StopQuizAsync()

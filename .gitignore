@@ -490,3 +490,7 @@ installer/tools/*.exe
 installer/tools/gyan/
 installer/tools/*.msi
 
+
+# Quiz folder: only the quizzes and the image credits go to git (results contain student names; the textbook is not ours)
+quiz/*.csv
+quiz/*.pdf
