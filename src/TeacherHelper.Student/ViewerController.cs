@@ -87,9 +87,11 @@ sealed class ViewerController
         var args = new List<string>
         {
             "-hide_banner", "-loglevel", "error",
-            // Low latency: no buffering, drop late frames, follow the incoming data instead of timestamps.
-            "-fflags", "nobuffer", "-flags", "low_delay", "-framedrop", "-sync", "ext",
-            "-probesize", "32768", "-analyzeduration", "1000000",
+            // Low latency: drop late frames, follow the incoming data instead of timestamps, and probe as little as
+            // possible. No "-fflags nobuffer": it throws away the packets read while probing, i.e. the first key
+            // frame, so the picture only appeared at the next one (2.3 s instead of 0.3 s after "share").
+            "-flags", "low_delay", "-framedrop", "-sync", "ext",
+            "-probesize", "32", "-analyzeduration", "0",
             "-an", "-fs", "-noborder", "-alwaysontop", "-window_title", "TeacherScreen",
             "-f", "mpegts", "-i", "pipe:0",
         };

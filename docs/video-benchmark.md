@@ -42,8 +42,24 @@ The Word clip behaves the same way: the old settings gave 0.989 (min 0.942) at 1
 **Intra refresh** sends a column of fresh blocks that sweeps across the picture over the refresh period, instead of
 whole key frames. There are no bitrate spikes, which suits Wi-Fi, and a PC that lost packets or joins late heals
 within one period. A join test (decoding from the middle of the stream) shows a clean picture after at most one period.
-5 s was chosen over 10 s so that recovery after Wi-Fi losses stays short. Real key frames every 2 s during the first
-10 s let every student start at once, including those that fall back to the TCP relay after 3 s.
+5 s was chosen over 10 s so that recovery after Wi-Fi losses stays short. Real key frames at 0, 0.5 and 1 s, then
+every 2 s until 10 s, let every student start at once, including a slow PC that joins the multicast a moment late
+and those that fall back to the TCP relay after 3 s.
+
+## 2b. Time until the picture appears
+
+Measured from starting ffmpeg to ffplay showing its first frame (Ryzen 5600G, 1920×1080, gdigrab + libx264):
+
+| Settings | First picture |
+|---|---|
+| ffplay `-fflags nobuffer -probesize 32768 -analyzeduration 1000000` (old) | 2.3 s |
+| same, key frame every 0.5 s | 0.8 s |
+| ffplay without `nobuffer`, `-probesize 32 -analyzeduration 0` (**chosen**) | **0.28 s** |
+| chosen, player started 0.7 s late | 0.82 s (old: 2.3 s) |
+
+`-fflags nobuffer` only changes stream probing (`avformat_find_stream_info`): it throws away the packets read
+while probing, which here is the first key frame, so the picture waited for the next one. It has no effect on
+latency once playing.
 
 Encoder CPU at 1080p15 on Excel content, 2 threads: ultrafast 8 %, **superfast 13 %**, veryfast 16 % of one
 5600G core (roughly 15 / 25 / 30 % of one i3-4xxx core). Decoding is under 3 % of one core for every variant.
@@ -67,7 +83,7 @@ which typically costs 10–15 % more bitrate for the same quality (not measured 
 
 ```
 -c:v libx264 -preset superfast -tune zerolatency -sc_threshold 0
--g <5 s> -intra-refresh 1 -force_key_frames expr:lt(t,10)*gte(t,2*n_forced)
+-g <5 s> -intra-refresh 1 -force_key_frames expr:lt(t,10)*gte(t,if(lt(n_forced,3),0.5*n_forced,2*(n_forced-2)))
 -crf 23 -maxrate <preset> -bufsize <preset>
 ```
 plus native resolution up to the preset height (1080 for "medium"), cropped to even dimensions.

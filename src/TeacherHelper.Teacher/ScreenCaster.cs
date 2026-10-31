@@ -118,21 +118,23 @@ sealed class ScreenCaster
             ? $"-vf crop=trunc(iw/2)*2:trunc(ih/2)*2,{format}" // 4:2:0 needs even sizes
             : $"-vf scale=-2:{p.Height / 2 * 2}:flags=bicubic,{format}";
 
+        // Extra key frames at 0, 0.5 and 1 s, then every 2 s until 10 s, so every student starts at once: a slow PC
+        // that joins the multicast a moment late waits 0.5 s instead of a whole GOP, and those that fall back to
+        // the TCP relay after 3 s are covered too. Hardware encoders must be told to make them real IDR frames.
+        const string startKeys = "-force_key_frames expr:lt(t,10)*gte(t,if(lt(n_forced,3),0.5*n_forced,2*(n_forced-2)))";
         var rate = $"-b:v {p.BitrateKbps}k -maxrate {p.BitrateKbps}k -bufsize {p.BitrateKbps}k";
         var codec = encoder switch
         {
-            "h264_qsv" => $"-c:v h264_qsv -preset veryfast -look_ahead 0 -bf 0 -g {gop} {rate}",
-            "h264_amf" => $"-c:v h264_amf -usage lowlatency -rc cbr -bf 0 -g {gop} {rate}",
-            "h264_nvenc" => $"-c:v h264_nvenc -preset p1 -tune ll -zerolatency 1 -rc cbr -bf 0 -g {gop} {rate}",
+            "h264_qsv" => $"-c:v h264_qsv -preset veryfast -look_ahead 0 -bf 0 -g {gop} {startKeys} -forced_idr 1 {rate}",
+            "h264_amf" => $"-c:v h264_amf -usage lowlatency -rc cbr -bf 0 -g {gop} {startKeys} -forced_idr 1 {rate}",
+            "h264_nvenc" => $"-c:v h264_nvenc -preset p1 -tune ll -zerolatency 1 -rc cbr -bf 0 -g {gop} {startKeys} -forced-idr 1 {rate}",
             // Software: constant quality capped at the preset bitrate, so a still screen (Word, Excel) costs
             // little on the network while moving content never exceeds the cap. Periodic intra refresh instead of
             // key frames: a column of fresh blocks sweeps the picture every 5 s, so a PC that lost packets or joined
-            // late heals without the bitrate spikes of a full key frame. Real key frames every 2 s during the
-            // first 10 s let every student start at once (also those that fall back to the TCP relay after 3 s).
+            // late heals without the bitrate spikes of a full key frame.
             // "superfast" (vs ultrafast): ~30 % less data on still text, recovers much faster after scrolling,
             // ~25 % of one i3 core at 1080p15.
-            _ => $"-c:v libx264 -preset superfast -tune zerolatency -sc_threshold 0 -g {gop} -intra-refresh 1 " +
-                 "-force_key_frames expr:lt(t,10)*gte(t,2*n_forced) " +
+            _ => $"-c:v libx264 -preset superfast -tune zerolatency -sc_threshold 0 -g {gop} -intra-refresh 1 {startKeys} " +
                  $"-crf 23 -maxrate {p.BitrateKbps}k -bufsize {p.BitrateKbps}k",
         };
 
