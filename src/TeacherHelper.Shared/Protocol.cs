@@ -14,13 +14,22 @@ public static class Ports
     /// <summary>TCP: students download the files the teacher sends them.</summary>
     public const int Files = 47703;
 
+    /// <summary>TCP: a student sends its own screen here while the teacher watches it.</summary>
+    public const int View = 47704;
+
+    /// <summary>TCP: network test, one student at a time (speed both ways, response time).</summary>
+    public const int NetTest = 47705;
+
     /// <summary>UDP multicast: one copy of the screen stream for the whole class.</summary>
     public const int Multicast = 47710;
+
+    /// <summary>UDP multicast: network test for the whole class at once.</summary>
+    public const int NetTestMulticast = 47711;
 }
 
 public static class Defaults
 {
-    public const string ClassPassword = "teacher-helper";
+    public const string ClassPassword = "tp";
 
     /// <summary>Administratively scoped (local) multicast address.</summary>
     public const string MulticastGroup = "239.255.47.1";
@@ -33,6 +42,9 @@ public static class MsgType
     public const string Hello = "hello";
     public const string Ping = "ping";
     public const string Pong = "pong";
+
+    /// <summary>Teacher -> student, instead of a session: the hello was not signed with the teacher's class password.</summary>
+    public const string Denied = "denied";
 
     // Teacher -> student
     public const string Lock = "lock";
@@ -49,6 +61,14 @@ public static class MsgType
     public const string QuizStart = "quizStart";
     public const string QuizStop = "quizStop";
     public const string QuizScore = "quizScore";
+    public const string Restrictions = "restrictions";
+    public const string WifiScan = "wifiScan";
+    public const string ViewStart = "viewStart";
+    public const string ViewStop = "viewStop";
+    public const string Pointer = "pointer";
+    public const string Input = "input";
+    public const string NetTest = "netTest";
+    public const string Upgrade = "upgrade";
 
     // Student -> teacher
     public const string Status = "status";
@@ -58,9 +78,15 @@ public static class MsgType
     public const string QuizName = "quizName";
     public const string QuizAnswer = "quizAnswer";
     public const string QuizSubmit = "quizSubmit";
+    public const string WifiNetworks = "wifiNetworks";
+    public const string WifiEvent = "wifiEvent";
+    public const string Activity = "activity";
+    public const string NetTestResult = "netTestResult";
 
-    // Reserved for the next version (help requests, text messages)
+    // Both ways: the student raises / lowers its hand, the teacher lowers it ("helped").
     public const string HelpRequest = "help";
+
+    // Reserved for the next version (text messages)
     public const string TextMessage = "message";
 }
 
@@ -89,6 +115,16 @@ public sealed class StudentState
 
     /// <summary>Quiz currently open on this PC (still there after a Wi-Fi drop, gone after a reboot).</summary>
     public string? QuizId { get; set; }
+
+    /// <summary>Wi-Fi network the PC is on (null: none, or no Wi-Fi adapter).</summary>
+    public string? Ssid { get; set; }
+
+    /// <summary>The student asked for help and the teacher has not answered yet.</summary>
+    public bool HelpRaised { get; set; }
+
+    /// <summary>Primary screen in pixels (the teacher's viewer sizes its picture with it).</summary>
+    public int ScreenWidth { get; set; }
+    public int ScreenHeight { get; set; }
 }
 
 public sealed class HelloPayload
@@ -206,12 +242,146 @@ public sealed class FileOfferPayload
     public bool Overwrite { get; set; }
 }
 
+/// <summary>
+/// New student setup: downloaded like a sent file, then run silently by the agent (which runs as administrator). The
+/// answer is a <see cref="MsgType.Result"/> for <see cref="MsgType.Upgrade"/>; the new version shows in the next
+/// <see cref="HelloPayload"/>.
+/// </summary>
+public sealed class UpgradePayload
+{
+    public FileOfferPayload Offer { get; set; } = new();
+
+    /// <summary>Of the setup: a download damaged on the way is not run.</summary>
+    public string Sha256 { get; set; } = "";
+
+    /// <summary>Version of the setup ("1.2.1"), null if it has none.</summary>
+    public string? Version { get; set; }
+}
+
 public sealed class FileProgressPayload
 {
     public string Id { get; set; } = "";
     public int Percent { get; set; }
     public bool Done { get; set; }
     public string? Error { get; set; }
+}
+
+/// <summary>Class-wide limits on the student accounts (Windows policies), kept by the student PC until changed.</summary>
+public sealed class RestrictionsPayload
+{
+    /// <summary>The Ctrl+Alt+Del screen offers nothing: no lock, change password, sign out or shut down.</summary>
+    public bool BlockCtrlAltDel { get; set; }
+
+    /// <summary>Task Manager (and Ctrl+Shift+Esc) disabled at all times, not only while locked.</summary>
+    public bool DisableTaskManager { get; set; }
+
+    /// <summary>No network icon in the notification area (Windows 7–10; Windows 11 keeps it in Quick Settings).</summary>
+    public bool HideNetworkIcon { get; set; }
+
+    /// <summary>Wi-Fi networks the PC may use; empty = no check. Another network: warning, then back to one of these.</summary>
+    public List<string> AllowedSsids { get; set; } = new();
+    public string WifiWarning { get; set; } = "";
+    public int WifiReturnSeconds { get; set; } = 3;
+}
+
+public sealed class WifiNetwork
+{
+    public string Ssid { get; set; } = "";
+
+    /// <summary>0–100.</summary>
+    public int Signal { get; set; }
+
+    /// <summary>This PC is connected to it.</summary>
+    public bool Connected { get; set; }
+}
+
+public sealed class WifiNetworksPayload
+{
+    public List<WifiNetwork> Networks { get; set; } = new();
+}
+
+/// <summary>The student left the allowed networks (sent once the PC is back in touch with the teacher).</summary>
+public sealed class WifiEventPayload
+{
+    public string? FromSsid { get; set; }
+    public DateTime At { get; set; }
+
+    /// <summary>The PC was put back on an allowed network; false = it gave up after the last attempt.</summary>
+    public bool Returned { get; set; }
+}
+
+public sealed class HelpPayload
+{
+    public bool Raised { get; set; }
+}
+
+/// <summary>Sent every 30 s by the student, only when something changed.</summary>
+public sealed class ActivityPayload
+{
+    /// <summary>Since the last keyboard or mouse input.</summary>
+    public int IdleSeconds { get; set; }
+
+    /// <summary>Process name and window title of the window in front.</summary>
+    public string? ForegroundApp { get; set; }
+}
+
+/// <summary>The teacher watches one student's screen: the student connects to <see cref="Host"/>:<see cref="Port"/>.</summary>
+public sealed class ViewStartPayload
+{
+    public string Host { get; set; } = "";
+    public int Port { get; set; } = Ports.View;
+    public string Token { get; set; } = "";
+    public int Fps { get; set; } = 10;
+    public int MaxHeight { get; set; } = 1080;
+    public int BitrateKbps { get; set; } = 1000;
+
+    /// <summary>Show the student a small "the teacher is watching" badge.</summary>
+    public bool ShowNotice { get; set; } = true;
+
+    /// <summary>The teacher may take over the mouse and keyboard (<see cref="MsgType.Input"/>).</summary>
+    public bool AllowControl { get; set; }
+}
+
+public static class PointerButton
+{
+    public const string None = "";
+    public const string Left = "left";
+    public const string Right = "right";
+}
+
+/// <summary>The teacher's mouse over the viewer, shown as a big pointer on the student's screen. X, Y: 0–1.</summary>
+public sealed class PointerPayload
+{
+    public double X { get; set; }
+    public double Y { get; set; }
+    public string Button { get; set; } = PointerButton.None;
+    public bool Visible { get; set; } = true;
+}
+
+public static class InputKind
+{
+    public const string Move = "move";
+    public const string Down = "down";
+    public const string Up = "up";
+    public const string Wheel = "wheel";
+    public const string Key = "key";
+
+    /// <summary>The teacher turned control on or off (the student's notice changes).</summary>
+    public const string Control = "control";
+}
+
+/// <summary>Remote control: one mouse or keyboard event, X, Y: 0–1 of the student's primary screen.</summary>
+public sealed class InputPayload
+{
+    public string Kind { get; set; } = InputKind.Move;
+    public double X { get; set; }
+    public double Y { get; set; }
+    public string Button { get; set; } = PointerButton.Left;
+    public int Delta { get; set; }
+    public int ScanCode { get; set; }
+    public bool Extended { get; set; }
+    public bool KeyUp { get; set; }
+    public bool On { get; set; }
 }
 
 public sealed class ThumbStartPayload
@@ -281,4 +451,66 @@ public sealed class QuizScorePayload
     public string QuizId { get; set; } = "";
     public int Score { get; set; }
     public int Total { get; set; }
+}
+
+public static class NetTestMode
+{
+    /// <summary>The teacher sends one multicast stream; every PC counts what reaches it.</summary>
+    public const string Multicast = "multicast";
+
+    /// <summary>One PC: response time, then the teacher sends as fast as it can, then the PC does.</summary>
+    public const string Tcp = "tcp";
+}
+
+/// <summary>Teacher -> student: take part in a network test.</summary>
+public sealed class NetTestPayload
+{
+    public string Id { get; set; } = "";
+    public string Mode { get; set; } = NetTestMode.Multicast;
+
+    /// <summary>TCP: where to connect, and the token to present.</summary>
+    public string Host { get; set; } = "";
+    public int Port { get; set; }
+    public string Token { get; set; } = "";
+
+    /// <summary>Multicast: group to join (port <see cref="Port"/>).</summary>
+    public string Group { get; set; } = Defaults.MulticastGroup;
+
+    /// <summary>Length of each phase (multicast: the stream; TCP: download, then upload).</summary>
+    public int Seconds { get; set; } = 3;
+}
+
+/// <summary>Student -> teacher: what the PC measured.</summary>
+public sealed class NetTestResultPayload
+{
+    public string Id { get; set; } = "";
+    public string Mode { get; set; } = "";
+    public bool Ok { get; set; }
+    public string? Error { get; set; }
+
+    /// <summary>Bytes received and the time between the first and the last one.</summary>
+    public long Bytes { get; set; }
+    public long Millis { get; set; }
+
+    /// <summary>Multicast: datagrams received (the teacher knows how many it sent).</summary>
+    public long Packets { get; set; }
+}
+
+/// <summary>Multicast test datagrams: "THNT", test id hash (int), sequence (long; -1 = end of the test), filler.</summary>
+public static class NetTestPacket
+{
+    public const int Size = 1400;
+    public const int HeaderSize = 16;
+    public static readonly byte[] Magic = { (byte)'T', (byte)'H', (byte)'N', (byte)'T' };
+
+    /// <summary>Stable across .NET versions (string.GetHashCode is not).</summary>
+    public static int IdHash(string id)
+    {
+        unchecked
+        {
+            int h = (int)2166136261;
+            foreach (char c in id) h = (h ^ c) * 16777619;
+            return h;
+        }
+    }
 }

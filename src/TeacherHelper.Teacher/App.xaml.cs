@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using TeacherHelper.Shared;
 
@@ -7,7 +10,15 @@ namespace TeacherHelper.Teacher;
 
 public partial class App : Application
 {
+    const string MutexName = @"Local\TeacherHelper.Teacher";
+    const string ShowEventName = @"Local\TeacherHelper.Teacher.Show";
+    const string RestartArg = "--restart";
+
     Mutex? _mutex;
+    TeacherTray? _tray;
+
+    [DllImport("user32.dll")]
+    static extern bool AllowSetForegroundWindow(int processId);
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -22,10 +33,8 @@ public partial class App : Application
             return;
         }
 
-        _mutex = new Mutex(true, @"Local\TeacherHelper.Teacher", out bool first);
-        if (!first)
+        if (!TakeInstance(waitForOld: e.Args.Contains(RestartArg)))
         {
-            Dialogs.Info("برنامج الأستاذ يعمل بالفعل.");
             Shutdown();
             return;
         }
@@ -49,7 +58,89 @@ public partial class App : Application
         }
 
         Log.Info("Teacher app started");
-        MainWindow = new MainWindow(controller);
-        MainWindow.Show();
+        var window = new MainWindow(controller);
+        MainWindow = window;
+
+        bool restart = false;
+        _tray = new TeacherTray();
+        _tray.OpenRequested += window.ShowDashboard;
+        _tray.ExitRequested += window.RequestExit;
+        _tray.RestartRequested += () =>
+        {
+            restart = true;
+            window.RequestExit();
+        };
+        window.HiddenToTray += _tray.ShowHiddenHint;
+        window.Closed += (_, _) =>
+        {
+            _tray.Dispose();
+            if (restart) StartAgain();
+            Shutdown();
+        };
+        controller.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(TeacherController.CountText)) _tray.SetStatus(controller.CountText);
+        };
+        _tray.SetStatus(controller.CountText);
+        SessionEnding += (_, _) => _tray.Dispose();
+        WatchShowRequests(window);
+        window.Show();
+    }
+
+    /// <summary>
+    /// One teacher program per Windows session. Started again (desktop shortcut while it sits in the tray):
+    /// bring the running dashboard to the front instead of a "already running" message.
+    /// </summary>
+    bool TakeInstance(bool waitForOld)
+    {
+        _mutex = new Mutex(true, MutexName, out bool first);
+        if (first) return true;
+        if (waitForOld)
+        {
+            try
+            {
+                if (_mutex.WaitOne(TimeSpan.FromSeconds(20))) return true;
+            }
+            catch (AbandonedMutexException)
+            {
+                return true; // the old process ended without releasing it: ours now
+            }
+        }
+        try
+        {
+            using var show = EventWaitHandle.OpenExisting(ShowEventName);
+            AllowSetForegroundWindow(-1); // ASFW_ANY: let the running copy take the foreground
+            show.Set();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not reach the running teacher program", ex);
+        }
+        return false;
+    }
+
+    void WatchShowRequests(MainWindow window)
+    {
+        var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+        var thread = new Thread(() =>
+        {
+            while (show.WaitOne())
+                Dispatcher.BeginInvoke(new Action(window.ShowDashboard));
+        }) { IsBackground = true, Name = "show-requests" };
+        thread.Start();
+    }
+
+    /// <summary>The new copy waits for this one to leave (port, mutex) before starting.</summary>
+    static void StartAgain()
+    {
+        try
+        {
+            Log.Info("Restarting the teacher program");
+            Process.Start(new ProcessStartInfo(Assembly.GetEntryAssembly()!.Location, RestartArg) { UseShellExecute = false });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Restart failed", ex);
+        }
     }
 }

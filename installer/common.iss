@@ -1,5 +1,8 @@
 ﻿; Shared by student.iss and teacher.iss
-#define AppVersion "1.2.0"
+; The version lives in Directory.Build.props only: build.ps1 passes it as /DAppVersion=...
+#ifndef AppVersion
+  #error Build with build.ps1 (it passes /DAppVersion from Directory.Build.props)
+#endif
 ; Offline .NET Framework installer, used only on PCs without .NET 4.5+ (Windows 7). Lives next to the setups.
 #define DotNetSetup "ndp48-x86-x64-allos-enu.exe"
 
@@ -13,6 +16,10 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [Code]
 const
   ClassFileName = 'class.json';
+  { Optional: the class password alone, typed by the teacher in Notepad, next to the student setup. }
+  PasswordFileName = 'password.txt';
+  { Longer passwords work, but must be typed on every PC to uninstall: the installers recommend this length. }
+  ShortPasswordLength = 3;
 
 function JsonEscape(S: String): String;
 begin
@@ -92,6 +99,38 @@ begin
   WriteClassJson(Dir + '\' + ClassFileName, Password, TeacherHost);
 end;
 
+{ password.txt: the first non-empty line, without spaces around it. False when there is none. }
+function ReadPasswordFile(FileName: String; var Password: String): Boolean;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  Line: String;
+begin
+  Result := False;
+  if not FileExists(FileName) then Exit;
+  if not LoadStringsFromFile(FileName, Lines) then Exit;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+  begin
+    Line := Lines[I];
+    { Notepad's UTF-8 mark, when it was not recognised as such }
+    if Copy(Line, 1, 2) = #$EF#$BB then Line := Copy(Line, 4, MaxInt); { read as ANSI: 1252 and 1256 agree on these two }
+    if Copy(Line, 1, 1) = #$FEFF then Line := Copy(Line, 2, MaxInt);
+    Line := Trim(Line);
+    if Line <> '' then
+    begin
+      Password := Line;
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+{ password.txt next to the setup program (USB stick), if there is one. }
+function SetupFolderPasswordFile: String;
+begin
+  Result := ExpandConstant('{src}\' + PasswordFileName);
+end;
+
 { class.json next to the setup program (USB stick), if there is one. }
 function SetupFolderClassFile: String;
 begin
@@ -103,6 +142,34 @@ var
   Code: Integer;
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ' + ExeName, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+{ Upgrade: taskkill returns before the process is gone, and Windows keeps a running program's file locked, so the
+  copy failed with "DeleteFile failed; code 5". Kills ExeName in the install folder until its old file can be deleted (it is
+  copied again right after), up to about 10 seconds. False if it is still locked. }
+function StopProgram(ExeName: String): Boolean;
+var
+  FileName: String;
+  I: Integer;
+begin
+  FileName := ExpandConstant('{app}\') + ExeName;
+  for I := 1 to 40 do
+  begin
+    KillProcess(ExeName);
+    if not FileExists(FileName) then
+    begin
+      Result := True;
+      Exit;
+    end;
+    if DeleteFile(FileName) then
+    begin
+      Result := True;
+      Exit;
+    end;
+    Sleep(250);
+  end;
+  Log('Still locked: ' + FileName);
+  Result := False;
 end;
 
 { .NET Framework 4.5 or newer: built into Windows 8 / 8.1 / 10 / 11; Windows 7 may need it. }

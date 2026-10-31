@@ -29,10 +29,13 @@ foreach ($tool in 'ffmpeg.exe', 'ffplay.exe', 'ndp48-x86-x64-allos-enu.exe') {
         throw "installer\tools\$tool missing: run installer\tools\download.ps1 first."
     }
 }
+# One version for both programs and both setups: <Version> in Directory.Build.props (raise it for every new feature).
+$version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+if (-not $version) { throw 'No <Version> in Directory.Build.props' }
 New-Item -ItemType Directory -Force dist | Out-Null
-& $iscc /Q installer\student.iss
+& $iscc /Q "/DAppVersion=$version" installer\student.iss
 if ($LASTEXITCODE -ne 0) { throw 'Student installer failed' }
-& $iscc /Q installer\teacher.iss
+& $iscc /Q "/DAppVersion=$version" installer\teacher.iss
 if ($LASTEXITCODE -ne 0) { throw 'Teacher installer failed' }
 Copy-Item installer\tools\ndp48-x86-x64-allos-enu.exe dist\ -Force
 Get-ChildItem dist\*.exe | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }

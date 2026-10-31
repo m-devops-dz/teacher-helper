@@ -9,7 +9,8 @@ public static class Native
     public const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040;
     public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
     public const int GWL_EXSTYLE = -20;
-    public const long WS_EX_TOOLWINDOW = 0x00000080;
+    public const long WS_EX_TOOLWINDOW = 0x00000080, WS_EX_TRANSPARENT = 0x00000020, WS_EX_LAYERED = 0x00080000;
+    public const long WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x00000008;
     public const uint GW_OWNER = 4;
     public const uint WM_CLOSE = 0x0010;
     public const int DWMWA_CLOAKED = 14;
@@ -47,8 +48,14 @@ public static class Native
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
 
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value);
+
     [DllImport("user32.dll")]
     public static extern int GetWindowTextLength(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
@@ -120,6 +127,16 @@ public static class Native
     }
 
     static long GetExStyle(IntPtr hWnd) => GetWindowLongPtr(hWnd, GWL_EXSTYLE).ToInt64();
+
+    public static void AddExStyle(IntPtr hWnd, long style) =>
+        SetWindowLongPtr(hWnd, GWL_EXSTYLE, new IntPtr(GetExStyle(hWnd) | style));
+
+    public static string GetWindowText(IntPtr hWnd)
+    {
+        var sb = new StringBuilder(256);
+        GetWindowText(hWnd, sb, sb.Capacity);
+        return sb.ToString();
+    }
 
     public static void MakeTopmost(IntPtr hWnd) =>
         SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

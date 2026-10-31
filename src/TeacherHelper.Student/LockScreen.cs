@@ -17,13 +17,15 @@ sealed class LockScreen
 
     public bool IsShown => _windows.Count > 0;
 
+    /// <summary>After the lock windows were put back on top (the teacher's pointer goes above them).</summary>
+    public event Action? Reasserted;
+
     public void Show(LockPayload info, string? imagePath)
     {
         _info = info;
         _imagePath = imagePath;
         if (!IsShown) CreateWindows();
         foreach (var w in _windows) w.Apply(info, imagePath);
-        TaskManagerPolicy.Disable();
         _timer.Start();
     }
 
@@ -31,7 +33,6 @@ sealed class LockScreen
     {
         _timer.Stop();
         CloseWindows();
-        TaskManagerPolicy.Restore();
     }
 
     void CreateWindows()
@@ -71,6 +72,7 @@ sealed class LockScreen
         var fg = Native.GetForegroundWindow();
         if (_windows.Count > 0 && _windows.All(w => w.Handle != fg))
             Native.ForceForeground(_windows[0].Handle);
+        Reasserted?.Invoke();
     }
 
     /// <summary>

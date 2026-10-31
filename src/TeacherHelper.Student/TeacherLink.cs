@@ -15,7 +15,7 @@ sealed class TeacherLink
 {
     static readonly TimeSpan ReceiveTimeout = TimeSpan.FromSeconds(20);
 
-    readonly byte[] _key;
+    volatile byte[] _key;
     readonly string? _fixedHost;
     readonly Dispatcher _ui;
     volatile IPAddress? _discovered;
@@ -23,6 +23,20 @@ sealed class TeacherLink
     volatile SecureChannel? _channel;
     readonly object _sendGate = new();
     Task _sendTail = Task.FromResult(0);
+
+    /// <summary>Last beacon signed with another class password: there is one teacher per LAN, so it is ours.</summary>
+    sealed class Foreign
+    {
+        public IPAddress Address = IPAddress.None;
+        public int Port;
+        public byte[] BeaconBytes = new byte[0];
+        public DateTime Seen;
+    }
+
+    volatile Foreign? _foreign;
+    DateTime _lastBeacon = DateTime.MinValue;
+    volatile TcpClient? _tcp;
+    volatile bool _retryNow;
 
     public TeacherLink(ClassFile cls, Dispatcher ui)
     {
@@ -35,6 +49,9 @@ sealed class TeacherLink
     public string TeacherName { get; private set; } = "";
     public bool IsConnected => _channel is not null;
 
+    /// <summary>The teacher turned us away: our class password is not the teacher's.</summary>
+    public bool PasswordRejected { get; private set; }
+
     /// <summary>Builds the hello payload on the UI thread; argument is the local IP used for the connection.</summary>
     public Func<string, string, HelloPayload>? BuildHello { get; set; }
 
@@ -42,10 +59,35 @@ sealed class TeacherLink
     public event Action? Disconnected;
     public event Action<Envelope>? CommandReceived;
 
+    /// <summary>The teacher refused our hello (argument: teacher name). Raised for each refused try.</summary>
+    public event Action<string>? Rejected;
+
     public void Start()
     {
-        if (_fixedHost is null) _ = Task.Run(DiscoveryLoopAsync);
+        // With a fixed teacher host the beacons are only used to check a password typed after a refusal.
+        _ = Task.Run(DiscoveryLoopAsync);
         _ = Task.Run(ConnectLoopAsync);
+    }
+
+    /// <summary>
+    /// After a refusal: is this the teacher's class password? Checked against the teacher's signed beacon, so a
+    /// student can only switch the PC to the teacher's real password, never to one of their own.
+    /// Null = no beacon heard (broadcast blocked): the password cannot be checked here.
+    /// </summary>
+    public bool? MatchesTeacher(string password)
+    {
+        var f = _foreign;
+        if (f is null) return null;
+        return Beacon.TryRead(f.BeaconBytes, Crypto.DeriveClassKey(password), out _, out _);
+    }
+
+    /// <summary>The class password changed: drop the connection and try again at once with the new key.</summary>
+    public void SetKey(byte[] key)
+    {
+        _key = key;
+        _foreign = null;
+        _retryNow = true;
+        try { _tcp?.Close(); } catch { }
     }
 
     /// <summary>Queued, in order (a quiz answer changed twice must arrive in the order it was given).</summary>
@@ -78,8 +120,14 @@ sealed class TeacherLink
                     var r = await udp.ReceiveAsync();
                     if (Beacon.TryRead(r.Buffer, _key, out int port, out _))
                     {
+                        _lastBeacon = DateTime.Now;
+                        if (_fixedHost is not null) continue;
                         _discovered = r.RemoteEndPoint.Address;
                         _discoveredPort = port;
+                    }
+                    else if (Beacon.TryReadUnverified(r.Buffer, out port, out _))
+                    {
+                        _foreign = new Foreign { Address = r.RemoteEndPoint.Address, Port = port, BeaconBytes = r.Buffer, Seen = DateTime.Now };
                     }
                 }
             }
@@ -97,15 +145,21 @@ sealed class TeacherLink
         {
             int port = _fixedHost is null ? _discoveredPort : Ports.Control;
             var host = await ResolveTeacherAsync();
+            if (host is null && _fixedHost is null && ForeignTeacher() is { } f)
+            {
+                host = f.Address;
+                port = f.Port;
+            }
             if (host is null)
             {
                 await Task.Delay(1000);
                 continue;
             }
 
+            bool rejected = false;
             try
             {
-                await RunSessionAsync(host, port);
+                rejected = !await RunSessionAsync(host, port);
             }
             catch (Exception ex)
             {
@@ -122,8 +176,19 @@ sealed class TeacherLink
 
             // Wait for a fresh beacon in case the teacher moved to another IP.
             if (_fixedHost is null) _discovered = null;
-            await Task.Delay(2000);
+            // Turned away: try again rarely, the teacher only needs to keep seeing the tile.
+            for (int waited = 0; waited < (rejected ? 30000 : 2000) && !_retryNow; waited += 500)
+                await Task.Delay(500);
+            _retryNow = false;
         }
+    }
+
+    /// <summary>A teacher with another password, used only when no beacon with ours was heard lately.</summary>
+    Foreign? ForeignTeacher()
+    {
+        var f = _foreign;
+        if (f is null || DateTime.Now - f.Seen > TimeSpan.FromSeconds(10)) return null;
+        return DateTime.Now - _lastBeacon > TimeSpan.FromSeconds(10) ? f : null;
     }
 
     async Task<IPAddress?> ResolveTeacherAsync()
@@ -141,9 +206,11 @@ sealed class TeacherLink
         }
     }
 
-    async Task RunSessionAsync(IPAddress host, int port)
+    /// <summary>Runs one connection until it fails; returns false if the teacher refused our class password.</summary>
+    async Task<bool> RunSessionAsync(IPAddress host, int port)
     {
         using var tcp = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+        _tcp = tcp;
         await NetUtil.ConnectAsync(tcp, host, port, TimeSpan.FromSeconds(5));
 
         var ch = new SecureChannel(tcp.GetStream(), _key, isTeacher: false);
@@ -161,13 +228,25 @@ sealed class TeacherLink
         var hello = await _ui.InvokeAsync(() => BuildHello!(localIp.ToString(), mac));
         await ch.SendAsync(MsgType.Hello, hello, studentNonce);
 
+        // A hello the teacher cannot verify is answered with "denied" (its signature is meaningless to us).
+        var first = await ch.ReceiveRawAsync(ReceiveTimeout);
+        if (first.T == MsgType.Denied)
+        {
+            Log.Info($"Teacher {cp.TeacherName} ({host}) refused our class password");
+            PasswordRejected = true;
+            _ = _ui.InvokeAsync(() => Rejected?.Invoke(cp.TeacherName));
+            return false;
+        }
+        ch.Verify(first);
+
+        PasswordRejected = false;
         _channel = ch;
         Log.Info($"Connected to teacher {cp.TeacherName} ({host})");
         _ = _ui.InvokeAsync(() => Connected?.Invoke());
 
-        while (true)
+        for (var next = first; ; next = await ch.ReceiveAsync(ReceiveTimeout))
         {
-            var env = await ch.ReceiveAsync(ReceiveTimeout);
+            var env = next; // the lambda below must not see the next message
             if (env.T == MsgType.Ping)
             {
                 await ch.SendAsync(MsgType.Pong);

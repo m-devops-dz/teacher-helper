@@ -24,6 +24,7 @@ public sealed class ClassFile
 
     /// <summary>Optional fixed teacher IP / host name, for networks where broadcast is blocked.</summary>
     public string? TeacherHost { get; set; }
-
     public static ClassFile Load() => JsonFile.Load<ClassFile>(AppPaths.ClassFile);
+
+    public void Save() => JsonFile.Save(AppPaths.ClassFile, this);
 }

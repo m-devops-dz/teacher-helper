@@ -76,6 +76,9 @@ sealed class ClassServer
     public event Action<StudentSession>? SessionClosed;
     public event Action<StudentSession, Envelope>? MessageReceived;
 
+    /// <summary>A PC reached us but signed its hello with another class password (hello as read unverified, its IP).</summary>
+    public event Action<HelloPayload?, IPAddress>? WrongPassword;
+
     public void Start()
     {
         _listener = new TcpListener(IPAddress.Any, Ports.Control);
@@ -116,10 +119,18 @@ sealed class ClassServer
             if (first.T != MsgType.Hello || string.IsNullOrEmpty(first.N))
                 throw new InvalidDataException("Expected hello");
             ch.EstablishSession(teacherNonce, first.N!);
-            ch.Verify(first);
+            try
+            {
+                ch.Verify(first);
+            }
+            catch (System.Security.Cryptography.CryptographicException)
+            {
+                await ReportWrongPasswordAsync(ch, tcp, first);
+                return;
+            }
 
             session = new StudentSession(tcp, ch, first.Data<HelloPayload>());
-            Log.Info($"Student {session.Hello.PcName} connected from {session.RemoteIp}");
+            Log.Info($"Student {session.Hello.PcName} connected from {session.RemoteIp} (version {session.Hello.Version})");
             var s = session;
             await _ui.InvokeAsync(() => SessionOpened?.Invoke(s));
             _ = PingLoopAsync(session);
@@ -146,6 +157,25 @@ sealed class ClassServer
                 _ = _ui.InvokeAsync(() => SessionClosed?.Invoke(s));
             }
         }
+    }
+
+    /// <summary>
+    /// Teachers used to blame the firewall for these PCs: show them as "wrong password" instead. The hello is
+    /// plain JSON, so its PC name and MAC can be read; nothing else is accepted from this connection.
+    /// </summary>
+    async Task ReportWrongPasswordAsync(SecureChannel ch, TcpClient tcp, Envelope first)
+    {
+        HelloPayload? hello = null;
+        try { hello = first.Data<HelloPayload>(); } catch { }
+        var ip = ((IPEndPoint)tcp.Client.RemoteEndPoint!).Address.MapToIPv4();
+        Log.Info($"{hello?.PcName ?? "A PC"} ({ip}) uses another class password");
+        _ = _ui.InvokeAsync(() => WrongPassword?.Invoke(hello, ip));
+        try
+        {
+            await ch.SendAsync(MsgType.Denied); // the student only reads its type
+            await Task.Delay(300);
+        }
+        catch { }
     }
 
     static async Task PingLoopAsync(StudentSession session)

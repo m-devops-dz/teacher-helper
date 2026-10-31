@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1080px; overflow: hidden; }
+  body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #fff; }
+  .card { width: 1080px; height: 1080px; position: relative; padding: 70px 70px 0; display: flex; flex-direction: column; }
+  .num { position: absolute; top: 60px; left: 70px; font-size: 26px; font-weight: 700; opacity: .75;
+         background: rgba(255,255,255,.15); padding: 8px 22px; border-radius: 40px; direction: ltr; }
+  .tag { font-size: 28px; font-weight: 600; opacity: .85; margin-bottom: 14px; }
+  h1 { font-size: 78px; font-weight: 800; line-height: 1.15; margin-bottom: 18px; }
+  .sub { font-size: 34px; line-height: 1.5; opacity: .92; max-width: 900px; }
+  .art { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; }
+  .foot { height: 120px; display: flex; align-items: center; justify-content: space-between;
+          border-top: 2px solid rgba(255,255,255,.18); margin: 0 -70px; padding: 0 70px; background: rgba(0,0,0,.18); }
+  .brand { display: flex; align-items: center; gap: 18px; font-size: 38px; font-weight: 800; }
+  .brand img { width: 62px; height: 62px; }
+  .chips { display: flex; gap: 12px; }
+  .chip { font-size: 22px; font-weight: 600; background: rgba(255,255,255,.16); padding: 8px 18px; border-radius: 30px; }
+
+  /* small monitors */
+  .mon { width: 200px; }
+  .mon .scr { height: 125px; border-radius: 10px; border: 6px solid #1d2433; background: #2b3550;
+              display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+  .mon .stand { width: 50px; height: 18px; background: #1d2433; margin: 0 auto; }
+  .mon .base { width: 100px; height: 8px; background: #1d2433; margin: 0 auto; border-radius: 4px; }
+  .mon .lbl { text-align: center; font-size: 20px; margin-top: 8px; font-weight: 600; opacity: .9; }
+  .grid { display: grid; grid-template-columns: repeat(3, 200px); gap: 34px 50px; }
+
+  .badge { position: absolute; background: #fff; color: #222; font-weight: 800; border-radius: 22px;
+           padding: 16px 28px; font-size: 30px; box-shadow: 0 14px 40px rgba(0,0,0,.3); }
+  .win { background: #f4f6fa; color: #1f2937; border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.35); overflow: hidden; }
+  .win .bar { background: #e2e7ef; height: 46px; display: flex; align-items: center; padding: 0 18px; gap: 10px; font-size: 20px; font-weight: 700; color: #475569; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: #cbd5e1; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const slides = [
+ { bg: "linear-gradient(140deg,#1e3a8a,#4338ca)", tag: "تحكّم كامل في القاعة", title: "قفل كل الشاشات بنقرة",
+   sub: "رسالتك على كل الحواسيب «تابع مع الأستاذ»، ولوحة المفاتيح والفأرة معطّلتان حتى تفتح القفل.",
+   art: () => `<div class="grid">${Array.from({length:6},(_,i)=>`
+     <div class="mon"><div class="scr" style="background:linear-gradient(160deg,#312e81,#1e1b4b)">
+       <div style="font-size:46px">🔒</div><div style="font-size:17px;font-weight:700;margin-top:4px">تابع مع الأستاذ</div></div>
+       <div class="stand"></div><div class="base"></div><div class="lbl">طاولة ${i+1}</div></div>`).join("")}</div>` },
+
+ { bg: "linear-gradient(140deg,#065f46,#0d9488)", tag: "الشرح يصل للجميع", title: "اعرض شاشتك على كل التلاميذ",
+   sub: "صورة واضحة بدقة الشاشة الأصلية (نص Word و Excel مقروء) تظهر خلال أقل من ثانية — حتى على حاسوب أستاذ ضعيف.",
+   art: () => `
+     <div style="display:flex;align-items:center;gap:60px">
+       <div class="mon" style="width:330px"><div class="scr" style="height:205px;background:#fff;color:#0f766e;border-color:#0b3b36">
+         <div style="font-size:30px;font-weight:800">الدرس 4: الجداول</div>
+         <div style="width:230px;height:70px;margin-top:14px;background:repeating-linear-gradient(90deg,#99f6e4 0 56px,#fff 56px 58px),repeating-linear-gradient(#99f6e4 0 22px,#fff 22px 24px);background-blend-mode:multiply;border:2px solid #14b8a6"></div></div>
+         <div class="stand" style="background:#0b3b36"></div><div class="base" style="background:#0b3b36"></div><div class="lbl">الأستاذ</div></div>
+       <div style="font-size:70px">⟵</div>
+       <div style="display:grid;grid-template-columns:repeat(2,150px);gap:20px 26px">
+         ${Array.from({length:6},()=>`<div class="mon" style="width:150px"><div class="scr" style="height:92px;background:#fff;color:#0f766e;border-width:5px;border-color:#0b3b36;font-size:14px;font-weight:800">الدرس 4: الجداول</div><div class="stand" style="background:#0b3b36;height:10px;width:34px"></div></div>`).join("")}
+       </div>
+     </div>
+     <div class="badge" style="bottom:40px;right:40px">⚡ أقل من ثانية</div>
+     <div class="badge" style="bottom:40px;left:40px">ضغط واحد لكل القسم</div>` },
+
+ { bg: "linear-gradient(140deg,#7c2d12,#ea580c)", tag: "عين على كل حاسوب", title: "شاشات القسم كلها أمامك",
+   sub: "صورة مصغّرة لكل شاشة، يد برتقالية ✋ عندما يطلب تلميذ المساعدة، وعلامة «خامل» لمن توقف عن العمل.",
+   art: () => `<div class="win" style="width:900px"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;مساعد الأستاذ — القسم</div>
+     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:18px;padding:22px">
+     ${[["طاولة 1","#bfdbfe",""],["طاولة 2","#bbf7d0","✋"],["طاولة 3","#fde68a",""],["طاولة 4","#e9d5ff","خامل 5 د"],
+        ["طاولة 5","#fecaca",""],["طاولة 6","#bae6fd",""],["طاولة 7","#d9f99d","✋"],["طاولة 8","#fbcfe8",""]].map(([n,c,f])=>`
+       <div style="background:#fff;border-radius:12px;padding:10px;box-shadow:0 2px 8px rgba(0,0,0,.08);position:relative;${f==="✋"?"outline:4px solid #f97316":""}">
+         <div style="height:110px;border-radius:8px;background:linear-gradient(${c} 0 22%,#fff 22% 30%,${c} 30% 100%);opacity:.95"></div>
+         <div style="font-size:19px;font-weight:700;margin-top:8px">${n}</div>
+         ${f==="✋"?`<div style="position:absolute;top:-16px;left:-12px;font-size:44px">✋</div>`:""}
+         ${f.startsWith("خامل")?`<div style="position:absolute;top:16px;left:16px;background:#64748b;color:#fff;font-size:16px;font-weight:700;padding:4px 10px;border-radius:12px">${f}</div>`:""}
+       </div>`).join("")}
+     </div><div style="padding:0 22px 18px;font-size:20px;font-weight:700;color:#c2410c">✋ طلبا مساعدة</div></div>` },
+
+ { bg: "linear-gradient(140deg,#581c87,#9333ea)", tag: "ساعد دون أن تتحرك", title: "شاهد شاشة تلميذ وتحكّم فيها",
+   sub: "نقرتان على البطاقة. يظهر عند التلميذ سهم كبير حيث تشير، ويمكنك التحكم بالفأرة ولوحة المفاتيح عن بعد.",
+   art: () => `<div class="win" style="width:880px;position:relative"><div class="bar" style="justify-content:space-between">
+       <span>طاولة 3 — مشاهدة الشاشة</span><span style="background:#9333ea;color:#fff;padding:6px 16px;border-radius:10px">🖱️ التحكم بالحاسوب</span></div>
+     <div style="height:400px;background:linear-gradient(#dbeafe 0 14%,#fff 14%);position:relative">
+       <div style="position:absolute;top:90px;right:60px;width:420px;height:24px;background:#e2e8f0;border-radius:6px"></div>
+       <div style="position:absolute;top:135px;right:60px;width:340px;height:24px;background:#e2e8f0;border-radius:6px"></div>
+       <div style="position:absolute;top:200px;right:60px;width:200px;height:120px;background:#c7d2fe;border-radius:10px"></div>
+       <svg style="position:absolute;top:210px;left:330px" width="120" height="150" viewBox="0 0 24 30"><path d="M2 1 L2 24 L8 18 L12 28 L16 26 L12 17 L20 17 Z" fill="#ef4444" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+       <div style="position:absolute;top:18px;left:18px;background:#1e293b;color:#fff;font-size:18px;font-weight:700;padding:6px 14px;border-radius:10px">👁 الأستاذ يشاهد شاشتك</div>
+     </div></div>` },
+
+ { bg: "linear-gradient(140deg,#0c4a6e,#0284c7)", tag: "تقييم فوري", title: "اختبارات بنتائج مباشرة",
+   sub: "أسئلة متعددة الاختيارات مع صور، ترتيب مختلف في كل حاسوب، تصحيح عند الأستاذ، وحفظ النتائج في Excel.",
+   art: () => `<div class="win" style="width:880px"><div class="bar" style="justify-content:space-between"><span>النتائج — اختبار الفصل الأول</span>
+       <span style="background:#16a34a;color:#fff;padding:6px 16px;border-radius:10px">حفظ النتائج (Excel)</span></div>
+     <div style="padding:16px 26px">
+     ${[["أمين بن علي","11111",5,"أنهى"],["سارة مراد","11011",4,"أنهى"],["يوسف حداد","1101-",3,"يجيب"],["مريم قاسمي","10111",4,"أنهى"],["إلياس زروقي","10---",1,"يجيب"]].map(([n,a,s,st])=>`
+       <div style="display:flex;align-items:center;gap:20px;padding:12px 0;border-bottom:1px solid #e2e8f0;font-size:24px;font-weight:600">
+         <div style="width:230px">${n}</div>
+         <div style="display:flex;gap:8px;direction:ltr">${[...a].map(x=>`<div style="width:44px;height:44px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:24px;background:${x==="1"?"#22c55e":x==="0"?"#ef4444":"#cbd5e1"}">${x==="1"?"✓":x==="0"?"✗":""}</div>`).join("")}</div>
+         <div style="width:90px;text-align:center;font-weight:800;color:#0369a1;direction:ltr">${s} / 5</div>
+         <div style="color:${st==="أنهى"?"#16a34a":"#f59e0b"}">${st}</div>
+       </div>`).join("")}
+     </div></div>` },
+
+ { bg: "linear-gradient(140deg,#831843,#db2777)", tag: "وقت أقل في التحضير", title: "أرسل الملفات وافتح المواقع والبرامج",
+   sub: "ملف التمرين يصل إلى سطح مكتب كل تلميذ (ويُستأنف إن انقطع الويفي)، وموقع أو برنامج يُفتح عند الجميع بنقرة.",
+   art: () => `<div style="display:flex;flex-direction:column;gap:34px;align-items:center">
+     <div class="win" style="width:780px;padding:20px 24px;display:flex;align-items:center;gap:16px;font-size:26px;font-weight:700">
+       <span>▶ تشغيل:</span><span style="flex:1;background:#fff;border:2px solid #f9a8d4;border-radius:10px;padding:10px 16px;direction:ltr;text-align:left;color:#9d174d">192.168.1.10/tp</span></div>
+     <div style="display:flex;gap:28px">
+     ${[["tp3.docx",100,"تم الاستلام"],["tp3.docx",100,"تم الاستلام"],["tp3.docx",45,"استلام 45%"],["tp3.docx",70,"استلام 70%"]].map(([f,p,t])=>`
+       <div class="win" style="width:180px;padding:18px;text-align:center">
+         <div style="font-size:56px">📄</div><div style="font-size:20px;font-weight:700;direction:ltr">${f}</div>
+         <div style="height:12px;background:#e2e8f0;border-radius:6px;margin:12px 0 8px;overflow:hidden"><div style="height:100%;width:${p}%;background:${p===100?"#22c55e":"#db2777"}"></div></div>
+         <div style="font-size:18px;font-weight:700;color:${p===100?"#16a34a":"#be185d"}">${t}</div></div>`).join("")}
+     </div></div>` },
+
+ { bg: "linear-gradient(140deg,#14532d,#16a34a)", tag: "انضباط بدون مجهود", title: "التلاميذ يبقون على شبكة القسم",
+   sub: "إذا غيّر تلميذ الواي فاي يُعاد تلقائياً بعد 3 ثوانٍ. وزر «تنظيف سطح المكتب» يجهّز الحواسيب للفوج التالي.",
+   art: () => `<div style="display:flex;align-items:center;gap:70px">
+     <div class="win" style="width:460px;padding:30px;text-align:center">
+       <div style="font-size:70px">📶</div>
+       <div style="font-size:28px;font-weight:800;margin:10px 0">ابقَ على شبكة القسم</div>
+       <div style="font-size:22px;color:#475569">تعود تلقائياً إلى شبكة القسم خلال</div>
+       <div style="font-size:80px;font-weight:800;color:#16a34a">3</div></div>
+     <div style="display:flex;flex-direction:column;gap:20px;font-size:30px;font-weight:700">
+       <div>✅ شبكات مسموحة فقط</div><div>✅ إخفاء رمز الشبكة</div><div>✅ تنظيف سطح المكتب</div><div>✅ إيقاف / إعادة التشغيل</div></div>
+     </div>` },
+];
+const n = +(new URLSearchParams(location.search).get("s") || 1);
+const s = slides[n-1];
+document.getElementById("root").innerHTML = `
+ <div class="card" style="background:${s.bg}">
+   <div class="num">${n} / 7</div>
+   <div class="tag">${s.tag}</div><h1>${s.title}</h1><div class="sub">${s.sub}</div>
+   <div class="art">${s.art()}</div>
+   <div class="foot"><div class="brand"><img src="teacher.ico">مساعد الأستاذ</div>
+     <div class="chips"><span class="chip">مجاني</span><span class="chip">بدون إنترنت</span><span class="chip">ويندوز 7 → 11</span></div></div>
+ </div>`;
+</script>
+</body>
+</html>

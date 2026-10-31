@@ -161,6 +161,28 @@ public static class Beacon
         return Encoding.UTF8.GetBytes(Json.Serialize(packet));
     }
 
+    /// <summary>
+    /// A beacon from a teacher whose class password differs from ours (there is one teacher per LAN):
+    /// lets the student reach it so the teacher is told, instead of the PC staying silently offline.
+    /// </summary>
+    public static bool TryReadUnverified(byte[] data, out int port, out string teacherName)
+    {
+        port = 0;
+        teacherName = "";
+        try
+        {
+            var p = Json.Deserialize<Packet>(Encoding.UTF8.GetString(data));
+            if (p is null || p.C.Length != 12 || string.IsNullOrEmpty(p.H) || p.P <= 0 || p.P > 65535) return false;
+            port = p.P;
+            teacherName = p.N;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static bool TryRead(byte[] data, byte[] classKey, out int port, out string teacherName)
     {
         port = 0;

@@ -30,6 +30,8 @@ public partial class SettingsWindow : Window
 
         Quality.ItemsSource = TeacherSettings.Presets;
         Quality.SelectedItem = _s.Preset;
+        Fps.ItemsSource = new object[] { "حسب الجودة" }.Concat(TeacherSettings.FpsChoices.Cast<object>()).ToList();
+        Fps.SelectedItem = _s.Fps is int fps && TeacherSettings.FpsChoices.Contains(fps) ? fps : "حسب الجودة";
         Multicast.IsChecked = _s.Multicast;
         Thumbnails.IsChecked = _s.Thumbnails;
         ThumbSeconds.ItemsSource = new[] { 2, 3, 5, 10, 20 };
@@ -39,10 +41,30 @@ public partial class SettingsWindow : Window
         ProtectedApps.Text = string.Join(Environment.NewLine, _s.ProtectedApps);
         LockAfterClean.IsChecked = _s.LockAfterClean;
 
+        BlockCtrlAltDel.IsChecked = _s.BlockCtrlAltDel;
+        DisableTaskManager.IsChecked = _s.DisableTaskManager;
+        HideNetworkIcon.IsChecked = _s.HideNetworkIcon;
+        ShowViewNotice.IsChecked = _s.ShowViewNotice;
+        IdleMinutes.ItemsSource = TeacherSettings.IdleChoices;
+        IdleMinutes.SelectedItem = TeacherSettings.IdleChoices.Contains(_s.IdleMinutes) ? _s.IdleMinutes : 3;
+        UpdateWifiButton();
+
         ClassPassword.Text = _s.ClassPassword;
         TeacherName.Text = _s.TeacherName;
 
         StartWithWindows.IsChecked = Autostart.IsEnabled;
+    }
+
+    void UpdateWifiButton() =>
+        WifiButton.Content = _s.AllowedSsids.Count == 0
+            ? "شبكات الواي فاي المسموحة (غير مفعّل)..."
+            : $"شبكات الواي فاي المسموحة: {string.Join("، ", _s.AllowedSsids)}...";
+
+    void Wifi_Click(object sender, RoutedEventArgs e)
+    {
+        WifiDialog.Open(this, _ctl);
+        HideNetworkIcon.IsChecked = _s.HideNetworkIcon;
+        UpdateWifiButton();
     }
 
     void LockFontSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -70,11 +92,17 @@ public partial class SettingsWindow : Window
 
     void Save_Click(object sender, RoutedEventArgs e)
     {
-        bool needsRestart = ClassPassword.Text.Trim() != (_s.ClassPassword ?? "") || TeacherName.Text.Trim() != _s.TeacherName;
+        var password = ClassPassword.Text.Trim();
+        if (password != (_s.ClassPassword ?? "") && password.Length > 3 &&
+            !Dialogs.Confirm("كلمة سر القسم أطول من 3 أحرف.\nستحتاج إلى كتابتها على كل حاسوب لإلغاء تثبيت برنامج التلميذ " +
+                             "(إلا بالأمر /uninstall مع class.json أو password.txt بجانب المثبّت).\n\nهل تريد حفظها رغم ذلك؟"))
+            return;
+        bool needsRestart = password != (_s.ClassPassword ?? "") || TeacherName.Text.Trim() != _s.TeacherName;
 
         _s.LockText = string.IsNullOrWhiteSpace(LockText.Text) ? "تابع مع الأستاذ" : LockText.Text.Trim();
         _s.LockFontSize = LockFontSize.Value;
         _s.StreamQuality = (Quality.SelectedItem as StreamPreset)?.Key ?? "medium";
+        _s.Fps = Fps.SelectedItem as int?;
         _s.Multicast = Multicast.IsChecked == true;
         bool thumbsChanged = _s.Thumbnails != (Thumbnails.IsChecked == true) || _s.ThumbnailSeconds != (int)ThumbSeconds.SelectedItem;
         _s.Thumbnails = Thumbnails.IsChecked == true;
@@ -82,6 +110,15 @@ public partial class SettingsWindow : Window
         _s.AlwaysClose = Lines(AlwaysClose.Text);
         _s.ProtectedApps = Lines(ProtectedApps.Text);
         _s.LockAfterClean = LockAfterClean.IsChecked == true;
+        bool restrictionsChanged = _s.BlockCtrlAltDel != (BlockCtrlAltDel.IsChecked == true)
+            || _s.DisableTaskManager != (DisableTaskManager.IsChecked == true)
+            || _s.HideNetworkIcon != (HideNetworkIcon.IsChecked == true);
+        _s.BlockCtrlAltDel = BlockCtrlAltDel.IsChecked == true;
+        _s.DisableTaskManager = DisableTaskManager.IsChecked == true;
+        _s.HideNetworkIcon = HideNetworkIcon.IsChecked == true;
+        _s.ShowViewNotice = ShowViewNotice.IsChecked == true;
+        bool idleChanged = _s.IdleMinutes != (int)IdleMinutes.SelectedItem;
+        _s.IdleMinutes = (int)IdleMinutes.SelectedItem;
         _s.ClassPassword = ClassPassword.Text.Trim();
         _s.TeacherName = string.IsNullOrWhiteSpace(TeacherName.Text) ? Environment.MachineName : TeacherName.Text.Trim();
         Autostart.Set(StartWithWindows.IsChecked == true);
@@ -100,7 +137,9 @@ public partial class SettingsWindow : Window
 
         _s.Save();
         if (thumbsChanged) _ctl.ApplyThumbnails();
-        if (needsRestart) Dialogs.Info("أعد تشغيل البرنامج لتطبيق كلمة سر القسم أو اسم الحاسوب الجديد.");
+        if (restrictionsChanged) _ctl.ApplyRestrictions();
+        if (idleChanged) _ctl.ApplyIdleThreshold();
+        if (needsRestart) Dialogs.Info("أعد تشغيل البرنامج لتطبيق كلمة سر القسم أو اسم الحاسوب الجديد (زر أيمن على أيقونته قرب الساعة ← إعادة تشغيل البرنامج).");
         DialogResult = true;
     }
 

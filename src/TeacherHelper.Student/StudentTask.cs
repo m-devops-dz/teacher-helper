@@ -6,7 +6,9 @@ namespace TeacherHelper.Student;
 
 /// <summary>
 /// Scheduled task that starts the agent for every user at logon and restarts it every minute if it was closed
-/// (the agent is single-instance, so extra starts exit at once). Registered by the installer through
+/// (the agent is single-instance, so extra starts exit at once). It runs "with highest privileges": as administrator,
+/// without any prompt, for students whose account is an administrator (so the teacher can control administrator
+/// programs and install updates); as the normal user otherwise. Registered by the installer through
 /// "TeacherHelper.Student.exe --register-task", using the Task Scheduler COM API directly: stripped-down
 /// Windows 7 builds often have no PowerShell.
 /// </summary>
@@ -14,9 +16,18 @@ static class StudentTask
 {
     public const string Name = "TeacherHelper Student";
 
+    /// <summary>Runs "--apply-policies" as SYSTEM when the agent asks (see <see cref="Restrictions"/>).</summary>
+    public const string PolicyName = "TeacherHelper Policies";
+
+    /// <summary>SYSTEM tasks of versions 1.2.3-1.2.4 (signed updates and control), removed on install.</summary>
+    static readonly string[] OldTasks = { "TeacherHelper Upgrade", "TeacherHelper Input" };
+
     const int TriggerTime = 1, TriggerLogon = 9, ActionExec = 0;
-    const int InstancesIgnoreNew = 2, RunLevelLeastPrivilege = 0;
-    const int CreateOrUpdate = 6, LogonGroup = 4;
+    const int InstancesQueue = 1, InstancesIgnoreNew = 2, RunLevelHighest = 1;
+    const int CreateOrUpdate = 6, LogonGroup = 4, LogonServiceAccount = 5;
+
+    /// <summary>SYSTEM and administrators manage the SYSTEM tasks; signed-in users may only read and start them.</summary>
+    const string PolicyTaskSddl = "D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;AU)";
 
     public static int Register(string exePath)
     {
@@ -32,7 +43,7 @@ static class StudentTask
             // "Users" group by SID, so it also works on Arabic / French Windows.
             task.Principal.GroupId = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null)
                 .Translate(typeof(NTAccount)).Value;
-            task.Principal.RunLevel = RunLevelLeastPrivilege;
+            task.Principal.RunLevel = RunLevelHighest;
 
             task.Settings.MultipleInstances = InstancesIgnoreNew;
             task.Settings.DisallowStartIfOnBatteries = false;
@@ -50,6 +61,14 @@ static class StudentTask
 
             service.GetFolder("\\").RegisterTaskDefinition(Name, task, CreateOrUpdate, null, null, LogonGroup);
             Log.Info($"Scheduled task '{Name}' registered for {exePath}");
+
+            RegisterSystemTask(service, exePath, PolicyName, "--apply-policies",
+                "Teacher Helper: applies the teacher's restrictions (Task Manager, Ctrl+Alt+Del) to the signed-in students.");
+            foreach (var old in OldTasks)
+            {
+                try { service.GetFolder("\\").DeleteTask(old, 0); }
+                catch { } // not there
+            }
             return 0;
         }
         catch (Exception ex)
@@ -57,5 +76,39 @@ static class StudentTask
             Log.Error("Registering the scheduled task failed", ex);
             return 1;
         }
+    }
+
+    static void RegisterSystemTask(dynamic service, string exePath, string name, string arguments, string description)
+    {
+        // By SID: the account is called "Système" on French Windows.
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null).Translate(typeof(NTAccount)).Value;
+        dynamic task = service.NewTask(0);
+        task.RegistrationInfo.Description = description;
+        task.Principal.UserId = system;
+        task.Principal.LogonType = LogonServiceAccount;
+        task.Principal.RunLevel = RunLevelHighest;
+        task.Settings.MultipleInstances = InstancesQueue; // the latest request is always applied
+        task.Settings.DisallowStartIfOnBatteries = false;
+        task.Settings.StopIfGoingOnBatteries = false;
+        task.Settings.ExecutionTimeLimit = "PT5M";
+        task.Settings.AllowDemandStart = true;
+
+        dynamic action = task.Actions.Create(ActionExec);
+        action.Path = exePath;
+        action.Arguments = arguments;
+
+        service.GetFolder("\\").RegisterTaskDefinition(name, task, CreateOrUpdate, system, null, LogonServiceAccount, PolicyTaskSddl);
+        Log.Info($"Scheduled task '{name}' registered");
+    }
+
+    /// <summary>From the agent (not elevated): the task's security lets any signed-in user start it.</summary>
+    public static void RunPolicyTask() => RunSystemTask(PolicyName);
+
+    public static void RunSystemTask(string name)
+    {
+        var type = Type.GetTypeFromProgID("Schedule.Service") ?? throw new InvalidOperationException("Task Scheduler not available");
+        dynamic service = Activator.CreateInstance(type)!;
+        service.Connect();
+        service.GetFolder("\\").GetTask(name).Run(null);
     }
 }

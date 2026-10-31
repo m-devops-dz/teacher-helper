@@ -77,6 +77,12 @@
                     <StackPanel>
                         <TextBlock Text="جودة البث:" />
                         <ComboBox x:Name="Quality" DisplayMemberPath="Label" Margin="0,2,0,6" />
+                        <DockPanel Margin="0,2,0,6">
+                            <TextBlock Text="عدد الصور في الثانية:" VerticalAlignment="Center" />
+                            <ComboBox x:Name="Fps" Width="170" Margin="8,0" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="أكثر = حركة أنعم (فيديو، فأرة) لكن استهلاك أكبر للشبكة والمعالج. يُطبَّق عند العرض التالي." />
                         <TextBlock Style="{StaticResource Hint}"
                                    Text="الشاشة تُضغط مرة واحدة فقط مهما كان عدد التلاميذ. الشاشات الثابتة (شرائح، كود) تستهلك أقل بكثير من الحد الأقصى." />
                         <CheckBox x:Name="Multicast" Content="إرسال جماعي (Multicast): نسخة واحدة على الشبكة لكل القسم" Margin="0,4,0,2" />
@@ -88,6 +94,12 @@
                 <GroupBox Header="صور شاشات التلاميذ">
                     <StackPanel>
                         <CheckBox x:Name="Thumbnails" Content="عرض صورة مصغرة لشاشة كل تلميذ في القائمة" Margin="0,4,0,6" />
+                        <CheckBox x:Name="ShowViewNotice" Content="إعلام التلميذ عند مشاهدة شاشته (شارة صغيرة في زاوية الشاشة)" Margin="0,0,0,6" />
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock Text="علامة «خامل» بعد" VerticalAlignment="Center" />
+                            <ComboBox x:Name="IdleMinutes" Width="70" Margin="8,0" />
+                            <TextBlock Text="دقائق دون استعمال الفأرة أو لوحة المفاتيح (0 = أبداً)" VerticalAlignment="Center" />
+                        </DockPanel>
                         <DockPanel>
                             <TextBlock Text="التحديث كل" VerticalAlignment="Center" />
                             <ComboBox x:Name="ThumbSeconds" Width="70" Margin="8,0" />
@@ -109,12 +121,31 @@
                     </StackPanel>
                 </GroupBox>
 
+                <GroupBox Header="حماية حواسيب التلاميذ">
+                    <StackPanel>
+                        <CheckBox x:Name="BlockCtrlAltDel" Margin="0,4,0,2"
+                                  Content="تعطيل خيارات Ctrl+Alt+Del: تغيير كلمة السر، القفل، تسجيل الخروج، إيقاف التشغيل" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="لا يستطيع التلميذ تغيير كلمة سر الحساب. يمكنك دائماً إيقاف الحواسيب أو إعادة تشغيلها من هذا البرنامج." />
+                        <CheckBox x:Name="DisableTaskManager" Margin="0,4,0,2"
+                                  Content="تعطيل مدير المهام (Task Manager و Ctrl+Shift+Esc) دائماً" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="بدون هذا الخيار يُعطَّل مدير المهام فقط أثناء قفل الشاشة. يبقى الإعداد مطبقاً على الحاسوب حتى لو لم يكن برنامج الأستاذ مفتوحاً، ويُزال عند إلغاء تثبيت برنامج التلميذ." />
+                        <CheckBox x:Name="HideNetworkIcon" Margin="0,4,0,2" Content="إخفاء رمز الشبكة من شريط المهام (Windows 7–10؛ لا يمكن على Windows 11)" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="ويندوز 7 إلى 10 (قد يظهر بعد إعادة تسجيل الدخول). في ويندوز 11 تبقى الشبكة في الإعدادات السريعة." />
+                        <Button x:Name="WifiButton" HorizontalAlignment="Left" Padding="12,3" Margin="0,8,0,0" Click="Wifi_Click" />
+                    </StackPanel>
+                </GroupBox>
+
                 <GroupBox Header="القسم والاتصال">
                     <StackPanel>
                         <TextBlock Text="كلمة سر القسم:" />
                         <TextBox x:Name="ClassPassword" FlowDirection="LeftToRight" />
                         <TextBlock Style="{StaticResource Hint}"
                                    Text="يجب أن تكون نفسها على حواسيب التلاميذ (تُحدَّد عند تثبيت برنامج التلميذ). تغييرها يتطلب إعادة تشغيل البرنامج." />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="نصيحة: كلمة سر قصيرة (3 أحرف على الأكثر، مثل tp) لأنها تُطلب لإلغاء التثبيت على كل حاسوب. يمكنك وضعها وحدها في ملف password.txt بجانب مثبّت التلميذ (بدلاً من class.json)." />
                         <TextBlock Text="اسم حاسوب الأستاذ:" />
                         <TextBox x:Name="TeacherName" FlowDirection="LeftToRight" />
                     </StackPanel>

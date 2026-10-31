@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using Microsoft.Win32;
 using TeacherHelper.Shared;
 
 namespace TeacherHelper.Student;
@@ -15,9 +14,19 @@ static class InputBlocker
     const int VK_TAB = 0x09, VK_ESCAPE = 0x1B, VK_F4 = 0x73, VK_LWIN = 0x5B, VK_RWIN = 0x5C, VK_CONTROL = 0x11;
     const int LLKHF_ALTDOWN = 0x20;
 
-    static readonly LowLevelHook Keyboard = new(Native.WH_KEYBOARD_LL, (_, key) => _active || (_quiz && IsSystemKey(key)));
-    static readonly LowLevelHook Mouse = new(Native.WH_MOUSE_LL, (message, _) => _active && message != WM_MOUSEMOVE);
+    const int LLKHF_INJECTED = 0x10, LLMHF_INJECTED = 0x01;
+
+    static readonly LowLevelHook Keyboard = new(Native.WH_KEYBOARD_LL,
+        (_, key) => !Injected(key, 8, LLKHF_INJECTED) && (_active || (_quiz && IsSystemKey(key))));
+    static readonly LowLevelHook Mouse = new(Native.WH_MOUSE_LL,
+        (message, info) => _active && message != WM_MOUSEMOVE && !Injected(info, 12, LLMHF_INJECTED));
     static bool _active, _quiz;
+
+    /// <summary>The teacher controls this PC: their events (sent with SendInput) pass even while the student is blocked.</summary>
+    public static volatile bool AllowInjected;
+
+    static bool Injected(IntPtr info, int flagsOffset, int flag) =>
+        AllowInjected && (Marshal.ReadInt32(info, flagsOffset) & flag) != 0;
 
     public static bool Active
     {
@@ -88,50 +97,6 @@ static class InputBlocker
         {
             if (nCode >= 0 && _swallow(wParam.ToInt32(), lParam)) return new IntPtr(1);
             return Native.CallNextHookEx(_hook, nCode, wParam, lParam);
-        }
-    }
-}
-
-/// <summary>Disables Task Manager for the current user while locked, and only undoes what it did itself.</summary>
-static class TaskManagerPolicy
-{
-    const string PolicyKey = @"Software\Microsoft\Windows\CurrentVersion\Policies\System";
-    const string OwnKey = @"Software\TeacherHelper";
-    const string Marker = "TaskMgrDisabledByUs";
-
-    public static void Disable()
-    {
-        try
-        {
-            using var policy = Registry.CurrentUser.CreateSubKey(PolicyKey);
-            if (policy.GetValue("DisableTaskMgr") is not null) return;
-            policy.SetValue("DisableTaskMgr", 1, RegistryValueKind.DWord);
-            using var own = Registry.CurrentUser.CreateSubKey(OwnKey);
-            own.SetValue(Marker, 1, RegistryValueKind.DWord);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Common on school PCs; LockScreen closes Task Manager instead.
-        }
-        catch (Exception ex)
-        {
-            Log.Error("Could not disable Task Manager", ex);
-        }
-    }
-
-    public static void Restore()
-    {
-        try
-        {
-            using var own = Registry.CurrentUser.OpenSubKey(OwnKey, writable: true);
-            if (own?.GetValue(Marker) is not 1) return;
-            using (var policy = Registry.CurrentUser.OpenSubKey(PolicyKey, writable: true))
-                policy?.DeleteValue("DisableTaskMgr", throwOnMissingValue: false);
-            own.DeleteValue(Marker, throwOnMissingValue: false);
-        }
-        catch (Exception ex)
-        {
-            Log.Error("Could not restore Task Manager", ex);
         }
     }
 }

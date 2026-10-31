@@ -1,11 +1,20 @@
-﻿; Student PC installer: agent + ffplay (shows the teacher's screen) + firewall + start at logon for every user.
+﻿; Student PC installer: agent + ffplay (shows the teacher's screen) + ffmpeg (sends this screen when the teacher
+; watches it) + firewall + start at logon for every user.
 ; Works on Windows 7 SP1 → 11 (64-bit), fully offline.
 ;
 ; Designed for 15 PCs: put class.json (written by the teacher installer) next to this setup on the USB stick,
 ; then on each PC: double-click -> "Yes" on the Windows prompt -> done. No page, no question.
-; Without class.json a single page asks for the class password.
+; password.txt (the class password alone, written in Notepad) can be used instead of class.json, or with it: it wins.
+; Without either, a single page asks for the class password.
 ; Windows 7 without .NET 4.5+: ndp48-x86-x64-allos-enu.exe must also be next to the setup.
 ; Fully silent alternative: TeacherHelper-Student-Setup.exe /VERYSILENT /password=CLASS_PASSWORD [/teacher=IP]
+;
+; Later versions are installed from the teacher app ("update the student program"). The agent runs as administrator
+; for students whose account is an administrator (see StudentTask), which updates and full remote control need.
+;
+; Uninstalling asks for the class password (students must not remove the agent). With the original setup:
+; TeacherHelper-Student-Setup.exe /uninstall takes it from password.txt or class.json next to the setup (or /password=...).
+; That is why the installers recommend a short class password (3 characters, like the default "tp").
 
 #include "common.iss"
 
@@ -13,6 +22,7 @@
 AppId={{6C1E2F4A-5B7D-4E8F-9A21-7D3C5B8E4F10}
 AppName=مساعد الأستاذ - التلميذ
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
 AppPublisher=Teacher Helper
 DefaultDirName={autopf}\TeacherHelper\Student
 DisableWelcomePage=yes
@@ -26,6 +36,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=6.1sp1
 OutputDir=..\dist
 OutputBaseFilename=TeacherHelper-Student-Setup
+; The teacher app checks this before sending a setup to the students.
+VersionInfoOriginalFileName=TeacherHelper-Student-Setup.exe
 SetupIconFile=..\assets\student.ico
 UninstallDisplayIcon={app}\TeacherHelper.Student.exe
 UninstallDisplayName=مساعد الأستاذ - التلميذ
@@ -44,7 +56,13 @@ Type: files; Name: "{app}\student-task.ps1"
 Source: "..\publish\student\TeacherHelper.Student.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\publish\student\TeacherHelper.Student.exe.config"; DestDir: "{app}"; Flags: ignoreversion
 Source: "tools\ffplay.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "tools\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
+
+[Registry]
+; No "Switch user" on the Ctrl+Alt+Del screen or in the Start menu. Machine-wide, so the installer sets it (the agent
+; is not elevated); left alone when the administrator already chose a value, removed on uninstall otherwise.
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"; ValueType: dword; ValueName: "HideFastUserSwitching"; ValueData: 1; Flags: uninsdeletevalue; Check: not HideFastUserSwitchingSet
 
 [Run]
 ; One rule for the agent: discovery beacons (UDP 47700) and the class-wide screen stream (multicast UDP 47710).
@@ -52,32 +70,95 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""TeacherHelper Student"" dir=in action=allow program=""{app}\TeacherHelper.Student.exe"" enable=yes"; Flags: runhidden
 ; The agent registers its own scheduled task (Task Scheduler API): stripped-down Windows 7 builds have no PowerShell.
 Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--register-task"; StatusMsg: "تسجيل التشغيل التلقائي..."; Flags: waituntilterminated
+; Disabled during an upgrade (PrepareToInstall); re-registering enables it, this covers a failed registration.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Change /TN ""TeacherHelper Student"" /ENABLE"; Flags: runhidden
 ; Start the agent right away (no "Finish" page to click), through the task so it runs as the signed-in user, not elevated.
 Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN ""TeacherHelper Student"""; Flags: runhidden
 
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Student"" /F"; Flags: runhidden; RunOnceId: "DeleteTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Policies"" /F"; Flags: runhidden; RunOnceId: "DeletePolicyTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Upgrade"" /F"; Flags: runhidden; RunOnceId: "DeleteUpgradeTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Input"" /F"; Flags: runhidden; RunOnceId: "DeleteInputTask"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM TeacherHelper.Student.exe"; Flags: runhidden; RunOnceId: "KillAgent"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ffplay.exe"; Flags: runhidden; RunOnceId: "KillPlayer"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ffmpeg.exe"; Flags: runhidden; RunOnceId: "KillSender"
+; Gives back Task Manager and the Ctrl+Alt+Del options on every account (only what the agent itself turned off).
+Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--clear-restrictions"; Flags: waituntilterminated; RunOnceId: "ClearRestrictions"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Student"""; Flags: runhidden; RunOnceId: "DeleteFirewall"
+
+[UninstallDelete]
+; Setups copied by the "TeacherHelper Upgrade" task
+Type: filesandordirs; Name: "{commonappdata}\TeacherHelper\upgrade-*"
 
 [Code]
 var
   ClassPage: TInputQueryWizardPage;
   KnownPassword, KnownTeacher: String;
 
-{ Password from the command line, else class.json next to the setup, else the one already installed (upgrade). }
+{ Password from the command line, else password.txt next to the setup, else class.json next to the setup, else the
+  one already installed (upgrade). The teacher's IP, if any, still comes from class.json. }
 procedure FindClassSettings;
+var
+  FilePassword, Ignored: String;
 begin
   KnownPassword := ExpandConstant('{param:password|}');
   KnownTeacher := ExpandConstant('{param:teacher|}');
   if KnownPassword <> '' then Exit;
+  if ReadPasswordFile(SetupFolderPasswordFile, FilePassword) then
+  begin
+    if KnownTeacher = '' then ReadClassFile(SetupFolderClassFile, Ignored, KnownTeacher);
+    KnownPassword := FilePassword;
+    Exit;
+  end;
   if ReadClassFile(SetupFolderClassFile, KnownPassword, KnownTeacher) then Exit;
   ReadClassFile(ExpandConstant('{commonappdata}\TeacherHelper\' + ClassFileName), KnownPassword, KnownTeacher);
 end;
 
+function HideFastUserSwitchingSet: Boolean;
+begin
+  Result := RegValueExists(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'HideFastUserSwitching');
+end;
+
+{ "Setup.exe /uninstall": runs the installed uninstaller with the class password from password.txt or class.json next
+  to the setup (or /password=...), so whoever holds the original USB stick removes the agent without typing anything. }
+procedure UninstallWithSetup;
+var
+  Uninstaller, Password, Teacher: String;
+  Code: Integer;
+begin
+  if not RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6C1E2F4A-5B7D-4E8F-9A21-7D3C5B8E4F10}_is1',
+    'UninstallString', Uninstaller) then
+  begin
+    SuppressibleMsgBox('برنامج التلميذ غير مثبت على هذا الحاسوب.', mbInformation, MB_OK, IDOK);
+    Exit;
+  end;
+  Password := ExpandConstant('{param:password|}');
+  if Password = '' then ReadPasswordFile(SetupFolderPasswordFile, Password);
+  if Password = '' then ReadClassFile(SetupFolderClassFile, Password, Teacher);
+  if Password = '' then
+    Exec(RemoveQuotes(Uninstaller), '', '', SW_SHOW, ewWaitUntilTerminated, Code)
+  else
+    Exec(RemoveQuotes(Uninstaller), '/SILENT /password="' + Password + '"', '', SW_SHOW, ewWaitUntilTerminated, Code);
+end;
+
+function HasSwitch(Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), Name) = 0 then Result := True;
+end;
+
 function InitializeSetup: Boolean;
 begin
+  if HasSwitch('/uninstall') then
+  begin
+    UninstallWithSetup;
+    Result := False;
+    Exit;
+  end;
   Result := CheckDotNet;
 end;
 
@@ -94,7 +175,8 @@ begin
   FindClassSettings;
   ClassPage := CreateInputQueryPage(wpWelcome, 'إعدادات القسم', 'كلمة سر القسم',
     'أدخل نفس كلمة سر القسم المستعملة عند تثبيت برنامج الأستاذ.' + #13#10 +
-    'نصيحة: ضع ملف class.json (يُنشئه مثبّت الأستاذ) بجانب هذا المثبّت ولن يُطرح هذا السؤال.');
+    'نصيحة: ضع بجانب هذا المثبّت ملف class.json (يُنشئه مثبّت الأستاذ)، أو ملف password.txt فيه كلمة السر فقط ' +
+    '(اكتبه بالمفكرة Notepad)، ولن يُطرح هذا السؤال.');
   ClassPage.Add('كلمة سر القسم:', False);
   ClassPage.Add('عنوان IP لحاسوب الأستاذ (اختياري، اتركه فارغاً):', False);
   ClassPage.Values[0] := KnownPassword;
@@ -116,11 +198,27 @@ begin
   end;
 end;
 
+procedure SetAgentTask(Enable: Boolean);
+var
+  Code: Integer;
+  Switch: String;
+begin
+  if Enable then Switch := '/ENABLE' else Switch := '/DISABLE';
+  Exec(ExpandConstant('{sys}\schtasks.exe'), '/Change /TN "TeacherHelper Student" ' + Switch, '', SW_HIDE,
+    ewWaitUntilTerminated, Code);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  KillProcess('TeacherHelper.Student.exe');
-  KillProcess('ffplay.exe');
+  { Upgrade: the task restarts the agent every minute; --register-task enables it again after the copy. }
+  SetAgentTask(False);
+  if not (StopProgram('TeacherHelper.Student.exe') and StopProgram('ffplay.exe') and StopProgram('ffmpeg.exe')) then
+  begin
+    SetAgentTask(True);
+    Result := 'تعذر إغلاق برنامج التلميذ القديم. أعد تشغيل الحاسوب ثم أعد المحاولة.';
+    Exit;
+  end;
   if not InstallDotNetIfNeeded then
     Result := 'تعذر تثبيت .NET Framework. أعد تشغيل الحاسوب ثم أعد المحاولة.';
 end;
@@ -133,7 +231,97 @@ begin
   begin
     Password := Trim(ClassPage.Values[0]);
     { Silent installs never show the page: fall back to the default password. }
-    if Password = '' then Password := 'teacher-helper';
+    if Password = '' then Password := 'tp';
     WriteMachineClassFile(Password, ClassPage.Values[1]);
   end;
+end;
+
+{ ---------------------------------------------------------------- uninstall: class password required }
+
+{ Small password window (the uninstaller has no wizard pages). Returns '' when cancelled. }
+function AskUninstallPassword: String;
+var
+  Form: TSetupForm;
+  Prompt, Hint: TNewStaticText;
+  Edit: TPasswordEdit;
+  OkButton, CancelButton: TNewButton;
+begin
+  Result := '';
+  Form := CreateCustomForm(ScaleX(380), ScaleY(160), False, False);
+  try
+    Form.Caption := 'إلغاء تثبيت برنامج التلميذ';
+
+    Prompt := TNewStaticText.Create(Form);
+    Prompt.Parent := Form;
+    Prompt.Left := ScaleX(16);
+    Prompt.Top := ScaleY(16);
+    Prompt.Width := Form.ClientWidth - ScaleX(32);
+    Prompt.Caption := 'أدخل كلمة سر القسم لإلغاء تثبيت برنامج التلميذ:';
+
+    Edit := TPasswordEdit.Create(Form);
+    Edit.Parent := Form;
+    Edit.Left := ScaleX(16);
+    Edit.Top := ScaleY(40);
+    Edit.Width := Form.ClientWidth - ScaleX(32);
+
+    Hint := TNewStaticText.Create(Form);
+    Hint.Parent := Form;
+    Hint.Left := ScaleX(16);
+    Hint.Top := ScaleY(70);
+    Hint.Width := Form.ClientWidth - ScaleX(32);
+    Hint.AutoSize := False;
+    Hint.Height := ScaleY(36);
+    Hint.WordWrap := True;
+    Hint.Font.Color := clGray;
+    Hint.Caption := 'بدون كتابة: شغّل مثبّت التلميذ بالأمر /uninstall وبجانبه password.txt أو class.json.';
+
+    OkButton := TNewButton.Create(Form);
+    OkButton.Parent := Form;
+    OkButton.Caption := 'موافق';
+    OkButton.Width := ScaleX(90);
+    OkButton.Height := ScaleY(26);
+    OkButton.Left := Form.ClientWidth - ScaleX(16 + 90 + 8 + 90);
+    OkButton.Top := ScaleY(118);
+    OkButton.ModalResult := mrOk;
+    OkButton.Default := True;
+
+    CancelButton := TNewButton.Create(Form);
+    CancelButton.Parent := Form;
+    CancelButton.Caption := 'إلغاء';
+    CancelButton.Width := ScaleX(90);
+    CancelButton.Height := ScaleY(26);
+    CancelButton.Left := Form.ClientWidth - ScaleX(16 + 90);
+    CancelButton.Top := ScaleY(118);
+    CancelButton.ModalResult := mrCancel;
+    CancelButton.Cancel := True;
+
+    Form.ActiveControl := Edit;
+    if Form.ShowModal = mrOk then Result := Edit.Text;
+  finally
+    Form.Free;
+  end;
+end;
+
+{ Students are often administrators on school PCs: removing the agent needs the class password, typed here or given
+  as /password=... (silent uninstall, or "Setup.exe /uninstall" with class.json next to the setup). }
+function InitializeUninstall: Boolean;
+var
+  Expected, Teacher, Given: String;
+begin
+  Result := True;
+  if not ReadClassFile(ExpandConstant('{commonappdata}\TeacherHelper\' + ClassFileName), Expected, Teacher) then
+    Expected := 'tp';
+
+  Given := ExpandConstant('{param:password|}');
+  if Given = Expected then Exit;
+  if Given <> '' then Log('Uninstall refused: wrong /password');
+
+  Result := False;
+  if UninstallSilent then Exit;
+  repeat
+    Given := AskUninstallPassword;
+    if Given = '' then Exit;
+    Result := Given = Expected;
+    if not Result then MsgBox('كلمة السر غير صحيحة.', mbError, MB_OK);
+  until Result;
 end;

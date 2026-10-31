@@ -10,6 +10,7 @@
 AppId={{A3F09C61-2D4B-4C77-8E15-3B9D6A0F7E22}
 AppName=مساعد الأستاذ - الأستاذ
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
 AppPublisher=Teacher Helper
 DefaultDirName={autopf}\TeacherHelper\Teacher
 DisableWelcomePage=yes
@@ -72,11 +73,13 @@ begin
   Password := ExpandConstant('{param:password|}');
   if Password = '' then
     if not ReadClassFile(SetupFolderClassFile, Password, Host) then
-      Password := 'teacher-helper';
+      Password := 'tp';
 
   ClassPage := CreateInputQueryPage(wpWelcome, 'إعدادات القسم', 'كلمة سر القسم',
     'اختر كلمة سر للقسم (حروف لاتينية وأرقام). ستُحفظ في ملف class.json بجانب هذا المثبّت:' + #13#10 +
-    'انسخ المجلد كاملاً إلى مفتاح USB، وسيُثبَّت برنامج التلميذ على كل حاسوب دون أي سؤال.');
+    'انسخ المجلد كاملاً إلى مفتاح USB، وسيُثبَّت برنامج التلميذ على كل حاسوب دون أي سؤال.' + #13#10#13#10 +
+    'نصيحة: اختر كلمة سر قصيرة (3 أحرف على الأكثر، مثل tp): تُطلب لإلغاء تثبيت برنامج التلميذ على كل حاسوب. ' +
+    'يمكنك أيضاً وضع ملف password.txt (فيه كلمة السر فقط، بالمفكرة Notepad) بجانب مثبّت التلميذ بدلاً من class.json.');
   ClassPage.Add('كلمة سر القسم:', False);
   ClassPage.Values[0] := Password;
 end;
@@ -88,14 +91,21 @@ begin
   begin
     MsgBox('كلمة سر القسم مطلوبة.', mbError, MB_OK);
     Result := False;
-  end;
+  end
+  else if (CurPageID = ClassPage.ID) and (Length(Trim(ClassPage.Values[0])) > ShortPasswordLength) then
+    Result := MsgBox('كلمة السر أطول من ' + IntToStr(ShortPasswordLength) + ' أحرف.' + #13#10#13#10 +
+      'ستحتاج إلى كتابتها على كل حاسوب لإلغاء تثبيت برنامج التلميذ (إلا بالأمر /uninstall مع class.json أو password.txt).' + #13#10#13#10 +
+      'هل تريد استعمالها رغم ذلك؟', mbConfirmation, MB_YESNO) = IDYES;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  KillProcess('TeacherHelper.Teacher.exe');
-  KillProcess('ffmpeg.exe');
+  if not (StopProgram('TeacherHelper.Teacher.exe') and StopProgram('ffmpeg.exe')) then
+  begin
+    Result := 'تعذر إغلاق برنامج الأستاذ القديم. أعد تشغيل الحاسوب ثم أعد المحاولة.';
+    Exit;
+  end;
   if not InstallDotNetIfNeeded then
     Result := 'تعذر تثبيت .NET Framework. أعد تشغيل الحاسوب ثم أعد المحاولة.';
 end;

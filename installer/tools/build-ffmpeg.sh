@@ -8,6 +8,7 @@
 #   encode   libx264 (software, always works) + h264_qsv / h264_amf / h264_nvenc / h264_mf (hardware, probed at
 #            runtime; missing GPU or driver -> the probe fails and the app stays on libx264)
 #   stream   H.264 in MPEG-TS over a pipe; ffplay decodes it and shows it through SDL2
+#   watch    the teacher's ffmpeg decodes a student's stream to raw BGRA frames on a pipe (StudentViewer)
 set -euo pipefail
 
 src=$(realpath "${1:?usage: build-ffmpeg.sh <ffmpeg source dir> [object dir]}")
@@ -28,11 +29,11 @@ cd "$obj"
     --enable-d3d11va --enable-dxva2 --enable-mediafoundation \
     --enable-indev=gdigrab,lavfi \
     --enable-filter=ddagrab,hwdownload,format,crop,scale,color,null,buffer,buffersink \
-    --enable-encoder=libx264,h264_qsv,h264_amf,h264_nvenc,h264_mf,wrapped_avframe \
+    --enable-encoder=libx264,h264_qsv,h264_amf,h264_nvenc,h264_mf,wrapped_avframe,rawvideo \
     --enable-decoder=h264,rawvideo,wrapped_avframe \
     --enable-parser=h264 \
     --enable-demuxer=mpegts \
-    --enable-muxer=mpegts,null \
+    --enable-muxer=mpegts,null,rawvideo \
     --enable-bsf=h264_mp4toannexb,extract_extradata `# ffplay gets SPS/PPS from it while probing` \
     --enable-protocol=pipe,file
 

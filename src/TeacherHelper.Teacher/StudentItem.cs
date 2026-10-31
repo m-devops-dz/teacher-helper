@@ -23,7 +23,7 @@ public abstract class ObservableObject : INotifyPropertyChanged
     }
 }
 
-public enum StudentStateKind { Offline, Online, Locked, Viewing }
+public enum StudentStateKind { Offline, WrongPassword, Online, Locked, Viewing }
 
 /// <summary>One student PC tile. A PC is recognised by its MAC address (names and IPs can change).</summary>
 public sealed class StudentItem : ObservableObject
@@ -34,6 +34,12 @@ public sealed class StudentItem : ObservableObject
     string? _transport;
     DateTime? _lastSeen;
     ImageSource? _thumbnail;
+    string? _ssid, _foregroundApp, _version;
+    bool _helpRaised;
+    int _idleSeconds;
+
+    /// <summary>A PC idle this long (no keyboard or mouse) gets the "idle" badge; 0 = never. Set from the settings.</summary>
+    public static int IdleThresholdSeconds { get; set; } = 180;
 
     public StudentItem(string pcName, string? mac)
     {
@@ -55,10 +61,44 @@ public sealed class StudentItem : ObservableObject
     public string ToolTipText => string.Join(Environment.NewLine, new[]
     {
         PcName,
+        string.IsNullOrEmpty(Ip) ? null : (Online ? "IP: " : "آخر IP: ") + Ip,
         string.IsNullOrEmpty(Mac) ? null : "MAC: " + Mac,
+        string.IsNullOrEmpty(Version) ? null : "إصدار برنامج التلميذ: " + Version,
         // Invariant: Arabic Windows may use the Hijri calendar (1448/05/20) for the current culture.
         LastSeen is { } seen ? "آخر اتصال: " + seen.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null,
+        Online && !string.IsNullOrEmpty(Ssid) ? "الواي فاي: " + Ssid : null,
+        Online && !string.IsNullOrEmpty(ForegroundApp) ? "البرنامج المفتوح: " + ForegroundApp : null,
+        Online && IdleSeconds >= 60 ? $"دون استعمال منذ {IdleSeconds / 60} دقيقة" : null,
+        Online ? "نقرتان: مشاهدة الشاشة" : null,
     }.Where(s => s is not null));
+
+    /// <summary>Student program version ("1.2.0") from the last hello.</summary>
+    public string? Version { get => _version; set { if (Set(ref _version, value)) Raise(nameof(ToolTipText)); } }
+
+    /// <summary>Wi-Fi network the PC is on.</summary>
+    public string? Ssid { get => _ssid; set { if (Set(ref _ssid, value)) Raise(nameof(ToolTipText)); } }
+
+    /// <summary>Program in front on the student PC ("winword — Document1 - Word").</summary>
+    public string? ForegroundApp { get => _foregroundApp; set { if (Set(ref _foregroundApp, value)) Raise(nameof(ToolTipText)); } }
+
+    /// <summary>The student asked for help.</summary>
+    public bool HelpRaised { get => _helpRaised; set { if (Set(ref _helpRaised, value)) RaiseState(); } }
+
+    /// <summary>Seconds without keyboard or mouse input (as of the last report).</summary>
+    public int IdleSeconds
+    {
+        get => _idleSeconds;
+        set { if (Set(ref _idleSeconds, value)) { Raise(nameof(ToolTipText)); RaiseState(); } }
+    }
+
+    /// <summary>Idle badge: only for a PC the student is free to use (not locked, watching or in a quiz).</summary>
+    public bool IsIdle => State == StudentStateKind.Online && !InQuiz && IdleThresholdSeconds > 0 && IdleSeconds >= IdleThresholdSeconds;
+
+    public string IdleText => $"خامل {IdleSeconds / 60} د";
+
+    internal bool InQuiz { get; set; }
+    internal int ScreenWidth { get; set; }
+    internal int ScreenHeight { get; set; }
 
     /// <summary>Last screen picture sent by the PC (null = none yet / thumbnails off).</summary>
     public ImageSource? Thumbnail { get => _thumbnail; set { if (Set(ref _thumbnail, value)) RaiseState(); } }
@@ -76,7 +116,7 @@ public sealed class StudentItem : ObservableObject
 
     public string DisplayName => string.IsNullOrWhiteSpace(Alias) ? PcName : Alias!;
 
-    public string? Ip { get => _ip; set { if (Set(ref _ip, value)) Raise(nameof(Details)); } }
+    public string? Ip { get => _ip; set { if (Set(ref _ip, value)) Raise(nameof(Details), nameof(ToolTipText)); } }
     public string? User { get => _user; set { if (Set(ref _user, value)) Raise(nameof(Details)); } }
 
     public string Details => string.Join("  •  ", new[] { Ip, User }.Where(s => !string.IsNullOrEmpty(s)));
@@ -85,13 +125,17 @@ public sealed class StudentItem : ObservableObject
     public string? Note { get => _note; set => Set(ref _note, value); }
 
     public bool Online { get => _online; set { if (Set(ref _online, value)) RaiseState(); } }
+
+    /// <summary>Last time the PC was turned away for signing with another class password (null = not lately).</summary>
+    public DateTime? WrongPasswordAt { get => _wrongPasswordAt; set { if (Set(ref _wrongPasswordAt, value)) RaiseState(); } }
+    DateTime? _wrongPasswordAt;
     public bool Locked { get => _locked; set { if (Set(ref _locked, value)) RaiseState(); } }
     public bool Viewing { get => _viewing; set { if (Set(ref _viewing, value)) RaiseState(); } }
     /// <summary>Multicast / unicast while viewing.</summary>
     public string? Transport { get => _transport; set { if (Set(ref _transport, value)) RaiseState(); } }
 
     public StudentStateKind State =>
-        !Online ? StudentStateKind.Offline
+        !Online ? (WrongPasswordAt is null ? StudentStateKind.Offline : StudentStateKind.WrongPassword)
         : Viewing ? StudentStateKind.Viewing
         : Locked ? StudentStateKind.Locked
         : StudentStateKind.Online;
@@ -99,6 +143,7 @@ public sealed class StudentItem : ObservableObject
     public string StateText => State switch
     {
         StudentStateKind.Offline => "غير متصل",
+        StudentStateKind.WrongPassword => "كلمة السر خاطئة",
         StudentStateKind.Viewing => Transport == Shared.Transport.Multicast ? "يشاهد (جماعي)"
             : Transport == Shared.Transport.Unicast ? "يشاهد (فردي)" : "يشاهد شاشتك",
         StudentStateKind.Locked => "مقفل",
@@ -116,15 +161,26 @@ public sealed class StudentItem : ObservableObject
     /// <summary>File offers not finished yet; offered again when the PC comes back.</summary>
     internal Dictionary<string, FileOfferPayload> PendingFiles { get; } = new();
 
+    /// <summary>Upgrade not installed yet; sent again when the PC comes back with an older version.</summary>
+    internal UpgradePayload? PendingUpgrade { get; set; }
+
+    /// <summary>The PC accepted <see cref="PendingUpgrade"/> and started the setup.</summary>
+    internal bool UpgradeStarted { get; set; }
+
     internal void ApplyState(StudentState s)
     {
         Locked = s.Locked;
         Viewing = s.Viewing;
         Transport = s.Transport;
         LockImageHash = s.LockImageHash;
+        Ssid = s.Ssid;
+        HelpRaised = s.HelpRaised;
+        InQuiz = s.QuizId is not null;
+        if (s.ScreenWidth > 0) ScreenWidth = s.ScreenWidth;
+        if (s.ScreenHeight > 0) ScreenHeight = s.ScreenHeight;
     }
 
-    void RaiseState() => Raise(nameof(State), nameof(StateText), nameof(ShowThumbnail));
+    internal void RaiseState() => Raise(nameof(State), nameof(StateText), nameof(ShowThumbnail), nameof(IsIdle), nameof(IdleText), nameof(ToolTipText));
 }
 
 /// <summary>Tile order chosen by the teacher.</summary>

@@ -1,16 +1,24 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using TeacherHelper.Shared;
 using WinForms = System.Windows.Forms;
 
 namespace TeacherHelper.Student;
 
-/// <summary>Notification-area icon: shows the connection state; exiting requires the class password.</summary>
+/// <summary>
+/// Notification-area icon: shows the connection state, lets the student ask for help (menu or double-click);
+/// exiting requires the class password.
+/// </summary>
 sealed class TrayIcon : IDisposable
 {
     readonly WinForms.NotifyIcon _icon;
     readonly WinForms.ToolStripMenuItem _status;
+    readonly WinForms.ToolStripMenuItem _help;
+    readonly WinForms.ToolStripMenuItem _password;
     readonly Icon _online = MakeIcon(Color.FromArgb(58, 160, 216));
     readonly Icon _offline = MakeIcon(Color.FromArgb(140, 140, 140));
+    readonly Icon _hand = MakeIcon(Color.FromArgb(230, 130, 0));
+    bool _connected, _helpRaised;
 
     public TrayIcon()
     {
@@ -18,25 +26,59 @@ sealed class TrayIcon : IDisposable
         _status = new WinForms.ToolStripMenuItem("غير متصل بالأستاذ") { Enabled = false };
         menu.Items.Add(_status);
         menu.Items.Add(new WinForms.ToolStripSeparator());
+        _help = new WinForms.ToolStripMenuItem("طلب مساعدة من الأستاذ", null, (_, _) => HelpToggled?.Invoke());
+        menu.Items.Add(_help);
+        _password = new WinForms.ToolStripMenuItem("إدخال كلمة سر القسم الصحيحة...", null, (_, _) => PasswordFixRequested?.Invoke()) { Visible = false };
+        menu.Items.Add(_password);
+        menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("خروج (للأستاذ فقط)...", null, (_, _) => ExitRequested?.Invoke());
 
         _icon = new WinForms.NotifyIcon
         {
             Icon = _offline,
-            Text = "مساعد الأستاذ",
             ContextMenuStrip = menu,
             Visible = true,
         };
+        SetStatus("غير متصل بالأستاذ", false);
+        _icon.DoubleClick += (_, _) => HelpToggled?.Invoke();
     }
 
     public event Action? ExitRequested;
 
+    /// <summary>The student asked for help, or took the request back.</summary>
+    public event Action? HelpToggled;
+
+    /// <summary>The teacher refused this PC's class password and someone wants to type the right one.</summary>
+    public event Action? PasswordFixRequested;
+
+    /// <summary>Only offered while the teacher refuses the PC, so it cannot be used to leave the class.</summary>
+    public void SetPasswordFix(bool offered) => _password.Visible = offered;
+
+    public void ShowWarning(string text)
+    {
+        try { _icon.ShowBalloonTip(8000, "مساعد الأستاذ", text, WinForms.ToolTipIcon.Warning); } catch { }
+    }
+
+    public void SetHelp(bool raised)
+    {
+        _helpRaised = raised;
+        _help.Text = raised ? "إلغاء طلب المساعدة" : "طلب مساعدة من الأستاذ";
+        UpdateIcon();
+    }
+
+    public void ShowBalloon(string text)
+    {
+        try { _icon.ShowBalloonTip(3000, "مساعد الأستاذ", text, WinForms.ToolTipIcon.Info); } catch { }
+    }
+
+    void UpdateIcon() => _icon.Icon = _helpRaised ? _hand : _connected ? _online : _offline;
+
     public void SetStatus(string text, bool connected)
     {
         _status.Text = text;
-        var tip = "مساعد الأستاذ — " + text;
-        _icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
-        _icon.Icon = connected ? _online : _offline;
+        TrayText.Set(_icon, "مساعد الأستاذ — " + text + "\n" + AppInfo.VersionLine);
+        _connected = connected;
+        UpdateIcon();
     }
 
     public void Dispose()

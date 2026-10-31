@@ -1,6 +1,7 @@
 # مساعد الأستاذ (Teacher Helper) — فرع `legacy-windows`
 
-بديل مجاني ومبسّط لـ NetSupport School: قفل الشاشات، عرض شاشة الأستاذ، صور مصغرة لشاشات التلاميذ، تشغيل المواقع والبرامج،
+بديل مجاني ومبسّط لـ NetSupport School: قفل الشاشات، عرض شاشة الأستاذ، صور مصغرة لشاشات التلاميذ، مشاهدة شاشة تلميذ
+مع مؤشر كبير والتحكم عن بعد، طلب المساعدة وعلامة «خامل»، شبكات الواي فاي المسموحة، تشغيل المواقع والبرامج،
 إرسال الملفات، الاختبارات مع النتائج المباشرة، إيقاف التشغيل، وتنظيف سطح المكتب بين الأفواج.
 هذا الفرع يعمل على **ويندوز 7 إلى 11** (64 بت) بدون إنترنت، وعلى حاسوب أستاذ ضعيف.
 
@@ -29,12 +30,15 @@
 
 ```
 src/TeacherHelper.Shared    مصدر مشترك يُترجم داخل كل برنامج: البروتوكول، التوقيع (HMAC)، JSON، Win32
-src/TeacherHelper.Teacher   الأستاذ (WPF): ClassServer, ScreenCaster (FFmpeg + Multicast + Relay), FileServer, Quiz, TeacherController
+src/TeacherHelper.Teacher   الأستاذ (WPF): ClassServer, ScreenCaster (FFmpeg + Multicast + Relay), FileServer, Quiz, TeacherController,
+                            StudentViewer + StudentViewWindow (مشاهدة تلميذ: FFmpeg → BGRA), WifiDialog
 src/TeacherHelper.Student   التلميذ (WPF، أيقونة فقط): TeacherLink, StreamReceiver, ViewerController (ffplay), LockScreen, DesktopCleaner,
-                            FileReceiver, ThumbnailSender, QuizWindow, StudentActions
+                            FileReceiver, ThumbnailSender, QuizWindow, StudentActions, ScreenSender (FFmpeg), PointerOverlay,
+                            InputInjector, WifiGuard (wlanapi), ActivityMonitor
 installer/                  Inno Setup
 ```
 
 **الاتصال:** إشارة UDP موقّعة (47700) لاكتشاف الأستاذ، قناة تحكم TCP موقّعة (47701)، بث الشاشة
 MPEG‑TS/H.264 على Multicast ‏`239.255.47.1:47710` (TTL=1) ونسخة TCP فردية (47702، برمز سري لكل جلسة عرض)،
-وتحميل الملفات عبر TCP ‏(47703، برمز سري لكل إرسال، قابل للاستئناف). الصور المصغرة والاختبارات تمر في قناة التحكم.
+وتحميل الملفات عبر TCP ‏(47703، برمز سري لكل إرسال، قابل للاستئناف). مشاهدة شاشة تلميذ: يتصل التلميذ بالأستاذ على TCP
+‏47704 (رمز سري لكل مشاهدة) ويرسل H.264؛ المؤشر والتحكم وطلب المساعدة والواي فاي تمر في قناة التحكم مع الصور المصغرة والاختبارات.

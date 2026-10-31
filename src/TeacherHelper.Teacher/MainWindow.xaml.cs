@@ -24,6 +24,7 @@ public partial class MainWindow : Window
         };
         UpdateHints();
         UpdateButtons();
+        StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) _shownState = WindowState; };
 
         // Files dropped on the window: send them to the selected PCs (or the class).
         AllowDrop = true;
@@ -170,6 +171,34 @@ public partial class MainWindow : Window
         await _ctl.PowerAsync(targets, action);
     }
 
+    /// <summary>Class-wide, applied at once to every PC online (and to the others when they connect).</summary>
+    void Protect_Click(object sender, RoutedEventArgs e)
+    {
+        var s = _ctl.Settings;
+        var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, PlacementTarget = (UIElement)sender };
+        menu.Items.Add(ProtectItem("تعطيل مدير المهام (Task Manager)", s.DisableTaskManager, on => s.DisableTaskManager = on));
+        menu.Items.Add(ProtectItem("تعطيل خيارات Ctrl+Alt+Del (كلمة السر، القفل، الخروج)", s.BlockCtrlAltDel, on => s.BlockCtrlAltDel = on));
+        menu.Items.Add(ProtectItem("إخفاء رمز الشبكة من شريط المهام (Windows 7–10)", s.HideNetworkIcon, on => s.HideNetworkIcon = on));
+        menu.Items.Add(new Separator());
+        var wifi = new MenuItem { Header = s.AllowedSsids.Count == 0 ? "شبكات الواي فاي المسموحة..." : $"شبكات الواي فاي المسموحة ({s.AllowedSsids.Count})..." };
+        wifi.Click += (_, _) => WifiDialog.Open(this, _ctl);
+        menu.Items.Add(wifi);
+        menu.IsOpen = true;
+    }
+
+    MenuItem ProtectItem(string header, bool isOn, Action<bool> set)
+    {
+        var item = new MenuItem { Header = header, IsCheckable = true, IsChecked = isOn };
+        item.Click += (_, _) =>
+        {
+            set(item.IsChecked);
+            _ctl.Settings.Save();
+            _ctl.ApplyRestrictions();
+            _ctl.Activity = (item.IsChecked ? "تم تفعيل: " : "تم إلغاء: ") + header;
+        };
+        return item;
+    }
+
     QuizResultsWindow? _quizWindow;
 
     async void Quiz_Click(object sender, RoutedEventArgs e)
@@ -195,6 +224,31 @@ public partial class MainWindow : Window
             _quizWindow.Show();
         }
         _quizWindow.Activate();
+    }
+
+    // ---------------------------------------------------------------- watching one student
+
+    async void Tile_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || (sender as ListBoxItem)?.DataContext is not StudentItem item) return;
+        e.Handled = true;
+        await WatchAsync(item);
+    }
+
+    async void Watch_Click(object sender, RoutedEventArgs e)
+    {
+        if (StudentList.SelectedItem is StudentItem item) await WatchAsync(item);
+    }
+
+    async Task WatchAsync(StudentItem item)
+    {
+        var error = await _ctl.WatchAsync(item);
+        if (error is not null) Dialogs.Warn(error);
+    }
+
+    void Helped_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var item in StudentList.SelectedItems.Cast<StudentItem>().ToList()) _ctl.LowerHand(item);
     }
 
     void Rename_Click(object sender, RoutedEventArgs e)
@@ -225,6 +279,42 @@ public partial class MainWindow : Window
     }
 
     void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings();
+
+    void NetworkTest_Click(object sender, RoutedEventArgs e) => NetworkTestWindow.Open(this, _ctl);
+
+    async void UpgradeStudents_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "اختر مثبّت التلميذ الجديد",
+            Filter = "مثبّت التلميذ|TeacherHelper-Student-Setup*.exe|برامج|*.exe",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        var path = dlg.FileName;
+        if (!TeacherController.IsStudentSetup(path))
+        {
+            Dialogs.Warn("هذا الملف ليس مثبّت برنامج التلميذ.\n\n" +
+                         "اختر الملف TeacherHelper-Student-Setup.exe (الموجود بجانب مثبّت الأستاذ، في مجلد dist)، " +
+                         "وليس البرنامج نفسه TeacherHelper.Student.exe.");
+            return;
+        }
+
+        var targets = Targets();
+        var version = TeacherController.SetupVersion(path);
+        if (!Dialogs.Confirm($"تحديث برنامج التلميذ{(version is null ? "" : " إلى الإصدار " + version)}: {TargetDescription()}.\n" +
+                             "يُغلق البرنامج عند التلاميذ بضع ثوانٍ ثم يعود وحده (يعود القفل أيضاً).\n" +
+                             "الحواسيب غير المتصلة تُحدَّث عند اتصالها.\n\nهل تريد المتابعة؟"))
+            return;
+        try
+        {
+            if (await _ctl.UpgradeAsync(targets, path) == 0)
+                Dialogs.Info("كل الحواسيب المحددة على هذا الإصدار بالفعل.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Dialogs.Warn("تعذر التحديث: " + ex.Message);
+        }
+    }
 
     void OpenSettings()
     {
@@ -277,10 +367,41 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- closing
 
+    WindowState _shownState = WindowState.Maximized;
+
+    /// <summary>Back from the tray (or the program was started again): show and bring to the front.</summary>
+    public void ShowDashboard()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = _shownState;
+        Activate();
+        Native.ForceForeground(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+    }
+
+    /// <summary>The close button only hides the dashboard (the class stays connected).</summary>
+    public event Action? HiddenToTray;
+
+    /// <summary>Really close (tray "Exit" / "Restart", Windows shutting down); asks first if PCs are locked.</summary>
+    public void RequestExit()
+    {
+        _exitRequested = true;
+        Close();
+    }
+
+    bool _exitRequested;
+
     protected override async void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
         if (e.Cancel || _closingConfirmed) return;
+        if (!_exitRequested)
+        {
+            e.Cancel = true;
+            _ctl.Settings.Save();
+            Hide();
+            HiddenToTray?.Invoke();
+            return;
+        }
 
         bool anyLocked = _ctl.Students.Any(s => s.Online && (s.Locked || s.Viewing));
         if (!anyLocked && !_ctl.IsSharing && _ctl.Quiz is null)
@@ -291,7 +412,11 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         var answer = Dialogs.YesNoCancel("بعض الحواسيب مقفلة أو تعرض شاشتك أو فيها اختبار.\n\nنعم: فتح كل الحواسيب (وإنهاء الاختبار) ثم الخروج\nلا: الخروج دون فتحها (تُفتح تلقائياً بعد بضع دقائق)");
-        if (answer == MessageBoxResult.Cancel) return;
+        if (answer == MessageBoxResult.Cancel)
+        {
+            _exitRequested = false;
+            return;
+        }
 
         _shareBar?.Close();
         if (answer == MessageBoxResult.Yes && _ctl.Quiz is not null) await _ctl.StopQuizAsync();

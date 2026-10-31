@@ -3,7 +3,10 @@ using TeacherHelper.Shared;
 
 namespace TeacherHelper.Student;
 
-/// <summary>"Run" and power commands. Everything runs as the logged-in student (the agent is not elevated).</summary>
+/// <summary>
+/// "Run" and power commands. Websites, folders and programs open with the student's normal rights
+/// (<see cref="ShellLauncher"/>); a command runs as the agent, i.e. as administrator when the account is one.
+/// </summary>
 static class StudentActions
 {
     public static void Run(RunPayload run)
@@ -16,19 +19,17 @@ static class StudentActions
             case RunKind.Website:
                 // "www.example.com" or a page on the school server ("192.168.1.10/tp") open in the default browser.
                 if (!target.Contains("://")) target = "http://" + target;
-                Start(new ProcessStartInfo(target) { UseShellExecute = true });
+                ShellLauncher.Open(target);
                 break;
 
             case RunKind.Folder:
                 if (!Directory.Exists(target)) throw new DirectoryNotFoundException("المجلد غير موجود: " + target);
-                Start(new ProcessStartInfo(target) { UseShellExecute = true }); // opens in Explorer
+                ShellLauncher.Open(target); // opens in Explorer
                 break;
 
             case RunKind.Program:
                 var args = Environment.ExpandEnvironmentVariables(run.Arguments ?? "");
-                var psi = new ProcessStartInfo(target, args) { UseShellExecute = true };
-                if (Path.IsPathRooted(target)) psi.WorkingDirectory = Path.GetDirectoryName(target);
-                Start(psi);
+                ShellLauncher.Open(target, args, Path.IsPathRooted(target) ? Path.GetDirectoryName(target) : null);
                 break;
 
             case RunKind.Command:

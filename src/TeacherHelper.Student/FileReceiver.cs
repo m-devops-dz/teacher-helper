@@ -20,8 +20,11 @@ sealed class FileReceiver
 
     public FileReceiver(Action<FileProgressPayload> report) => _report = report;
 
-    /// <summary>Starts the download in the background; an offer already running or finished is not repeated.</summary>
-    public void Receive(FileOfferPayload offer, IPAddress? teacher)
+    /// <summary>
+    /// Starts the download in the background; an offer already running or finished is not repeated.
+    /// <paramref name="received"/> gets the saved files (on a background thread) before the final progress report.
+    /// </summary>
+    public void Receive(FileOfferPayload offer, IPAddress? teacher, Action<List<string>>? received = null)
     {
         lock (_running)
         {
@@ -40,7 +43,8 @@ sealed class FileReceiver
             try
             {
                 if (host is null) throw new InvalidOperationException("عنوان الأستاذ غير معروف");
-                Download(offer, host);
+                var saved = Download(offer, host);
+                received?.Invoke(saved);
             }
             catch (Exception ex)
             {
@@ -56,8 +60,9 @@ sealed class FileReceiver
         });
     }
 
-    void Download(FileOfferPayload offer, IPAddress host)
+    List<string> Download(FileOfferPayload offer, IPAddress host)
     {
+        var saved = new List<string>();
         var dir = offer.Destination == FileDestination.Desktop
             ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
             : Environment.ExpandEnvironmentVariables(offer.Destination);
@@ -86,8 +91,10 @@ sealed class FileReceiver
             }
             File.Move(part, target);
             Log.Info($"Received {target} ({file.Size} bytes)");
+            saved.Add(target);
             before += file.Size;
         }
+        return saved;
     }
 
     static void DownloadOne(FileOfferPayload offer, int index, long size, IPAddress host, string part, Action<long> progress)

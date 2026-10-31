@@ -24,6 +24,9 @@ public sealed class LocalState
 {
     public string? LockImageHash { get; set; }
 
+    /// <summary>Last restrictions received from the teacher, applied again at logon before the teacher is found.</summary>
+    public RestrictionsPayload Restrictions { get; set; } = new();
+
     public static string FilePath => Path.Combine(AppPaths.LocalDir, "state.json");
     public static string LockImagePath => Path.Combine(AppPaths.LocalDir, "lock-image.jpg");
 

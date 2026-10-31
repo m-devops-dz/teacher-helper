@@ -1,0 +1,348 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using TeacherHelper.Shared;
+
+namespace TeacherHelper.Teacher;
+
+/// <summary>
+/// One student's screen, live. By default view only: the teacher's mouse over the picture shows as a big pointer
+/// on the student's screen (a click shows the pressed button in red). "Control" sends the mouse and keyboard.
+/// "Actual size" shows the picture pixel for pixel (scrolling), for small text the fitted picture makes hard to read.
+/// </summary>
+sealed class StudentViewWindow : Window
+{
+    static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0x1E, 0x5A, 0xA8));
+    static readonly TimeSpan PointerInterval = TimeSpan.FromMilliseconds(50), MoveInterval = TimeSpan.FromMilliseconds(33);
+
+    readonly TeacherController _ctl;
+    readonly Image _image = new()
+    {
+        Stretch = Stretch.Uniform,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        Cursor = Cursors.Arrow,
+    };
+    readonly TextBlock _status = new()
+    {
+        Foreground = Brushes.White, FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center, Text = "جارٍ الاتصال بحاسوب التلميذ...",
+    };
+    readonly TextBlock _title = new() { Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+    /// <summary>Whether the student PC confirmed "Control", or why its Windows ignores the input.</summary>
+    readonly TextBlock _controlInfo = new()
+    {
+        Foreground = Brushes.White, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0),
+        TextWrapping = TextWrapping.Wrap, MaxWidth = 520,
+    };
+    /// <summary>No answer to "Control" in time: the student program is too old to be controlled.</summary>
+    readonly DispatcherTimer _answerTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    readonly ToggleButton _control = new() { Content = "التحكم بالحاسوب", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0) };
+    readonly ToggleButton _actualSize = new() { Content = "الحجم الحقيقي", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0),
+        ToolTip = "عرض الصورة بحجمها الحقيقي (أوضح للنص الصغير)، مع التمرير" };
+    readonly ScrollViewer _scroll = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        Focusable = false,
+    };
+    // Input priority: the moves must not wait behind the pictures being drawn (StudentViewer draws at Background).
+    readonly DispatcherTimer _timer = new(DispatcherPriority.Input) { Interval = PointerInterval };
+    StudentItem _item;
+    Point? _pendingMove;
+    Point _last;
+    string _button = PointerButton.None;
+    bool _inside;
+    WindowState _stateBeforeFull;
+
+    public StudentViewWindow(TeacherController ctl, StudentItem item)
+    {
+        _ctl = ctl;
+        _item = item;
+        FlowDirection = FlowDirection.RightToLeft;
+        FontFamily = new FontFamily("Segoe UI, Tahoma");
+        Background = Brushes.Black;
+        var area = SystemParameters.WorkArea;
+        Width = Math.Min(1280, area.Width - 40);
+        Height = Math.Min(800, area.Height - 40);
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowState = WindowState.Maximized; // school screens are small: every pixel helps to read the student's text
+        RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
+
+        var bar = new DockPanel { Background = Accent, LastChildFill = true };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
+        buttons.Children.Add(_control);
+        buttons.Children.Add(_actualSize);
+        buttons.Children.Add(BarButton("ملء الشاشة", ToggleFullScreen));
+        buttons.Children.Add(BarButton("قفل هذا الحاسوب", async () => await _ctl.LockAsync(new[] { _item })));
+        buttons.Children.Add(BarButton("إغلاق", Close));
+        DockPanel.SetDock(buttons, Dock.Left);
+        bar.Children.Add(buttons);
+        bar.Children.Add(new Border
+        {
+            Padding = new Thickness(12, 0, 12, 0),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _title, _controlInfo } },
+        });
+
+        // The picture is never mirrored by the right-to-left layout (and neither are its coordinates).
+        _scroll.Content = _image;
+        var picture = new Grid { FlowDirection = FlowDirection.LeftToRight, Background = Brushes.Black, Children = { _scroll, _status } };
+        var root = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Top);
+        root.Children.Add(bar);
+        root.Children.Add(picture);
+        Content = root;
+
+        _image.MouseMove += (_, e) => OnMove(e.GetPosition(_image));
+        _image.MouseLeave += (_, _) => OnLeave();
+        _image.MouseDown += OnMouseDown;
+        _image.MouseUp += OnMouseUp;
+        _image.MouseWheel += (_, e) =>
+        {
+            if (!Controlling) return;
+            e.Handled = true; // the student's page scrolls, not this window
+            _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Wheel, Delta = e.Delta });
+        };
+        PreviewKeyDown += (_, e) => OnKey(e, up: false);
+        PreviewKeyUp += (_, e) => OnKey(e, up: true);
+        _control.Checked += (_, _) => SetControl(true);
+        _control.Unchecked += (_, _) => SetControl(false);
+        _actualSize.Checked += (_, _) => ApplySize();
+        _actualSize.Unchecked += (_, _) => ApplySize();
+        _timer.Tick += (_, _) => Flush();
+        _timer.Start();
+        _answerTimer.Tick += (_, _) =>
+        {
+            _answerTimer.Stop();
+            if (Controlling && _status.Visibility != Visibility.Visible)
+                ShowControlInfo("لم يرد حاسوب التلميذ على طلب التحكم" +
+                                (string.IsNullOrEmpty(_item.Version) ? "" : $" (برنامج التلميذ {_item.Version})") +
+                                ": حدّث برنامج التلميذ", warning: true);
+        };
+        UpdateTitle();
+    }
+
+    bool Controlling => _control.IsChecked == true;
+
+    public StudentItem Item => _item;
+
+    /// <summary>Switch to another PC (double-click on another tile).</summary>
+    public void Watch(StudentItem item, ImageSource? bitmap)
+    {
+        if (Controlling) _control.IsChecked = false;
+        _item = item;
+        _image.Source = bitmap;
+        ApplySize();
+        _status.Text = "جارٍ الاتصال بحاسوب التلميذ...";
+        _status.Visibility = Visibility.Visible;
+        UpdateTitle();
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    public void OnFirstFrame()
+    {
+        _status.Visibility = Visibility.Collapsed;
+        // "Control" may have been pressed before the student's stream was up: say it again now it surely listens.
+        if (Controlling) RequestControl(true);
+    }
+
+    /// <summary>The student's answer to "Control", or a later complaint that its Windows ignores the input.</summary>
+    public void OnControlAnswer(bool ok, string? message)
+    {
+        _answerTimer.Stop();
+        if (!Controlling) return;
+        // "admin": the student program runs as administrator, so programs run as administrator obey too.
+        if (ok && message == "limited")
+            ShowControlInfo("التحكم فعّال، لكن ليس في برامج المسؤول (حساب التلميذ ليس حساب مسؤول)", warning: true);
+        else if (ok) ShowControlInfo("التحكم فعّال", warning: false);
+        else ShowControlInfo(message ?? "رفض حاسوب التلميذ التحكم", warning: true);
+    }
+
+    void ShowControlInfo(string? text, bool warning)
+    {
+        _controlInfo.Text = text ?? "";
+        _controlInfo.Foreground = warning ? new SolidColorBrush(Color.FromRgb(0xFF, 0xD5, 0x4F)) : Brushes.White;
+    }
+
+    void RequestControl(bool on)
+    {
+        _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Control, On = on });
+        if (on) _answerTimer.Start();
+        else _answerTimer.Stop();
+    }
+
+    /// <summary>Fitted to the window, or pixel for pixel on this screen (whatever the Windows text size).</summary>
+    void ApplySize()
+    {
+        bool actual = _actualSize.IsChecked == true && _image.Source is BitmapSource;
+        var bars = actual ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        _scroll.HorizontalScrollBarVisibility = bars;
+        _scroll.VerticalScrollBarVisibility = bars;
+        if (actual && _image.Source is BitmapSource b)
+        {
+            var toDevice = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+            _image.Stretch = Stretch.Fill;
+            _image.Width = b.PixelWidth / toDevice.M11;
+            _image.Height = b.PixelHeight / toDevice.M22;
+        }
+        else
+        {
+            _image.Stretch = Stretch.Uniform;
+            _image.Width = _image.Height = double.NaN;
+        }
+    }
+
+    public void OnEnded(string message)
+    {
+        if (Controlling) _control.IsChecked = false;
+        _status.Text = message;
+        _status.Visibility = Visibility.Visible;
+    }
+
+    void UpdateTitle()
+    {
+        Title = "شاشة " + _item.DisplayName;
+        _title.Text = Title;
+    }
+
+    static Button BarButton(string text, Action click)
+    {
+        var b = new Button { Content = text, Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0) };
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    void ToggleFullScreen()
+    {
+        if (WindowStyle == WindowStyle.None)
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            WindowState = _stateBeforeFull;
+            return;
+        }
+        _stateBeforeFull = WindowState;
+        WindowStyle = WindowStyle.None;
+        WindowState = WindowState.Normal; // a maximized window only covers the screen after a state change
+        WindowState = WindowState.Maximized;
+    }
+
+    // ---------------------------------------------------------------- mouse
+
+    Point Normalize(Point p) => new(
+        _image.ActualWidth > 0 ? Math.Max(0, Math.Min(1, p.X / _image.ActualWidth)) : 0,
+        _image.ActualHeight > 0 ? Math.Max(0, Math.Min(1, p.Y / _image.ActualHeight)) : 0);
+
+    void OnMove(Point p)
+    {
+        _inside = true;
+        _pendingMove = Normalize(p);
+    }
+
+    void OnLeave()
+    {
+        _inside = false;
+        _pendingMove = null;
+        if (!Controlling) _ctl.SendPointer(_item, new PointerPayload { Visible = false });
+    }
+
+    /// <summary>Throttled: at most 20 pointer updates (30 moves when controlling) a second, only when the mouse moved.</summary>
+    void Flush()
+    {
+        if (_pendingMove is not { } p) return;
+        _pendingMove = null;
+        _last = p;
+        if (Controlling) _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Move, X = p.X, Y = p.Y });
+        else _ctl.SendPointer(_item, new PointerPayload { X = p.X, Y = p.Y, Button = _button });
+    }
+
+    static string? ButtonName(MouseButton b) => b switch
+    {
+        MouseButton.Left => PointerButton.Left,
+        MouseButton.Right => PointerButton.Right,
+        MouseButton.Middle => "middle",
+        _ => null,
+    };
+
+    void OnMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        var name = ButtonName(e.ChangedButton);
+        if (name is null) return;
+        e.Handled = true;
+        _image.CaptureMouse();
+        var p = Normalize(e.GetPosition(_image));
+        _pendingMove = null;
+        _last = p;
+        if (Controlling)
+        {
+            _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Down, X = p.X, Y = p.Y, Button = name });
+            return;
+        }
+        if (name == "middle") return;
+        _button = name;
+        _ctl.SendPointer(_item, new PointerPayload { X = p.X, Y = p.Y, Button = _button });
+    }
+
+    void OnMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        var name = ButtonName(e.ChangedButton);
+        if (name is null) return;
+        e.Handled = true; // no context menu on right-click
+        _image.ReleaseMouseCapture();
+        var p = Normalize(e.GetPosition(_image));
+        if (Controlling)
+        {
+            _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Up, X = p.X, Y = p.Y, Button = name });
+            return;
+        }
+        _button = PointerButton.None;
+        _ctl.SendPointer(_item, new PointerPayload { X = p.X, Y = p.Y, Button = _button, Visible = _inside });
+    }
+
+    // ---------------------------------------------------------------- remote control
+
+    void SetControl(bool on)
+    {
+        RequestControl(on);
+        ShowControlInfo(on ? "جارٍ طلب التحكم..." : null, warning: false);
+        _control.Background = on ? new SolidColorBrush(Color.FromRgb(0xE5, 0x23, 0x23)) : null;
+        _control.Foreground = on ? Brushes.White : null;
+        _control.Content = on ? "إيقاف التحكم" : "التحكم بالحاسوب";
+        _ctl.Activity = on ? $"تتحكم الآن في {_item.DisplayName}" : $"انتهى التحكم في {_item.DisplayName}";
+        if (on) _image.Focus();
+    }
+
+    /// <summary>Keys go by scan code, so the student's own keyboard layout decides the character.</summary>
+    void OnKey(KeyEventArgs e, bool up)
+    {
+        if (!Controlling) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+        int vk = KeyInterop.VirtualKeyFromKey(key);
+        if (vk == 0) return;
+        int scan = (int)MapVirtualKey((uint)vk, 0 /* MAPVK_VK_TO_VSC */);
+        if (scan == 0) return;
+        e.Handled = true; // Alt+F4, Tab, arrows... act on the student's PC, not here
+        _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Key, ScanCode = scan, Extended = IsExtended(key), KeyUp = up });
+    }
+
+    static bool IsExtended(Key k) => k is Key.Right or Key.Left or Key.Up or Key.Down or Key.Insert or Key.Delete
+        or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.RightCtrl or Key.RightAlt or Key.Divide
+        or Key.NumLock or Key.LWin or Key.RWin or Key.Apps or Key.PrintScreen;
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (Controlling) _control.IsChecked = false;
+        _timer.Stop();
+        _answerTimer.Stop();
+        base.OnClosing(e);
+    }
+
+    [DllImport("user32.dll")]
+    static extern uint MapVirtualKey(uint code, uint mapType);
+}

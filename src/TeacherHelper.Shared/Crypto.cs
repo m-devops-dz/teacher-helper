@@ -67,5 +67,12 @@ public static class Crypto
         return Hex(sha.ComputeHash(data));
     }
 
+    public static string FileSha256(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+        using var sha = SHA256.Create();
+        return Hex(sha.ComputeHash(file));
+    }
+
     static string Hex(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "");
 }

@@ -9,6 +9,9 @@
 
     <Window.Resources>
         <ContextMenu x:Key="TileMenu" x:Shared="False" FlowDirection="RightToLeft">
+            <MenuItem Header="مشاهدة الشاشة (نقرتان)" Click="Watch_Click" FontWeight="Bold" />
+            <MenuItem Header="تمت المساعدة (إنزال اليد)" Click="Helped_Click" />
+            <Separator />
             <MenuItem Header="قفل" Click="Lock_Click" />
             <MenuItem Header="فتح القفل" Click="Unlock_Click" />
             <MenuItem Header="عرض شاشتي على المحدد" Click="Share_Click" />
@@ -47,6 +50,13 @@
                 </Border>
                 <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" ToolTip="الإعدادات" Click="Settings_Click">
                     <local:IconView Data="{StaticResource IconGear}" />
+                </Button>
+                <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" ToolTip="اختبار الشبكة (سرعة اتصال كل حاسوب)" Click="NetworkTest_Click">
+                    <local:IconView Data="{StaticResource IconWifi}" />
+                </Button>
+                <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" Click="UpgradeStudents_Click"
+                        ToolTip="تحديث برنامج التلميذ على الحواسيب المحددة (أو الكل) بمثبّت جديد">
+                    <local:IconView Data="{StaticResource IconUpgrade}" />
                 </Button>
                 <Button DockPanel.Dock="Bottom" Style="{StaticResource SideButton}" ToolTip="حول البرنامج" Click="About_Click" Margin="0,0,0,10">
                     <local:IconView Data="{StaticResource IconInfo}" />
@@ -87,6 +97,8 @@
                                           ToolTip="نسخ ملفات من حاسوبك إلى سطح مكتب التلاميذ أو إلى مجلد" />
                         <local:ToolButton Content="اختبار" Icon="{StaticResource IconQuiz}" GlyphBrush="#8E44AD" Click="Quiz_Click"
                                           ToolTip="إنشاء اختبار (أسئلة متعددة الاختيارات) وإرساله ومتابعة الإجابات مباشرة" />
+                        <local:ToolButton Content="حماية" Icon="{StaticResource IconShield}" GlyphBrush="#1E5AA8" Click="Protect_Click"
+                                          ToolTip="تعطيل أو تفعيل مدير المهام وخيارات Ctrl+Alt+Del عند كل التلاميذ" />
                         <local:ToolButton Content="إيقاف التشغيل" Icon="{StaticResource IconPower}" GlyphBrush="#D9534F" Click="Power_Click"
                                           ToolTip="إيقاف تشغيل حواسيب التلاميذ أو إعادة تشغيلها" />
                     </WrapPanel>
@@ -135,6 +147,7 @@
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Margin" Value="5" />
                             <Setter Property="ContextMenu" Value="{StaticResource TileMenu}" />
+                            <EventSetter Event="MouseDoubleClick" Handler="Tile_DoubleClick" />
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
@@ -172,6 +185,17 @@
                                                 HorizontalAlignment="Left" VerticalAlignment="Top">
                                             <TextBlock Text="{Binding StateText}" Foreground="White" FontSize="11" />
                                         </Border>
+                                        <!-- Raised hand / idle (top right) -->
+                                        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" FlowDirection="LeftToRight">
+                                            <Border x:Name="HandBadge" Background="#E68200" CornerRadius="12" Padding="4" Visibility="Collapsed"
+                                                    ToolTip="يطلب المساعدة — نقرتان للمشاهدة">
+                                                <local:IconView Data="{StaticResource IconHand}" Width="18" Height="18" />
+                                            </Border>
+                                            <Border x:Name="IdleBadge" Background="#99000000" CornerRadius="9" Padding="8,2" Margin="0,4,0,0"
+                                                    Visibility="Collapsed">
+                                                <TextBlock Text="{Binding IdleText}" Foreground="#FFD27F" FontSize="11" />
+                                            </Border>
+                                        </StackPanel>
                                         <StackPanel VerticalAlignment="Bottom">
                                             <Border x:Name="ProgressBox" Background="#E61E5AA8" Padding="6,2">
                                                 <TextBlock Text="{Binding Progress}" Foreground="White" FontSize="11" TextTrimming="CharacterEllipsis" />
@@ -191,6 +215,12 @@
                                 </StackPanel>
                             </Border>
                             <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HelpRaised}" Value="True">
+                                    <Setter TargetName="HandBadge" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsIdle}" Value="True">
+                                    <Setter TargetName="IdleBadge" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
                                     <Setter TargetName="NoteBox" Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
@@ -212,6 +242,10 @@
                                 <DataTrigger Binding="{Binding State}" Value="Offline">
                                     <Setter TargetName="ScreenBg" Property="Background" Value="#A9A9A9" />
                                     <Setter TargetName="Glyph" Property="Opacity" Value="0.5" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="WrongPassword">
+                                    <Setter TargetName="ScreenBg" Property="Background" Value="#B23A3A" />
+                                    <Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconLock}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding State}" Value="Locked">
                                     <Setter TargetName="ScreenBg" Property="Background" Value="#2E2E2E" />
@@ -265,6 +299,9 @@
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="{Binding CountText}" FontWeight="SemiBold" />
                         <TextBlock Text="  |  " Foreground="#999" />
+                        <TextBlock Text="{Binding HelpText}" Foreground="#E68200" FontWeight="Bold" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding WrongPasswordText}" Foreground="#B23A3A" FontWeight="Bold" Margin="0,0,8,0"
+                                   ToolTip="{Binding WrongPasswordHint}" />
                         <TextBlock Text="{Binding TeacherIps}" />
                         <TextBlock Text="  |  " Foreground="#999" />
                         <TextBlock Text="{Binding Activity}" Foreground="#1E5AA8" />

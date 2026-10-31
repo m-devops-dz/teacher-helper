@@ -1,0 +1,89 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Threading;
+using TeacherHelper.Shared;
+
+namespace TeacherHelper.Student;
+
+/// <summary>
+/// Tells the teacher how long the student has not touched the keyboard or mouse and which program is in front,
+/// so a student who is stuck or off task shows on the teacher's screen. Checked every 30 s, sent only when the
+/// idle time crosses a step (1, 3, 5, 10, 20 min) or the program changes: almost nothing on the Wi-Fi.
+/// </summary>
+sealed class ActivityMonitor
+{
+    static readonly int[] IdleSteps = { 60, 180, 300, 600, 1200 };
+
+    readonly Action<ActivityPayload> _send;
+    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(30) };
+    int _lastStep = -1;
+    string? _lastApp;
+
+    public ActivityMonitor(Action<ActivityPayload> send)
+    {
+        _send = send;
+        _timer.Tick += (_, _) => Check(force: false);
+    }
+
+    public void Start() => _timer.Start();
+
+    /// <summary>After reconnecting: the teacher has nothing yet.</summary>
+    public void SendNow() => Check(force: true);
+
+    void Check(bool force)
+    {
+        try
+        {
+            int idle = IdleSeconds();
+            int step = IdleSteps.Count(s => idle >= s);
+            var app = ForegroundApp();
+            if (!force && step == _lastStep && app == _lastApp) return;
+            _lastStep = step;
+            _lastApp = app;
+            _send(new ActivityPayload { IdleSeconds = idle, ForegroundApp = app });
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"Activity check failed: {ex.Message}");
+        }
+    }
+
+    static int IdleSeconds()
+    {
+        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf(typeof(LastInputInfo)) };
+        if (!GetLastInputInfo(ref info)) return 0;
+        return (int)(unchecked((uint)Environment.TickCount - info.Time) / 1000);
+    }
+
+    /// <summary>"winword — Document1 - Word", at most 80 characters.</summary>
+    static string? ForegroundApp()
+    {
+        var h = Native.GetForegroundWindow();
+        if (h == IntPtr.Zero) return null;
+        Native.GetWindowThreadProcessId(h, out uint pid);
+        string name;
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            name = p.ProcessName;
+        }
+        catch
+        {
+            return null;
+        }
+        if (pid == (uint)Process.GetCurrentProcess().Id) return null; // lock screen, quiz: ours
+        var title = Native.GetWindowText(h).Trim();
+        var text = title.Length > 0 ? $"{name} — {title}" : name;
+        return text.Length > 80 ? text.Substring(0, 80) : text;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInputInfo
+    {
+        public uint Size;
+        public uint Time;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetLastInputInfo(ref LastInputInfo info);
+}

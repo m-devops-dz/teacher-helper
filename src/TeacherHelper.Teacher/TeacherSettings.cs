@@ -58,6 +58,11 @@ public sealed class TeacherSettings
 
     public string StreamQuality { get; set; } = "medium";
 
+    /// <summary>Frames per second chosen by the teacher; null = the quality preset's own.</summary>
+    public int? Fps { get; set; }
+
+    public static readonly int[] FpsChoices = { 5, 10, 15, 20, 25, 30 };
+
     /// <summary>One copy of the stream for the whole class; PCs that do not receive it switch to unicast.</summary>
     public bool Multicast { get; set; } = true;
 
@@ -68,6 +73,26 @@ public sealed class TeacherSettings
     public List<string> AlwaysClose { get; set; } = new(DefaultAlwaysClose);
     public List<string> ProtectedApps { get; set; } = new();
     public bool LockAfterClean { get; set; }
+
+    /// <summary>Windows policies on the student accounts, sent to every PC (<see cref="RestrictionsPayload"/>).</summary>
+    public bool BlockCtrlAltDel { get; set; }
+    public bool DisableTaskManager { get; set; }
+    public bool HideNetworkIcon { get; set; }
+
+    /// <summary>Wi-Fi networks the students may use (empty = not checked), see <see cref="RestrictionsPayload"/>.</summary>
+    public List<string> AllowedSsids { get; set; } = new();
+    public string WifiWarning { get; set; } = DefaultWifiWarning;
+    public int WifiReturnSeconds { get; set; } = 3;
+
+    public const string DefaultWifiWarning = "لا يُسمح بتغيير شبكة الواي فاي أثناء الحصة. سيتم إرجاعك إلى شبكة القسم.";
+    public static readonly int[] WifiReturnChoices = { 3, 10, 30 };
+
+    /// <summary>The student sees a small "the teacher is watching" badge while the teacher watches their screen.</summary>
+    public bool ShowViewNotice { get; set; } = true;
+
+    /// <summary>Minutes without keyboard / mouse before a tile shows "idle"; 0 = never.</summary>
+    public int IdleMinutes { get; set; } = 3;
+    public static readonly int[] IdleChoices = { 0, 2, 3, 5, 10 };
 
     public double TileWidth { get; set; } = 200;
 
@@ -89,6 +114,11 @@ public sealed class TeacherSettings
 
     [System.Web.Script.Serialization.ScriptIgnore]
     public StreamPreset Preset => Presets.FirstOrDefault(p => p.Key == StreamQuality) ?? Presets[1];
+
+    /// <summary>What the screen caster uses: the preset with the teacher's frame rate.</summary>
+    [System.Web.Script.Serialization.ScriptIgnore]
+    public StreamPreset StreamSettings =>
+        Fps is int fps && fps > 0 ? new StreamPreset(Preset.Key, Preset.Label, Preset.Height, fps, Preset.BitrateKbps) : Preset;
 
     public static string FilePath => Path.Combine(AppPaths.RoamingDir, "teacher.json");
     public static string LockImagePath => Path.Combine(AppPaths.RoamingDir, "lock-image.jpg");

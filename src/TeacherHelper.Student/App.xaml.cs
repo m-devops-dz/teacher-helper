@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using System.Windows;
@@ -14,6 +15,7 @@ public partial class App : Application
 {
     Mutex? _mutex;
     ClassFile _class = null!;
+    byte[] _classKey = null!;
     StudentConfig _config = null!;
     LocalState _state = null!;
     TeacherLink _link = null!;
@@ -24,6 +26,12 @@ public partial class App : Application
     FileReceiver _files = null!;
     ThumbnailSender _thumbs = null!;
     QuizWindow? _quiz;
+    WifiGuard _wifi = null!;
+    ScreenSender _sender = null!;
+    PointerOverlay? _overlay;
+    ActivityMonitor _activity = null!;
+    ViewStartPayload? _watch;
+    bool _controlled, _controlWanted, _helpRaised;
     volatile bool _viewingNow;
     readonly DispatcherTimer _autoUnlockTimer = new() { Interval = TimeSpan.FromSeconds(10) };
 
@@ -43,6 +51,22 @@ public partial class App : Application
             return;
         }
 
+        // Uninstaller helper (no window, elevated): undo the restrictions for every account.
+        if (e.Args.Length > 0 && e.Args[0] == "--clear-restrictions")
+        {
+            Log.Init(Path.Combine(AppPaths.MachineDir, "install.log"));
+            Shutdown(Restrictions.ClearAllUsers());
+            return;
+        }
+
+        // "TeacherHelper Policies" task (no window, SYSTEM): apply the restrictions the agents asked for.
+        if (e.Args.Length > 0 && e.Args[0] == "--apply-policies")
+        {
+            Log.Init(Path.Combine(AppPaths.MachineDir, "policies.log"));
+            Shutdown(Restrictions.ApplyRequests());
+            return;
+        }
+
         _mutex = new Mutex(true, @"Local\TeacherHelper.Student", out bool first);
         if (!first)
         {
@@ -51,19 +75,21 @@ public partial class App : Application
         }
 
         Log.Init(Path.Combine(AppPaths.LocalDir, "student.log"));
-        Log.Info($"Student agent {Version} starting for {Environment.UserName} on {Environment.OSVersion}");
+        Log.Info($"Student agent {Version} starting for {Environment.UserName} on {Environment.OSVersion}" +
+                 (ShellLauncher.IsElevated ? " (administrator)" : " (not administrator: the account is a standard user)"));
         DispatcherUnhandledException += (_, args) =>
         {
             Log.Error("Unhandled UI error", args.Exception);
             args.Handled = true;
         };
 
-        // A crash while locked must not leave Task Manager disabled.
-        TaskManagerPolicy.Restore();
-
         _class = ClassFile.Load();
         _config = StudentConfig.Load();
         _state = LocalState.Load();
+
+        // The teacher's restrictions stay on between lessons; a crash while locked must not leave Task Manager disabled.
+        _classKey = Crypto.DeriveClassKey(_class.ClassPassword);
+        Restrictions.Apply(_state.Restrictions, locked: false, _classKey);
 
         _lockScreen = new LockScreen();
         _viewer = new ViewerController(_config);
@@ -77,29 +103,55 @@ public partial class App : Application
         };
 
         _files = new FileReceiver(progress => _link.Send(MsgType.FileProgress, progress));
-        _thumbs = new ThumbnailSender(thumb => _link.Send(MsgType.Thumbnail, thumb), () => _viewingNow);
+        _sender = new ScreenSender();
+        _sender.Ended += () => Dispatcher.InvokeAsync(EndWatch);
+        _thumbs = new ThumbnailSender(thumb => _link.Send(MsgType.Thumbnail, thumb), () => _viewingNow || _sender.IsSending);
+        _activity = new ActivityMonitor(a => _link.Send(MsgType.Activity, a));
+        InputInjector.Refused += message => Reply(MsgType.Input, false, message);
 
         _tray = new TrayIcon();
         _tray.ExitRequested += OnExitRequested;
+        _tray.HelpToggled += () => SetHelp(!_helpRaised, fromTeacher: false);
+        _tray.PasswordFixRequested += OnPasswordFix;
+        _lockScreen.Reasserted += () => _overlay?.Raise();
 
         _link = new TeacherLink(_class, Dispatcher) { BuildHello = BuildHello };
+        _wifi = new WifiGuard(Dispatcher, () => _link.IsConnected);
+        _wifi.Update(_state.Restrictions);
+        _wifi.SsidChanged += () => _link.Send(MsgType.Status, CurrentState());
+        _wifi.EventQueued += FlushWifiEvents;
+        _wifi.Start();
+
         _link.Connected += () =>
         {
             _disconnectedSince = null;
+            _tray.SetPasswordFix(false);
             _tray.SetStatus($"متصل بالأستاذ ({_link.TeacherAddress})", true);
             ResyncQuiz();
+            FlushWifiEvents();
+            _activity.SendNow();
         };
         _link.Disconnected += () =>
         {
             _disconnectedSince = DateTime.Now;
             _thumbs.Stop(); // the teacher asks again after reconnecting
+            EndWatch();
             _tray.SetStatus("غير متصل بالأستاذ", false);
         };
         _link.CommandReceived += OnCommand;
+        _link.Rejected += teacher =>
+        {
+            _tray.SetPasswordFix(true);
+            _tray.SetStatus($"كلمة سر القسم تختلف عن الأستاذ «{teacher}»", false);
+            if (_rejectionShown) return;
+            _rejectionShown = true;
+            _tray.ShowWarning($"كلمة سر القسم على هذا الحاسوب تختلف عن كلمة سر الأستاذ «{teacher}».\nانقر بالزر الأيمن على هذه الأيقونة ← «إدخال كلمة سر القسم الصحيحة».");
+        };
         _link.Start();
 
         _autoUnlockTimer.Tick += (_, _) => CheckAutoUnlock();
         _autoUnlockTimer.Start();
+        _activity.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -107,7 +159,10 @@ public partial class App : Application
         InputBlocker.Active = false;
         InputBlocker.QuizMode = false;
         _thumbs?.Stop();
+        _sender?.Stop();
+        InputBlocker.AllowInjected = false;
         _lockScreen?.Hide();
+        if (_state is not null) Restrictions.Apply(_state.Restrictions, locked: false, _classKey);
         _receiver?.Stop();
         _viewer?.Stop();
         _tray?.Dispose();
@@ -124,6 +179,10 @@ public partial class App : Application
         Transport = _viewer.IsViewing ? _receiver.Transport : null,
         LockImageHash = File.Exists(LocalState.LockImagePath) ? _state.LockImageHash : null,
         QuizId = _quiz?.QuizId,
+        Ssid = _wifi?.Ssid,
+        HelpRaised = _helpRaised,
+        ScreenWidth = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
+        ScreenHeight = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height,
     };
 
     HelloPayload BuildHello(string ip, string mac) => new()
@@ -184,6 +243,10 @@ public partial class App : Application
                     _files.Receive(env.Data<FileOfferPayload>(), _link.TeacherAddress);
                     return;
 
+                case MsgType.Upgrade:
+                    StartUpgrade(env.Data<UpgradePayload>());
+                    return;
+
                 case MsgType.ThumbStart:
                     _thumbs.Start(env.Data<ThumbStartPayload>());
                     return;
@@ -200,6 +263,44 @@ public partial class App : Application
                     var stop = env.Data<QuizSubmitPayload>();
                     if (_quiz is not null && (stop.QuizId == "" || stop.QuizId == _quiz.QuizId)) CloseQuiz();
                     break;
+
+                case MsgType.Restrictions:
+                    _state.Restrictions = env.Data<RestrictionsPayload>();
+                    _state.Save();
+                    _wifi.Update(_state.Restrictions);
+                    Log.Info($"Restrictions: Ctrl+Alt+Del {_state.Restrictions.BlockCtrlAltDel}, Task Manager {_state.Restrictions.DisableTaskManager}, " +
+                             $"network icon hidden {_state.Restrictions.HideNetworkIcon}, allowed Wi-Fi: {string.Join(", ", _state.Restrictions.AllowedSsids ?? new List<string>())}");
+                    break;
+
+                case MsgType.WifiScan:
+                    var networks = await _wifi.ScanAsync();
+                    _link.Send(MsgType.WifiNetworks, new WifiNetworksPayload { Networks = networks });
+                    return;
+
+                case MsgType.ViewStart:
+                    await StartWatchAsync(env.Data<ViewStartPayload>());
+                    return;
+
+                case MsgType.ViewStop:
+                    EndWatch();
+                    return;
+
+                case MsgType.Pointer:
+                    if (_watch is not null && !_controlled) _overlay?.Update(env.Data<PointerPayload>());
+                    return;
+
+                case MsgType.Input:
+                    OnInput(env.Data<InputPayload>());
+                    return;
+
+                case MsgType.HelpRequest:
+                    SetHelp(env.Data<HelpPayload>().Raised, fromTeacher: true);
+                    return;
+
+                case MsgType.NetTest:
+                    var netTest = await NetTester.RunAsync(env.Data<NetTestPayload>(), _link.TeacherAddress);
+                    _link.Send(MsgType.NetTestResult, netTest);
+                    return;
 
                 case MsgType.QuizScore:
                     var score = env.Data<QuizScorePayload>();
@@ -237,6 +338,144 @@ public partial class App : Application
         _receiver.Start(share, teacher);
     }
 
+    // ---------------------------------------------------------------- the teacher watches this PC
+
+    async Task StartWatchAsync(ViewStartPayload view)
+    {
+        var teacher = IPAddress.TryParse(view.Host, out var host) ? host : _link.TeacherAddress;
+        if (teacher is null)
+        {
+            Reply(MsgType.ViewStart, false, "عنوان الأستاذ غير معروف");
+            return;
+        }
+        try
+        {
+            await _sender.StartAsync(view, teacher);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Sending the screen failed", ex);
+            _controlWanted = false;
+            Reply(MsgType.ViewStart, false, ex is FileNotFoundException ? ex.Message : "تعذر إرسال الشاشة: " + ex.Message);
+            return;
+        }
+        _watch = view;
+        _controlled = false;
+        InputBlocker.AllowInjected = false;
+        _overlay ??= new PointerOverlay();
+        _overlay.Begin(Notice());
+        // "Control" pressed while the stream was still starting: it was kept until now.
+        SetControlled(_controlWanted && view.AllowControl);
+        _tray.SetStatus("الأستاذ يشاهد شاشتك", true);
+        Reply(MsgType.ViewStart, true, null);
+        if (_controlWanted) ReplyControl();
+    }
+
+    string? Notice() => _watch is null ? null
+        : _controlled ? "الأستاذ يتحكم في حاسوبك"
+        : _watch.ShowNotice ? "الأستاذ يشاهد شاشتك" : null;
+
+    void EndWatch()
+    {
+        _sender.Stop();
+        if (_watch is null) return;
+        _watch = null;
+        _controlled = _controlWanted = false;
+        InputBlocker.AllowInjected = false;
+        _overlay?.End();
+        if (_link.IsConnected) _tray.SetStatus($"متصل بالأستاذ ({_link.TeacherAddress})", true);
+    }
+
+    void OnInput(InputPayload input)
+    {
+        if (input.Kind == InputKind.Control)
+        {
+            // May arrive before the screen stream is up (teacher clicked "Control" at once): remember it.
+            _controlWanted = input.On;
+            if (_watch is null) return; // answered once the stream starts (StartWatchAsync)
+            if (_watch.AllowControl) SetControlled(input.On);
+            ReplyControl();
+            return;
+        }
+        if (_controlled) InputInjector.Apply(input);
+        else if (input.Kind is InputKind.Down or InputKind.Key) Log.Info($"Control input ignored ({input.Kind}): control is off");
+    }
+
+    /// <summary>
+    /// The teacher's viewer shows whether control really started (an old agent never answers), and whether programs
+    /// run as administrator obey too: only when this agent runs as administrator (the student's account is one).
+    /// </summary>
+    void ReplyControl() => Reply(MsgType.Input, _controlled == _controlWanted,
+        _controlled ? (ShellLauncher.IsElevated ? "admin" : "limited") : _controlWanted ? "التحكم غير مسموح في هذه المشاهدة" : null);
+
+    void SetControlled(bool on)
+    {
+        if (on == _controlled) return;
+        _controlled = on;
+        InputBlocker.AllowInjected = on;
+        _sender.SetControlled(on);
+        _overlay?.Update(new PointerPayload { Visible = false });
+        _overlay?.SetNotice(Notice());
+        Log.Info(on ? "The teacher took control of this PC" : "The teacher released control");
+    }
+
+    // ---------------------------------------------------------------- help, Wi-Fi
+
+    void SetHelp(bool raised, bool fromTeacher)
+    {
+        if (raised == _helpRaised) return;
+        _helpRaised = raised;
+        _tray.SetHelp(raised);
+        if (!fromTeacher)
+        {
+            _link.Send(MsgType.HelpRequest, new HelpPayload { Raised = raised });
+            _tray.ShowBalloon(raised
+                ? _link.IsConnected ? "تم إرسال طلبك، سيأتي الأستاذ قريباً." : "سيصل طلبك عند الاتصال بالأستاذ."
+                : "تم إلغاء طلب المساعدة.");
+        }
+        _link.Send(MsgType.Status, CurrentState());
+    }
+
+    void FlushWifiEvents()
+    {
+        if (!_link.IsConnected) return;
+        while (_wifi.TryDequeueEvent(out var e)) _link.Send(MsgType.WifiEvent, e);
+    }
+
+    /// <summary>
+    /// Downloads the new setup and runs it silently. It closes this program, replaces it and starts it again; the
+    /// teacher sees the new version when it reconnects. Needs the agent to run as administrator.
+    /// </summary>
+    void StartUpgrade(UpgradePayload p)
+    {
+        if (!ShellLauncher.IsElevated)
+        {
+            Reply(MsgType.Upgrade, false, "لا يمكن التحديث عن بعد: حساب التلميذ ليس حساب مسؤول");
+            return;
+        }
+        // Never where the teacher says: the setup goes to this user's own folder.
+        p.Offer.Destination = Path.Combine(AppPaths.LocalDir, "upgrade");
+        p.Offer.Overwrite = true;
+        _files.Receive(p.Offer, _link.TeacherAddress, saved =>
+        {
+            try
+            {
+                var setup = saved[0];
+                if (!Crypto.SameText(Crypto.FileSha256(setup), p.Sha256.ToUpperInvariant()))
+                    throw new InvalidDataException("الملف تلف أثناء النقل");
+                var log = Path.Combine(AppPaths.LocalDir, "upgrade-setup.log");
+                Process.Start(new ProcessStartInfo(setup, $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=\"{log}\"") { UseShellExecute = false })?.Dispose();
+                Log.Info($"Upgrade to {p.Version ?? "?"}: started {setup}");
+                Reply(MsgType.Upgrade, true, null);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Starting the upgrade failed", ex);
+                Reply(MsgType.Upgrade, false, "تعذر بدء التحديث: " + ex.Message);
+            }
+        });
+    }
+
     void Reply(string command, bool ok, string? message) =>
         _link.Send(MsgType.Result, new ResultPayload { Command = command, Ok = ok, Message = message });
 
@@ -251,6 +490,7 @@ public partial class App : Application
             _lockScreen.Show(_lockInfo, ImageFor(_lockInfo));
         else
             _lockScreen.Hide();
+        Restrictions.Apply(_state.Restrictions, locked: _lockScreen.IsShown, _classKey);
 
         if (_quiz is not null) _quiz.Visibility = viewing ? Visibility.Hidden : Visibility.Visible;
         InputBlocker.Active = viewing || (_locked && _quiz is null);
@@ -330,6 +570,46 @@ public partial class App : Application
         _receiver.Stop();
         _viewer.Stop();
         ApplyState();
+    }
+
+    bool _rejectionShown;
+
+    /// <summary>
+    /// Some PCs were installed with a password nobody remembers: no old password is asked, but the new one must be
+    /// the teacher's (checked against its signed beacon), so a student cannot use this to leave the class.
+    /// </summary>
+    void OnPasswordFix()
+    {
+        if (!_link.PasswordRejected) return;
+        var password = PasswordPrompt.Ask("كلمة سر القسم", "اكتب كلمة سر القسم كما هي في برنامج الأستاذ:");
+        if (string.IsNullOrEmpty(password)) return;
+        var matches = _link.MatchesTeacher(password!);
+        if (matches == false)
+        {
+            MessageBox.Show("هذه ليست كلمة سر الأستاذ.", "مساعد الأستاذ", MessageBoxButton.OK, MessageBoxImage.Warning,
+                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            return;
+        }
+        if (matches is null) Log.Info("No teacher beacon heard: saving the class password unchecked");
+
+        try
+        {
+            _class.ClassPassword = password!;
+            _class.Save();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Saving the class password failed", ex);
+            MessageBox.Show("تعذر حفظ كلمة السر: " + ex.Message, "مساعد الأستاذ", MessageBoxButton.OK, MessageBoxImage.Error,
+                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            return;
+        }
+        Log.Info("Class password changed from the tray");
+        _classKey = Crypto.DeriveClassKey(password);
+        Restrictions.Apply(_state.Restrictions, locked: _lockScreen.IsShown, _classKey);
+        _tray.SetPasswordFix(false);
+        _tray.SetStatus("جارٍ الاتصال بالأستاذ...", false);
+        _link.SetKey(_classKey);
     }
 
     void OnExitRequested()
