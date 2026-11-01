@@ -62,6 +62,7 @@ public static class MsgType
     public const string QuizStop = "quizStop";
     public const string QuizScore = "quizScore";
     public const string QuizTime = "quizTime";
+    public const string QuizFont = "quizFont";
     public const string Restrictions = "restrictions";
     public const string WifiScan = "wifiScan";
     public const string ViewStart = "viewStart";
@@ -414,6 +415,12 @@ public sealed class QuizQuestionPayload
     public string Text { get; set; } = "";
     public string? Image { get; set; }
     public List<QuizAnswerChoice> Answers { get; set; } = new();
+
+    /// <summary>Several answers can be ticked (the student is told so, not how many are correct).</summary>
+    public bool Multiple { get; set; }
+
+    /// <summary>What the question is worth: 0.5, 1, 1.5 or 2.</summary>
+    public double Points { get; set; } = 1;
 }
 
 public sealed class QuizStartPayload
@@ -424,12 +431,25 @@ public sealed class QuizStartPayload
     public bool ShuffleAnswers { get; set; } = true;
     public List<QuizQuestionPayload> Questions { get; set; } = new();
 
+    /// <summary>فرض / امتحان / نشاط, the class (القسم) and the group (الفوج), as the teacher entered them before starting.</summary>
+    public string Kind { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public string Group { get; set; } = "";
+
+    /// <summary>Text size in percent of the normal size: smaller makes it harder to read the neighbour's screen.</summary>
+    public int FontPercent { get; set; } = 100;
+
     /// <summary>Time left when sent, in seconds (null = no time limit). Seconds, not a clock time: the PCs' clocks differ.</summary>
     public int? SecondsLeft { get; set; }
 
     /// <summary>When resent (PC rebooted, wrong name): what the student had already entered.</summary>
     public string? Name { get; set; }
+
+    /// <summary>Question id → the first answer ticked: for agents older than 1.3.0, which know one answer per question.</summary>
     public Dictionary<string, string> Answers { get; set; } = new();
+
+    /// <summary>Question id → every answer ticked.</summary>
+    public Dictionary<string, List<string>> Selections { get; set; } = new();
 }
 
 public sealed class QuizNamePayload
@@ -442,7 +462,12 @@ public sealed class QuizAnswerPayload
 {
     public string QuizId { get; set; } = "";
     public string QuestionId { get; set; } = "";
+
+    /// <summary>The first answer ticked ("" = none): what teachers older than 1.3.0 read.</summary>
     public string AnswerId { get; set; } = "";
+
+    /// <summary>Every answer ticked now (empty: the student unticked them all); null from agents older than 1.3.0.</summary>
+    public List<string>? AnswerIds { get; set; }
 }
 
 public sealed class QuizSubmitPayload
@@ -463,8 +488,21 @@ public sealed class QuizTimePayload
 public sealed class QuizScorePayload
 {
     public string QuizId { get; set; } = "";
+
+    /// <summary>Rounded down, for agents older than 1.3.0.</summary>
     public int Score { get; set; }
     public int Total { get; set; }
+
+    /// <summary>Points obtained, out of <see cref="OutOf"/> (halves possible).</summary>
+    public double Points { get; set; }
+    public double OutOf { get; set; }
+}
+
+/// <summary>The teacher changed the text size during the quiz.</summary>
+public sealed class QuizFontPayload
+{
+    public string QuizId { get; set; } = "";
+    public int FontPercent { get; set; } = 100;
 }
 
 public static class NetTestMode

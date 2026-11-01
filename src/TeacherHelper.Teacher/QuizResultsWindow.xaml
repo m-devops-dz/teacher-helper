@@ -5,10 +5,14 @@
         Title="نتائج الاختبار" Width="1100" Height="640" MinWidth="700" MinHeight="300"
         WindowStartupLocation="CenterOwner" FlowDirection="RightToLeft" FontFamily="Segoe UI" FontSize="13" Background="#F4F4F4">
     <Window.Resources>
-        <!-- One small square per question: ✓ green, ✗ red, empty grey -->
+        <!-- One small square per question: ✓ green, ½ orange (several correct answers, half the points), ✗ red, empty grey -->
         <DataTemplate x:Key="CellTemplate" DataType="{x:Type local:QuizCell}">
             <Border x:Name="Box" Width="26" Height="26" Margin="2" CornerRadius="3" Background="#E9E9E9">
-                <local:IconView x:Name="Mark" Margin="5" Visibility="Collapsed" Brush="White" />
+                <Grid>
+                    <local:IconView x:Name="Mark" Margin="5" Visibility="Collapsed" Brush="White" />
+                    <TextBlock x:Name="Half" Text="½" FontWeight="Bold" FontSize="15" Foreground="White" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Visibility="Collapsed" />
+                </Grid>
             </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Mark}" Value="Correct">
@@ -21,6 +25,10 @@
                     <Setter TargetName="Mark" Property="Data" Value="{StaticResource IconCross}" />
                     <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Mark}" Value="Partial">
+                    <Setter TargetName="Box" Property="Background" Value="#F0AD4E" />
+                    <Setter TargetName="Half" Property="Visibility" Value="Visible" />
+                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
         <ItemsPanelTemplate x:Key="Horizontal">
@@ -30,23 +38,35 @@
 
     <DockPanel>
         <Border DockPanel.Dock="Top" Background="White" BorderBrush="#D6D6D6" BorderThickness="0,0,0,1" Padding="14,10">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+            <StackPanel>
+                <DockPanel>
+                    <Button x:Name="StopButton" DockPanel.Dock="Right" Content="إنهاء الاختبار" Padding="12,5" VerticalAlignment="Center"
+                            Background="#D9534F" Foreground="White" Click="Stop_Click" />
+                    <StackPanel>
+                        <TextBlock x:Name="QuizTitle" FontSize="17" FontWeight="Bold" Foreground="#1E5AA8" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="Summary" Foreground="#666" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DockPanel>
+                <WrapPanel Margin="0,8,0,0">
                     <!-- Time left (also when there is no limit: the buttons then set one) -->
                     <Border x:Name="TimeBox" CornerRadius="4" Background="#EAF1FB" Padding="10,2" Margin="0,0,8,0" VerticalAlignment="Center">
                         <TextBlock x:Name="TimeLeft" FontSize="17" FontWeight="Bold" Foreground="#1E5AA8" VerticalAlignment="Center" />
                     </Border>
                     <Button x:Name="AddFiveButton" Content="5 دقائق إضافية" Padding="10,5" Margin="0,0,4,0" Click="AddFive_Click"
                             ToolTip="خمس دقائق إضافية لكل التلاميذ" />
-                    <Button x:Name="AddTimeButton" Content="إضافة وقت..." Padding="10,5" Margin="0,0,16,0" Click="AddTime_Click" />
-                    <Button Content="حفظ النتائج (Excel)..." Padding="12,5" Margin="0,0,8,0" Click="Export_Click" />
-                    <Button x:Name="StopButton" Content="إنهاء الاختبار" Padding="12,5" Background="#D9534F" Foreground="White" Click="Stop_Click" />
-                </StackPanel>
-                <StackPanel>
-                    <TextBlock x:Name="QuizTitle" FontSize="17" FontWeight="Bold" Foreground="#1E5AA8" />
-                    <TextBlock x:Name="Summary" Foreground="#666" />
-                </StackPanel>
-            </DockPanel>
+                    <Button x:Name="AddTimeButton" Content="إضافة وقت..." Padding="10,5" Margin="0,0,24,0" Click="AddTime_Click" />
+                    <!-- Text size on the student PCs: smaller = harder to read the neighbour's screen -->
+                    <TextBlock Text="حجم الخط عند التلاميذ:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <Button x:Name="FontDownButton" Content="−" Width="30" FontWeight="Bold" Padding="0,3" Click="FontDown_Click"
+                            ToolTip="تصغير الخط (يصعّب قراءة شاشة الزميل)" />
+                    <TextBlock x:Name="FontText" Width="48" TextAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
+                    <Button x:Name="FontUpButton" Content="+" Width="30" FontWeight="Bold" Padding="0,3" Margin="0,0,24,0" Click="FontUp_Click"
+                            ToolTip="تكبير الخط" />
+                    <Button Content="فتح التقرير" Padding="12,5" Margin="0,0,4,0" Click="Report_Click"
+                            ToolTip="يُحفظ تلقائياً في «المستندات»: صورة لكل تلميذ (إجاباته ونقاطه)، صورة القسم، ملف Excel" />
+                    <Button Content="حفظ النتائج (Excel)..." Padding="12,5" Click="Export_Click" />
+                </WrapPanel>
+            </StackPanel>
         </Border>
 
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="10">
@@ -58,11 +78,11 @@
                     <ItemsControl x:Name="QuestionNumbers" ItemsPanel="{StaticResource Horizontal}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding}" Width="30" TextAlignment="Center" />
+                                <TextBlock Text="{Binding Number}" ToolTip="{Binding Tip}" Width="30" TextAlignment="Center" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="النتيجة" Width="70" Margin="10,0,0,0" />
+                    <TextBlock Text="النتيجة" Width="80" Margin="10,0,0,0" />
                     <TextBlock Text="الحالة" Width="120" />
                 </StackPanel>
 
@@ -74,7 +94,8 @@
                                     <TextBlock Text="{Binding Pc.DisplayName}" Width="130" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Text="{Binding Name}" Width="180" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <ItemsControl ItemsSource="{Binding Cells}" ItemsPanel="{StaticResource Horizontal}" ItemTemplate="{StaticResource CellTemplate}" />
-                                    <TextBlock Text="{Binding ScoreText}" Width="70" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="Bold" />
+                                    <TextBlock Text="{Binding ScoreText}" Width="80" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="Bold"
+                                               FlowDirection="LeftToRight" TextAlignment="Right" />
                                     <TextBlock Text="{Binding Status}" Width="120" VerticalAlignment="Center" Foreground="#555" />
                                     <Button Content="إعادة الإرسال" Padding="8,2" Margin="0,0,6,0" Tag="{Binding}" Click="Resend_Click"
                                             ToolTip="يرسل الاختبار مجدداً مع الإجابات السابقة (بعد إعادة التشغيل، أو لتصحيح الاسم)" />

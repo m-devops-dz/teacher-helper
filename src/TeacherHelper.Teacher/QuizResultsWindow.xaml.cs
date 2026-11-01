@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -22,8 +23,13 @@ public partial class QuizResultsWindow : Window
         _ctl = controller;
         _session = session;
         Title = "نتائج الاختبار — " + session.Quiz.Title;
-        QuizTitle.Text = session.Quiz.Title;
-        QuestionNumbers.ItemsSource = Enumerable.Range(1, session.Quiz.Questions.Count).ToList();
+        QuizTitle.Text = session.Quiz.Title + "   " + session.Setup.Describe();
+        QuestionNumbers.ItemsSource = session.Quiz.Questions.Select((q, i) => new QuestionHeader
+        {
+            Number = i + 1,
+            Tip = $"{QuizText.Number(q.Points)} ن" + (q.Multiple ? " — عدة إجابات صحيحة" : ""),
+        }).ToList();
+        UpdateFont();
         Rows.ItemsSource = session.Rows;
         _timer.Tick += (_, _) => UpdateSummary();
         _timer.Start();
@@ -34,9 +40,10 @@ public partial class QuizResultsWindow : Window
     {
         int done = _session.Rows.Count(r => r.Submitted);
         var finished = _session.Rows.Where(r => r.Submitted).ToList();
-        var average = finished.Count > 0 ? $" — المعدل {finished.Average(r => r.Score):0.#} / {_session.Quiz.Questions.Count}" : "";
+        var max = _session.Quiz.MaxPoints;
+        var average = finished.Count > 0 ? $" — المعدل {QuizText.Number(finished.Average(r => r.Score))} من {QuizText.Number(max)}" : "";
         Summary.Text = (_stopped ? "انتهى الاختبار — " : "") +
-                       $"{_session.Quiz.Questions.Count} سؤال — أنهى {done} من {_session.Rows.Count}{average}";
+                       $"{_session.Quiz.Questions.Count} سؤال ({QuizText.Number(max)} نقطة) — أنهى {done} من {_session.Rows.Count}{average}";
         UpdateTime();
     }
 
@@ -107,9 +114,51 @@ public partial class QuizResultsWindow : Window
         await _ctl.ResendQuizAsync(row, reset: true);
     }
 
+    // ---------------------------------------------------------------- text size on the student PCs
+
+    void UpdateFont()
+    {
+        var choices = QuizSetup.FontChoices;
+        int percent = _session.Setup.FontPercent;
+        FontText.Text = percent + "%";
+        FontDownButton.IsEnabled = !_stopped && percent > choices.First();
+        FontUpButton.IsEnabled = !_stopped && percent < choices.Last();
+    }
+
+    async void FontDown_Click(object sender, RoutedEventArgs e) => await StepFontAsync(-1);
+
+    async void FontUp_Click(object sender, RoutedEventArgs e) => await StepFontAsync(1);
+
+    async Task StepFontAsync(int step)
+    {
+        if (_stopped || _ctl.Quiz != _session) return;
+        var choices = QuizSetup.FontChoices;
+        int now = _session.Setup.FontPercent;
+        // The nearest step in that direction (a size from an older setting may sit between two steps).
+        var next = step < 0 ? choices.Where(c => c < now).DefaultIfEmpty(choices.First()).Max()
+                            : choices.Where(c => c > now).DefaultIfEmpty(choices.Last()).Min();
+        if (next == now) return;
+        await _ctl.SetQuizFontAsync(next);
+        UpdateFont();
+    }
+
+    /// <summary>Saves the report now and opens its folder.</summary>
+    void Report_Click(object sender, RoutedEventArgs e)
+    {
+        _session.Report.SaveNow();
+        try
+        {
+            Process.Start("explorer.exe", "\"" + _session.Report.Folder + "\"");
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Warn("تعذر فتح مجلد التقرير: " + ex.Message);
+        }
+    }
+
     void Export_Click(object sender, RoutedEventArgs e)
     {
-        var name = new string(_session.Quiz.Title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray());
+        var name = QuizStore.SafeName(_session.Quiz.Title, "quiz");
         var dlg = new SaveFileDialog
         {
             FileName = $"{name} {DateTime.Now:yyyy-MM-dd HH-mm}.csv",
@@ -137,6 +186,7 @@ public partial class QuizResultsWindow : Window
     {
         _stopped = true;
         StopButton.IsEnabled = false;
+        UpdateFont();
         if (_ctl.Quiz == _session) await _ctl.StopQuizAsync();
         UpdateSummary();
     }
@@ -167,5 +217,12 @@ public partial class QuizResultsWindow : Window
     {
         _timer.Stop();
         base.OnClosed(e);
+    }
+
+    /// <summary>Question number over its column, with its points as a tooltip.</summary>
+    public sealed class QuestionHeader
+    {
+        public int Number { get; set; }
+        public string Tip { get; set; } = "";
     }
 }

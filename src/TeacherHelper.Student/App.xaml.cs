@@ -313,7 +313,13 @@ public partial class App : Application
 
                 case MsgType.QuizScore:
                     var score = env.Data<QuizScorePayload>();
-                    if (_quiz?.QuizId == score.QuizId) _quiz.ShowScore(score.Score, score.Total);
+                    if (_quiz?.QuizId == score.QuizId)
+                        _quiz.ShowScore(score.OutOf > 0 ? score.Points : score.Score, score.OutOf > 0 ? score.OutOf : score.Total);
+                    return;
+
+                case MsgType.QuizFont:
+                    var font = env.Data<QuizFontPayload>();
+                    if (_quiz?.QuizId == font.QuizId) _quiz.SetFontPercent(font.FontPercent);
                     return;
 
                 case MsgType.QuizTime:
@@ -519,8 +525,7 @@ public partial class App : Application
         CloseQuiz();
         var w = new QuizWindow(quiz);
         w.NameEntered += name => _link.Send(MsgType.QuizName, new QuizNamePayload { QuizId = quiz.QuizId, Name = name });
-        w.Answered += (question, answer) => _link.Send(MsgType.QuizAnswer,
-            new QuizAnswerPayload { QuizId = quiz.QuizId, QuestionId = question, AnswerId = answer });
+        w.Answered += (question, answers) => _link.Send(MsgType.QuizAnswer, AnswerPayload(quiz.QuizId, question, answers));
         w.Submitted += timeUp => _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = quiz.QuizId, TimeUp = timeUp });
         w.Closed += (_, _) =>
         {
@@ -551,10 +556,16 @@ public partial class App : Application
         if (w.StudentName is not null)
             _link.Send(MsgType.QuizName, new QuizNamePayload { QuizId = w.QuizId, Name = w.StudentName });
         foreach (var a in w.Answers)
-            _link.Send(MsgType.QuizAnswer, new QuizAnswerPayload { QuizId = w.QuizId, QuestionId = a.Key, AnswerId = a.Value });
+            _link.Send(MsgType.QuizAnswer, AnswerPayload(w.QuizId, a.Key, a.Value));
         if (w.IsSubmitted)
             _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = w.QuizId, TimeUp = w.TimedOut });
     }
+
+    /// <summary>Every answer ticked, plus the first one alone for teachers older than 1.3.0.</summary>
+    static QuizAnswerPayload AnswerPayload(string quizId, string question, List<string> answers) => new()
+    {
+        QuizId = quizId, QuestionId = question, AnswerId = answers.FirstOrDefault() ?? "", AnswerIds = new List<string>(answers),
+    };
 
     string? ImageFor(LockPayload info) =>
         info.ImageHash is not null && info.ImageHash == _state.LockImageHash && File.Exists(LocalState.LockImagePath)

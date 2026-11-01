@@ -376,16 +376,22 @@ public sealed class TeacherController : ObservableObject
                 case MsgType.QuizAnswer:
                     var answer = env.Data<QuizAnswerPayload>();
                     if (Quiz is { } q2 && answer.QuizId == q2.Id && q2.RowFor(item) is { } answerRow)
-                        q2.Answer(answerRow, answer.QuestionId, answer.AnswerId);
+                        q2.Answer(answerRow, answer.QuestionId,
+                            answer.AnswerIds ?? (answer.AnswerId.Length > 0 ? new List<string> { answer.AnswerId } : new List<string>()));
                     break;
                 case MsgType.QuizSubmit:
                     var submit = env.Data<QuizSubmitPayload>();
                     if (Quiz is { } q3 && submit.QuizId == q3.Id && q3.RowFor(item) is { } doneRow)
                     {
                         doneRow.TimedOut = submit.TimeUp;
+                        if (!doneRow.Submitted) doneRow.SubmittedAt = DateTime.Now; // not again when resent after a Wi-Fi drop
                         doneRow.Submitted = true;
+                        q3.Report.Changed(doneRow);
                         if (q3.Quiz.ShowScore)
-                            _ = Send(item, MsgType.QuizScore, new QuizScorePayload { QuizId = q3.Id, Score = doneRow.Score, Total = doneRow.Cells.Count });
+                            _ = Send(item, MsgType.QuizScore, new QuizScorePayload
+                            {
+                                QuizId = q3.Id, Score = (int)doneRow.Score, Total = (int)doneRow.OutOf, Points = doneRow.Score, OutOf = doneRow.OutOf,
+                            });
                     }
                     break;
             }
@@ -933,10 +939,10 @@ public sealed class TeacherController : ObservableObject
 
     // ---------------------------------------------------------------- quiz
 
-    public async Task StartQuizAsync(Quiz quiz, IReadOnlyList<StudentItem> targets)
+    public async Task StartQuizAsync(Quiz quiz, QuizSetup setup, IReadOnlyList<StudentItem> targets)
     {
         if (Quiz is not null) await StopQuizAsync();
-        var session = new QuizSession(quiz);
+        var session = new QuizSession(quiz, setup);
         foreach (var t in targets) session.AddRow(t);
         Quiz = session;
         Raise(nameof(Quiz));
@@ -955,7 +961,20 @@ public sealed class TeacherController : ObservableObject
             row.Submitted = false;
             row.TimedOut = false;
         }
+        Quiz.Report.Changed(row);
         return Send(row.Pc, MsgType.QuizStart, Quiz.PayloadFor(row));
+    }
+
+    /// <summary>Text size on the student PCs, changed during the quiz (also for those that join later).</summary>
+    public async Task SetQuizFontAsync(int percent)
+    {
+        if (Quiz is not { } quiz) return;
+        quiz.Setup.FontPercent = percent;
+        Settings.LastQuizSetup.FontPercent = percent;
+        Settings.Save();
+        var font = new QuizFontPayload { QuizId = quiz.Id, FontPercent = percent };
+        await Task.WhenAll(quiz.Rows.Where(r => r.Pc.Online && !r.Submitted).Select(r => Send(r.Pc, MsgType.QuizFont, font)));
+        Activity = $"حجم الخط عند التلاميذ: {percent}%";
     }
 
     /// <summary>
@@ -988,6 +1007,7 @@ public sealed class TeacherController : ObservableObject
         if (session is null) return;
         Quiz = null;
         Raise(nameof(Quiz));
+        session.Report.SaveNow();
         await Task.WhenAll(session.Rows.Where(r => r.Pc.Online)
             .Select(r => Send(r.Pc, MsgType.QuizStop, new QuizSubmitPayload { QuizId = session.Id })));
         Activity = "انتهى الاختبار";

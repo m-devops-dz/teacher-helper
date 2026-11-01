@@ -105,6 +105,10 @@ public sealed class TeacherSettings
     /// <summary>Where the teacher last opened a quiz from, and the last quiz opened or saved (the editor starts there).</summary>
     public string? LastQuizFolder { get; set; }
     public string? LastQuizFile { get; set; }
+
+    /// <summary>What was entered last time a quiz was sent (kind, class, group, text size), and the classes used before.</summary>
+    public QuizSetup LastQuizSetup { get; set; } = new();
+    public List<string> RecentQuizClasses { get; set; } = new();
     public int ThumbnailSeconds { get; set; } = 3;
 
     /// <summary>Last things started with "Run" (newest first).</summary>

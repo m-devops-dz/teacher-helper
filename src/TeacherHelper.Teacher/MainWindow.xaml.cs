@@ -211,8 +211,8 @@ public partial class MainWindow : Window
         }
         var targets = Targets();
         var editor = new QuizEditorWindow(this, TargetDescription(), _ctl.Settings);
-        if (editor.ShowDialog() != true || editor.Result is null) return;
-        await _ctl.StartQuizAsync(editor.Result, targets);
+        if (editor.ShowDialog() != true || editor.Result is null || editor.Setup is null) return;
+        await _ctl.StartQuizAsync(editor.Result, editor.Setup, targets);
         if (_ctl.Quiz is { } session) ShowQuizResults(session);
     }
 
