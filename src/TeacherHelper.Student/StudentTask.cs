@@ -6,7 +6,8 @@ namespace TeacherHelper.Student;
 
 /// <summary>
 /// Scheduled task that starts the agent for every user at logon and restarts it every minute if it was closed
-/// (the agent is single-instance, so extra starts exit at once). It runs "with highest privileges": as administrator,
+/// (the agent is single-instance, so extra starts exit at once; after "Exit" with the class password they also exit
+/// until the next sign-in). It runs "with highest privileges": as administrator,
 /// without any prompt, for students whose account is an administrator (so the teacher can control administrator
 /// programs and install updates); as the normal user otherwise. Registered by the installer through
 /// "TeacherHelper.Student.exe --register-task", using the Task Scheduler COM API directly: stripped-down

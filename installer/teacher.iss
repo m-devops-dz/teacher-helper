@@ -3,6 +3,7 @@
 ;
 ; Asks one question (the class password) and writes class.json next to itself, so that copying the
 ; whole folder to a USB stick lets every student installer run without any question.
+; A student agent installed on this PC by mistake is removed first, without asking for its password.
 
 #include "common.iss"
 
@@ -106,9 +107,35 @@ begin
       'هل تريد استعمالها رغم ذلك؟', mbConfirmation, MB_YESNO) = IDYES;
 end;
 
+{ The student agent installed on this PC by mistake: removed silently. On a first install the teacher program is not
+  registered yet, so the student uninstaller still wants the class password: the one it was installed with. }
+procedure RemoveStudentAgent;
+var
+  Uninstaller, Password, Teacher: String;
+  Code, I: Integer;
+begin
+  if not RegQueryStringValue(HKLM, StudentUninstallKey, 'UninstallString', Uninstaller) then Exit;
+  WizardForm.StatusLabel.Caption := 'إزالة برنامج التلميذ من حاسوب الأستاذ...';
+  if not ReadClassFile(ExpandConstant('{commonappdata}\TeacherHelper\' + ClassFileName), Password, Teacher) then
+    Password := 'tp';
+  Exec(RemoveQuotes(Uninstaller), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /password="' + Password + '"', '', SW_HIDE,
+    ewWaitUntilTerminated, Code);
+  { The uninstaller finishes from a copy of itself in TEMP: wait for its entry to go, up to about 30 seconds. }
+  for I := 1 to 60 do
+  begin
+    if not RegKeyExists(HKLM, StudentUninstallKey) then Break;
+    Sleep(500);
+  end;
+  if RegKeyExists(HKLM, StudentUninstallKey) then
+    Log('Student agent still installed, uninstaller exit code ' + IntToStr(Code))
+  else
+    Log('Student agent removed');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  RemoveStudentAgent;
   if not (StopProgram('TeacherHelper.Teacher.exe') and StopProgram('ffmpeg.exe')) then
   begin
     Result := 'تعذر إغلاق برنامج الأستاذ القديم. أعد تشغيل الحاسوب ثم أعد المحاولة.';

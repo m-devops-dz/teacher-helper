@@ -15,6 +15,9 @@
 ; Uninstalling asks for the class password (students must not remove the agent). With the original setup:
 ; TeacherHelper-Student-Setup.exe /uninstall takes it from password.txt or class.json next to the setup (or /password=...).
 ; That is why the installers recommend a short class password (3 characters, like the default "tp").
+;
+; Never on the teacher's PC: this setup refuses to run there, and the teacher setup removes an agent installed by
+; mistake (no password asked when the teacher program is installed).
 
 #include "common.iss"
 
@@ -127,8 +130,7 @@ var
   Uninstaller, Password, Teacher: String;
   Code: Integer;
 begin
-  if not RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6C1E2F4A-5B7D-4E8F-9A21-7D3C5B8E4F10}_is1',
-    'UninstallString', Uninstaller) then
+  if not RegQueryStringValue(HKLM, StudentUninstallKey, 'UninstallString', Uninstaller) then
   begin
     SuppressibleMsgBox('برنامج التلميذ غير مثبت على هذا الحاسوب.', mbInformation, MB_OK, IDOK);
     Exit;
@@ -156,6 +158,12 @@ begin
   if HasSwitch('/uninstall') then
   begin
     UninstallWithSetup;
+    Result := False;
+    Exit;
+  end;
+  if TeacherInstalled then
+  begin
+    SuppressibleMsgBox('برنامج الأستاذ مثبت على هذا الحاسوب: لا يُثبَّت برنامج التلميذ على حاسوب الأستاذ.', mbError, MB_OK, IDOK);
     Result := False;
     Exit;
   end;
@@ -233,6 +241,8 @@ begin
     { Silent installs never show the page: fall back to the default password. }
     if Password = '' then Password := 'tp';
     WriteMachineClassFile(Password, ClassPage.Values[1]);
+    { Closed with the class password earlier in this session: let the [Run] entry start the new agent. }
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\TeacherHelper\StudentExited');
   end;
 end;
 
@@ -309,6 +319,8 @@ var
   Expected, Teacher, Given: String;
 begin
   Result := True;
+  { On the teacher's PC the agent was installed by mistake: no password (the teacher setup also removes it). }
+  if TeacherInstalled then Exit;
   if not ReadClassFile(ExpandConstant('{commonappdata}\TeacherHelper\' + ClassFileName), Expected, Teacher) then
     Expected := 'tp';
 

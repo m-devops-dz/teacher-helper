@@ -20,6 +20,15 @@ const
   PasswordFileName = 'password.txt';
   { Longer passwords work, but must be typed on every PC to uninstall: the installers recommend this length. }
   ShortPasswordLength = 3;
+  { Inno Setup's uninstall entries of the two programs (AppId + "_is1") }
+  StudentUninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6C1E2F4A-5B7D-4E8F-9A21-7D3C5B8E4F10}_is1';
+  TeacherUninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{A3F09C61-2D4B-4C77-8E15-3B9D6A0F7E22}_is1';
+
+{ The teacher program is installed: this is the teacher's PC, where the student agent does not belong. }
+function TeacherInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM, TeacherUninstallKey);
+end;
 
 function JsonEscape(S: String): String;
 begin

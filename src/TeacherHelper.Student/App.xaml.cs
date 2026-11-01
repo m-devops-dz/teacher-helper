@@ -3,6 +3,7 @@ using System.Net;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using TeacherHelper.Shared;
 
 namespace TeacherHelper.Student;
@@ -76,7 +77,7 @@ public partial class App : Application
         {
             first = false; // held by the elevated agent the task started: a normal start may not even open it
         }
-        if (!first)
+        if (!first || ExitedThisSession)
         {
             Shutdown();
             return;
@@ -635,6 +636,34 @@ public partial class App : Application
                 MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
             return;
         }
+        try
+        {
+            using (Registry.CurrentUser.CreateSubKey(ExitedKey, RegistryKeyPermissionCheck.Default, RegistryOptions.Volatile)) { }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not mark the agent as closed", ex);
+        }
+        Log.Info("Closed with the class password: not restarted until the next sign-in");
         Shutdown();
+    }
+
+    /// <summary>
+    /// Set when the agent is closed with the class password, so the task's every-minute watchdog does not start it
+    /// again. Volatile: Windows forgets it at sign-out and restart, when the logon trigger starts the agent normally.
+    /// </summary>
+    const string ExitedKey = @"Software\TeacherHelper\StudentExited";
+
+    static bool ExitedThisSession
+    {
+        get
+        {
+            try
+            {
+                using var k = Registry.CurrentUser.OpenSubKey(ExitedKey);
+                return k is not null;
+            }
+            catch { return false; }
+        }
     }
 }
