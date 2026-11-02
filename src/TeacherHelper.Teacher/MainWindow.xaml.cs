@@ -1,8 +1,11 @@
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using TeacherHelper.Shared;
@@ -30,6 +33,15 @@ public partial class MainWindow : Window
 
         _gridTile = StudentList.ItemTemplate;
         _hoverTimer.Tick += (_, _) => ShowHover();
+        _menuTimer.Tick += (_, _) => OpenTileMenu();
+        // The popup is a window of its own: when it lands under the mouse (near the screen's edges, small tiles of
+        // the room plan) the tile lost the mouse, the popup closed, the tile got it back... it flickered. The mouse
+        // now goes through it.
+        HoverPopup.Opened += (_, _) =>
+        {
+            if (HoverPopup.Child is { } child && PresentationSource.FromVisual(child) is HwndSource source)
+                Native.AddExStyle(source.Handle, Native.WS_EX_TRANSPARENT | Native.WS_EX_LAYERED | Native.WS_EX_NOACTIVATE);
+        };
         _ctl.ClassesChanged += RefreshClassBox;
         _ctl.PropertyChanged += (_, e) =>
         {
@@ -273,11 +285,64 @@ public partial class MainWindow : Window
         if (StudentList.SelectedItem is StudentItem item) await WatchAsync(item);
     }
 
-    async Task WatchAsync(StudentItem item)
+    async void Control_Click(object sender, RoutedEventArgs e)
     {
-        var error = await _ctl.WatchAsync(item);
+        if (StudentList.SelectedItem is StudentItem item) await WatchAsync(item, control: true);
+    }
+
+    async Task WatchAsync(StudentItem item, bool control = false)
+    {
+        var error = await _ctl.WatchAsync(item, control);
         if (error is not null) Dialogs.Warn(error);
     }
+
+    // ---------------------------------------------------------------- double right-click = take control
+
+    // The tile's menu waits for the double-click time: a second right-click before then takes control instead.
+    readonly DispatcherTimer _menuTimer = new();
+    ListBoxItem? _menuTile;
+    DateTime _rightDown;
+
+    async void Tile_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not ListBoxItem tile) return;
+        if (e.ClickCount >= 2 && tile == _menuTile && _menuTimer.IsEnabled && tile.DataContext is StudentItem item)
+        {
+            e.Handled = true;
+            _menuTimer.Stop();
+            _menuTile = null;
+            HideHover();
+            await WatchAsync(item, control: true);
+            return;
+        }
+        _rightDown = DateTime.UtcNow;
+    }
+
+    void Tile_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not ListBoxItem tile || e.CursorLeft < 0) return; // keyboard (menu key): open at once
+        e.Handled = true;
+        _menuTile = tile;
+        var wait = TimeSpan.FromMilliseconds(GetDoubleClickTime()) - (DateTime.UtcNow - _rightDown);
+        _menuTimer.Stop();
+        _menuTimer.Interval = wait > TimeSpan.FromMilliseconds(1) ? wait : TimeSpan.FromMilliseconds(1);
+        _menuTimer.Start();
+    }
+
+    void OpenTileMenu()
+    {
+        _menuTimer.Stop();
+        var tile = _menuTile;
+        _menuTile = null;
+        if (tile is null || !tile.IsLoaded || tile.ContextMenu is not { } menu) return;
+        HideHover();
+        menu.PlacementTarget = tile;
+        menu.Placement = PlacementMode.MousePoint;
+        menu.IsOpen = true;
+    }
+
+    [DllImport("user32.dll")]
+    static extern uint GetDoubleClickTime();
 
     void Helped_Click(object sender, RoutedEventArgs e)
     {
@@ -553,7 +618,7 @@ public partial class MainWindow : Window
         if (item is null) return;
         _dragged = null;
         if (StudentList.IsMouseCaptured) StudentList.ReleaseMouseCapture();
-        if (_draggedTile is not null) Panel.SetZIndex(_draggedTile, 0);
+        _draggedTile?.ClearValue(Panel.ZIndexProperty); // back to the style's (a tile with two names stays on top)
         _draggedTile = null;
 
         if (drop && item.RoomX is { } x && item.RoomY is { } y)

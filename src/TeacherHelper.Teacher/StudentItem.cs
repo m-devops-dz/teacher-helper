@@ -50,7 +50,7 @@ public sealed class StudentItem : ObservableObject
     public string PcName
     {
         get => _pcName;
-        set { if (Set(ref _pcName, value)) Raise(nameof(DisplayName), nameof(PcLabel), nameof(ToolTipText), nameof(Details), nameof(SeatKey)); }
+        set { if (Set(ref _pcName, value)) Raise(nameof(DisplayName), nameof(TileName), nameof(FirstName), nameof(PcLabel), nameof(ToolTipText), nameof(Details), nameof(SeatKey)); }
     }
 
     /// <summary>
@@ -60,7 +60,7 @@ public sealed class StudentItem : ObservableObject
     public string? Seat
     {
         get => _seat;
-        set { if (Set(ref _seat, value)) Raise(nameof(DisplayName), nameof(PcLabel), nameof(ToolTipText), nameof(Details), nameof(SeatKey)); }
+        set { if (Set(ref _seat, value)) Raise(nameof(DisplayName), nameof(TileName), nameof(FirstName), nameof(PcLabel), nameof(ToolTipText), nameof(Details), nameof(SeatKey)); }
     }
     string? _seat;
 
@@ -71,9 +71,21 @@ public sealed class StudentItem : ObservableObject
     public string? StudentNames
     {
         get => _studentNames;
-        set { if (Set(ref _studentNames, value)) Raise(nameof(DisplayName), nameof(Details), nameof(ToolTipText)); }
+        set { if (Set(ref _studentNames, value)) Raise(nameof(DisplayName), nameof(TileName), nameof(TwoNames), nameof(FirstName), nameof(SecondName), nameof(Details), nameof(ToolTipText)); }
     }
     string? _studentNames;
+
+    public const string NameSeparator = " / ";
+
+    /// <summary>The name on the tile: two students at one PC each get a line.</summary>
+    public string TileName => StudentNames?.Replace(NameSeparator, "\n") ?? PcLabel;
+
+    public bool TwoNames => StudentNames?.Contains(NameSeparator) == true;
+
+    /// <summary>Room plan: the first student's name stays in the tile, the second one shows under it.</summary>
+    public string FirstName => TwoNames ? StudentNames!.Substring(0, StudentNames.IndexOf(NameSeparator, StringComparison.Ordinal)) : DisplayName;
+
+    public string? SecondName => TwoNames ? StudentNames!.Substring(StudentNames.IndexOf(NameSeparator, StringComparison.Ordinal) + NameSeparator.Length) : null;
 
     /// <summary>Place on the room plan, in tiles (null: not placed yet).</summary>
     public double? RoomX { get => _roomX; set => Set(ref _roomX, value); }
@@ -149,7 +161,7 @@ public sealed class StudentItem : ObservableObject
     public string? Alias
     {
         get => _alias;
-        set { if (Set(ref _alias, value)) Raise(nameof(DisplayName), nameof(PcLabel), nameof(Details)); }
+        set { if (Set(ref _alias, value)) Raise(nameof(DisplayName), nameof(TileName), nameof(FirstName), nameof(PcLabel), nameof(Details)); }
     }
 
     /// <summary>The students sitting here when a group is in the lab, otherwise the PC.</summary>

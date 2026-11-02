@@ -16,6 +16,7 @@ sealed class RoomPanel : Panel
     const double MinCell = 64;
     const double MaxCell = 320;
     const double MinCellHeight = 46;
+    const double SecondNameHeight = 16;
 
     public static readonly DependencyProperty EditingProperty = DependencyProperty.Register(
         nameof(Editing), typeof(bool), typeof(RoomPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -82,7 +83,8 @@ sealed class RoomPanel : Panel
 
         // Scroll bars are off in plan view: the visible area is what we get (infinite only in odd hosts).
         double w = double.IsInfinity(available.Width) ? 1200 : available.Width;
-        double h = double.IsInfinity(available.Height) ? 700 : available.Height;
+        // Room under the last row for the second name of a PC shared by two students (drawn under its tile).
+        double h = (double.IsInfinity(available.Height) ? 700 : available.Height) - SecondNameHeight;
         // As wide as the area allows; as tall as the picture needs (screen proportions) or as the rows allow. A plan
         // with many rows gets wider-than-tall tiles: the names stay readable, the picture shows on hover.
         double width = Math.Max(MinCell, Math.Min(MaxCell, w / _cols));

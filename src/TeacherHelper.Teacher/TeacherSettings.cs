@@ -118,6 +118,9 @@ public sealed class TeacherSettings
     /// <summary>The student sees a small "the teacher is watching" badge while the teacher watches their screen.</summary>
     public bool ShowViewNotice { get; set; } = true;
 
+    /// <summary>Viewer: the big pointer also shows on the student's screen while the teacher controls that PC.</summary>
+    public bool PointerWhileControlling { get; set; }
+
     /// <summary>Minutes without keyboard / mouse before a tile shows "idle"; 0 = never.</summary>
     public int IdleMinutes { get; set; } = 3;
     public static readonly int[] IdleChoices = { 0, 2, 3, 5, 10 };

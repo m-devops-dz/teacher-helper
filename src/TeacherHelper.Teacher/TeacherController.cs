@@ -881,7 +881,7 @@ public sealed class TeacherController : ObservableObject
             return;
         }
         var here = cls.At(item.SeatKey, cls.CurrentRecord(DateTime.Now));
-        item.StudentNames = here.Count == 0 ? null : string.Join(" / ", here.Select(s => s.Name));
+        item.StudentNames = here.Count == 0 ? null : string.Join(StudentItem.NameSeparator, here.Select(s => s.Name));
     }
 
     /// <summary>Saves the attendance of the lesson and the PCs the students sat at; the group becomes the current one.</summary>
@@ -1391,8 +1391,8 @@ public sealed class TeacherController : ObservableObject
 
     // ---------------------------------------------------------------- watching one student
 
-    /// <summary>Opens (or switches) the viewer on this PC. Returns an error message, or null.</summary>
-    public async Task<string?> WatchAsync(StudentItem item)
+    /// <summary>Opens (or switches) the viewer on this PC, controlling it at once if asked. Returns an error message, or null.</summary>
+    public async Task<string?> WatchAsync(StudentItem item, bool control = false)
     {
         if (!item.Online || item.Session is null) return "هذا الحاسوب غير متصل.";
         if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود — أعد تثبيت برنامج الأستاذ.";
@@ -1421,7 +1421,7 @@ public sealed class TeacherController : ObservableObject
                 if (watched is not null && watched.Online) _ = Send(watched, MsgType.ViewStop);
             };
         }
-        _viewWindow.Watch(item, _viewer.Bitmap);
+        _viewWindow.Watch(item, _viewer.Bitmap, control);
         LowerHand(item);
 
         bool sent = await Send(item, MsgType.ViewStart, new ViewStartPayload

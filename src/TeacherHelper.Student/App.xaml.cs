@@ -336,7 +336,7 @@ public partial class App : Application
                     return;
 
                 case MsgType.Pointer:
-                    if (_watch is not null && !_controlled) _overlay?.Update(env.Data<PointerPayload>());
+                    if (_watch is not null) _overlay?.Update(env.Data<PointerPayload>());
                     return;
 
                 case MsgType.Input:

@@ -46,6 +46,12 @@ sealed class StudentViewWindow : Window
     readonly ToggleButton _control = new() { Content = "التحكم بالحاسوب", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0) };
     readonly ToggleButton _actualSize = new() { Content = "الحجم الحقيقي", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0),
         ToolTip = "عرض الصورة بحجمها الحقيقي (أوضح للنص الصغير)، مع التمرير" };
+    /// <summary>While controlling, the big pointer also shows on the student's screen (the class sees where the teacher clicks).</summary>
+    readonly CheckBox _bigPointer = new()
+    {
+        Content = "المؤشر الكبير أثناء التحكم", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(8, 0, 8, 0), ToolTip = "يظهر المؤشر الكبير على شاشة التلميذ أيضاً أثناء التحكم بحاسوبه",
+    };
     readonly ScrollViewer _scroll = new()
     {
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -77,6 +83,7 @@ sealed class StudentViewWindow : Window
         var bar = new DockPanel { Background = Accent, LastChildFill = true };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
         buttons.Children.Add(_control);
+        buttons.Children.Add(_bigPointer);
         buttons.Children.Add(_actualSize);
         buttons.Children.Add(BarButton("ملء الشاشة", ToggleFullScreen));
         buttons.Children.Add(BarButton("قفل هذا الحاسوب", async () => await _ctl.LockAsync(new[] { _item })));
@@ -112,6 +119,9 @@ sealed class StudentViewWindow : Window
         PreviewKeyUp += (_, e) => OnKey(e, up: true);
         _control.Checked += (_, _) => SetControl(true);
         _control.Unchecked += (_, _) => SetControl(false);
+        _bigPointer.IsChecked = _ctl.Settings.PointerWhileControlling;
+        _bigPointer.Checked += (_, _) => SetBigPointer(true);
+        _bigPointer.Unchecked += (_, _) => SetBigPointer(false);
         _actualSize.Checked += (_, _) => ApplySize();
         _actualSize.Unchecked += (_, _) => ApplySize();
         _timer.Tick += (_, _) => Flush();
@@ -129,10 +139,13 @@ sealed class StudentViewWindow : Window
 
     bool Controlling => _control.IsChecked == true;
 
+    /// <summary>The big pointer follows the mouse: always when only watching, by choice when controlling.</summary>
+    bool ShowsPointer => !Controlling || _bigPointer.IsChecked == true;
+
     public StudentItem Item => _item;
 
-    /// <summary>Switch to another PC (double-click on another tile).</summary>
-    public void Watch(StudentItem item, ImageSource? bitmap)
+    /// <summary>Switch to another PC (double-click on another tile); <paramref name="control"/>: take control at once.</summary>
+    public void Watch(StudentItem item, ImageSource? bitmap, bool control = false)
     {
         if (Controlling) _control.IsChecked = false;
         _item = item;
@@ -144,6 +157,7 @@ sealed class StudentViewWindow : Window
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
+        if (control) _control.IsChecked = true; // the student keeps the request until its stream is up
     }
 
     public void OnFirstFrame()
@@ -249,7 +263,7 @@ sealed class StudentViewWindow : Window
     {
         _inside = false;
         _pendingMove = null;
-        if (!Controlling) _ctl.SendPointer(_item, new PointerPayload { Visible = false });
+        if (ShowsPointer) _ctl.SendPointer(_item, new PointerPayload { Visible = false });
     }
 
     /// <summary>Throttled: at most 20 pointer updates (30 moves when controlling) a second, only when the mouse moved.</summary>
@@ -259,7 +273,7 @@ sealed class StudentViewWindow : Window
         _pendingMove = null;
         _last = p;
         if (Controlling) _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Move, X = p.X, Y = p.Y });
-        else _ctl.SendPointer(_item, new PointerPayload { X = p.X, Y = p.Y, Button = _button });
+        if (ShowsPointer) _ctl.SendPointer(_item, new PointerPayload { X = p.X, Y = p.Y, Button = _button });
     }
 
     static string? ButtonName(MouseButton b) => b switch
@@ -279,12 +293,8 @@ sealed class StudentViewWindow : Window
         var p = Normalize(e.GetPosition(_image));
         _pendingMove = null;
         _last = p;
-        if (Controlling)
-        {
-            _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Down, X = p.X, Y = p.Y, Button = name });
-            return;
-        }
-        if (name == "middle") return;
+        if (Controlling) _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Down, X = p.X, Y = p.Y, Button = name });
+        if (name == "middle" || !ShowsPointer) return;
         _button = name;
         _ctl.SendPointer(_item, new PointerPayload { X = p.X, Y = p.Y, Button = _button });
     }
@@ -296,19 +306,26 @@ sealed class StudentViewWindow : Window
         e.Handled = true; // no context menu on right-click
         _image.ReleaseMouseCapture();
         var p = Normalize(e.GetPosition(_image));
-        if (Controlling)
-        {
-            _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Up, X = p.X, Y = p.Y, Button = name });
-            return;
-        }
+        if (Controlling) _ctl.SendInput(_item, new InputPayload { Kind = InputKind.Up, X = p.X, Y = p.Y, Button = name });
         _button = PointerButton.None;
+        if (!ShowsPointer) return;
         _ctl.SendPointer(_item, new PointerPayload { X = p.X, Y = p.Y, Button = _button, Visible = _inside });
     }
 
     // ---------------------------------------------------------------- remote control
 
+    void SetBigPointer(bool on)
+    {
+        _ctl.Settings.PointerWhileControlling = on;
+        _ctl.Settings.Save();
+        if (!Controlling) return;
+        if (on && _inside) _pendingMove = _last; // shows at once where the mouse is
+        else if (!on) _ctl.SendPointer(_item, new PointerPayload { Visible = false });
+    }
+
     void SetControl(bool on)
     {
+        _button = PointerButton.None;
         RequestControl(on);
         ShowControlInfo(on ? "جارٍ طلب التحكم..." : null, warning: false);
         _control.Background = on ? new SolidColorBrush(Color.FromRgb(0xE5, 0x23, 0x23)) : null;

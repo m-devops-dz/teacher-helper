@@ -10,6 +10,7 @@
     <Window.Resources>
         <ContextMenu x:Key="TileMenu" x:Shared="False" FlowDirection="RightToLeft">
             <MenuItem Header="مشاهدة الشاشة (نقرتان)" Click="Watch_Click" FontWeight="Bold" />
+            <MenuItem Header="التحكم بالحاسوب (نقرتان بالزر الأيمن)" Click="Control_Click" />
             <MenuItem Header="تمت المساعدة (إنزال اليد)" Click="Helped_Click" />
             <Separator />
             <MenuItem Header="قفل" Click="Lock_Click" />
@@ -41,9 +42,10 @@
 
         <!-- Room plan: small tiles that fill the place they are given (the big picture shows on hover) -->
         <DataTemplate x:Key="RoomTile" DataType="{x:Type local:StudentItem}">
+            <Grid>
             <Border Background="White" BorderBrush="#C9C9C9" BorderThickness="1">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Bottom" Text="{Binding DisplayName}" FontWeight="Bold" FontSize="11" Height="16"
+                    <TextBlock DockPanel.Dock="Bottom" Text="{Binding FirstName}" FontWeight="Bold" FontSize="11" Height="16"
                                HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="2,0,2,1" />
                     <Grid Margin="2,2,2,0">
                         <Border x:Name="ScreenBg" Background="{StaticResource OnlineScreen}" />
@@ -62,7 +64,21 @@
                     </Grid>
                 </DockPanel>
             </Border>
+            <!-- Two students at this PC: the second name under the tile, so the picture keeps its size.
+                 A canvas takes no room in the layout and does not clip what it holds. -->
+            <Canvas x:Name="SecondNameBox" VerticalAlignment="Bottom" Height="0" Visibility="Collapsed">
+                <Border Canvas.Top="1" Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Canvas}}"
+                        Background="#F2FFFFFF" BorderBrush="#C9C9C9" BorderThickness="1,0,1,1">
+                    <TextBlock Text="{Binding SecondName}" FontWeight="Bold" FontSize="11" HorizontalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" Margin="2,0,2,1" />
+                </Border>
+            </Canvas>
+            </Grid>
             <DataTemplate.Triggers>
+                <!-- Two students at this PC: one name per line -->
+                <DataTrigger Binding="{Binding TwoNames}" Value="True">
+                    <Setter TargetName="SecondNameBox" Property="Visibility" Value="Visible" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding HelpRaised}" Value="True">
                     <Setter TargetName="HandBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
@@ -239,6 +255,8 @@
                             <Setter Property="FlowDirection" Value="RightToLeft" />
                             <Setter Property="ContextMenu" Value="{StaticResource TileMenu}" />
                             <EventSetter Event="MouseDoubleClick" Handler="Tile_DoubleClick" />
+                            <EventSetter Event="PreviewMouseRightButtonDown" Handler="Tile_PreviewMouseRightButtonDown" />
+                            <EventSetter Event="ContextMenuOpening" Handler="Tile_ContextMenuOpening" />
                             <EventSetter Event="MouseEnter" Handler="Tile_MouseEnter" />
                             <EventSetter Event="MouseLeave" Handler="Tile_MouseLeave" />
                             <Setter Property="Template">
@@ -258,6 +276,12 @@
                                     </ControlTemplate>
                                 </Setter.Value>
                             </Setter>
+                            <Style.Triggers>
+                                <!-- The second name drawn under the tile stays above the row below -->
+                                <DataTrigger Binding="{Binding TwoNames}" Value="True">
+                                    <Setter Property="Panel.ZIndex" Value="1" />
+                                </DataTrigger>
+                            </Style.Triggers>
                         </Style>
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
@@ -299,15 +323,21 @@
                                             </Border>
                                         </StackPanel>
                                     </Grid>
-                                    <StackPanel Background="#E6E6E6" Margin="4,0,4,4" Height="44">
-                                        <TextBlock Text="{Binding DisplayName}" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center"
-                                                   Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel x:Name="NamePanel" Background="#E6E6E6" Margin="4,0,4,4" Height="44">
+                                        <TextBlock x:Name="TileNameText" Text="{Binding TileName}" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center"
+                                                   TextAlignment="Center" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
                                         <TextBlock Text="{Binding Details}" FontSize="11" Foreground="#666" HorizontalAlignment="Center"
                                                    TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" />
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
                             <DataTemplate.Triggers>
+                                <!-- Two students at this PC: one name per line -->
+                                <DataTrigger Binding="{Binding TwoNames}" Value="True">
+                                    <Setter TargetName="NamePanel" Property="Height" Value="60" />
+                                    <Setter TargetName="TileNameText" Property="FontSize" Value="13" />
+                                    <Setter TargetName="TileNameText" Property="Margin" Value="0,2,0,0" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding HelpRaised}" Value="True">
                                     <Setter TargetName="HandBadge" Property="Visibility" Value="Visible" />
                                 </DataTrigger>
