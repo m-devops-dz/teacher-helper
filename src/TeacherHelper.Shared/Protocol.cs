@@ -58,6 +58,10 @@ public static class MsgType
     public const string LockImage = "lockImage";
     public const string ShareStart = "shareStart";
     public const string ShareStop = "shareStop";
+
+    /// <summary>The teacher's mouse while sharing (sent apart from the video, see <see cref="SharePayload.SeparateCursor"/>).</summary>
+    public const string ShareCursor = "shareCursor";
+    public const string ShareCursorShape = "shareCursorShape";
     public const string Clean = "clean";
     public const string Run = "run";
     public const string Power = "power";
@@ -185,6 +189,34 @@ public sealed class SharePayload
 
     /// <summary>Skip multicast and use the relay directly.</summary>
     public bool ForceUnicast { get; set; }
+
+    /// <summary>
+    /// The video has no mouse pointer: it arrives as <see cref="MsgType.ShareCursor"/> messages, many times a second,
+    /// and the student draws it above the video (smooth whatever the video's frame rate). Since 1.3.14.
+    /// </summary>
+    public bool SeparateCursor { get; set; }
+
+    /// <summary>Size of the teacher's screen in pixels: the student scales the pointer like the picture.</summary>
+    public int ScreenWidth { get; set; }
+    public int ScreenHeight { get; set; }
+}
+
+/// <summary>Position as a fraction of the teacher's screen (0..1); <see cref="Shape"/>: id of a <see cref="CursorShapePayload"/>.</summary>
+public sealed class ShareCursorPayload
+{
+    public double X { get; set; }
+    public double Y { get; set; }
+    public bool Visible { get; set; } = true;
+    public string Shape { get; set; } = "";
+}
+
+/// <summary>A pointer picture (PNG, base64), sent once per share before the first position that uses it.</summary>
+public sealed class CursorShapePayload
+{
+    public string Id { get; set; } = "";
+    public string Png { get; set; } = "";
+    public int HotX { get; set; }
+    public int HotY { get; set; }
 }
 
 public sealed class CleanPayload

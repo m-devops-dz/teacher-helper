@@ -43,14 +43,15 @@ sealed class ScreenCaster
     /// <summary>FFmpeg stopped on its own (worker thread). Argument: last error line.</summary>
     public event Action<string>? Crashed;
 
-    public void Start(StreamPreset preset, bool multicast, string encoder, string capture)
+    /// <param name="drawMouse">false: the pointer is sent apart (<see cref="CursorCaster"/>), not drawn into the video.</param>
+    public void Start(StreamPreset preset, bool multicast, string encoder, string capture, bool drawMouse)
     {
         Stop();
         _token = Crypto.NewNonce();
         EnsureRelayListener();
         if (multicast) OpenMulticastSockets();
 
-        var args = BuildArguments(preset, encoder, capture);
+        var args = BuildArguments(preset, encoder, capture, drawMouse);
         Log.Info($"Starting ffmpeg: {args}");
         var psi = new ProcessStartInfo(FfmpegPath!, args)
         {
@@ -97,18 +98,19 @@ sealed class ScreenCaster
 
     // ------------------------------------------------------------------ FFmpeg
 
-    static string BuildArguments(StreamPreset p, string encoder, string capture)
+    static string BuildArguments(StreamPreset p, string encoder, string capture, bool drawMouse)
     {
         var screen = Screen.PrimaryScreen.Bounds; // a projector in "extend" mode must not widen the picture
         // 5 s between full refreshes. A key frame every 2 s cost 1.5 Mbps on a still 1080p screen and, being
         // squeezed by the bitrate cap, made text pulse between sharp and blurry (docs/video-benchmark.md).
         int gop = p.Fps * 5;
         var hw = encoder != "libx264";
+        int mouse = drawMouse ? 1 : 0;
 
         var input = capture == "ddagrab"
             // Desktop Duplication (Windows 8+): captured by the GPU, much lighter than GDI.
-            ? $"-f lavfi -i ddagrab=output_idx=0:framerate={p.Fps}:draw_mouse=1,hwdownload,format=bgra"
-            : $"-f gdigrab -framerate {p.Fps} -draw_mouse 1 -offset_x {screen.X} -offset_y {screen.Y} " +
+            ? $"-f lavfi -i ddagrab=output_idx=0:framerate={p.Fps}:draw_mouse={mouse},hwdownload,format=bgra"
+            : $"-f gdigrab -framerate {p.Fps} -draw_mouse {mouse} -offset_x {screen.X} -offset_y {screen.Y} " +
               $"-video_size {screen.Width}x{screen.Height} -i desktop";
 
         // Native size when the screen fits the preset (sharpest text); otherwise scale down, keeping the aspect

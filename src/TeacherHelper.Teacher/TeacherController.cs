@@ -12,6 +12,12 @@ public sealed class TeacherController : ObservableObject
     readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     readonly DispatcherTimer _thumbTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly ScreenCaster _caster = new();
+    readonly CursorCaster _cursor = new();
+    /// <summary>Per viewing PC: pointer shapes it already has, last position sent.</summary>
+    readonly Dictionary<StudentItem, CursorPeer> _cursorPeers = new();
+    int _cursorQueued;
+    /// <summary>The running share sends the mouse pointer apart from the video.</summary>
+    bool _separateCursor;
     readonly FileServer _files = new();
     readonly StudentViewer _viewer;
     StudentViewWindow? _viewWindow;
@@ -59,6 +65,11 @@ public sealed class TeacherController : ObservableObject
             ApplyThumbnails();
         };
         _caster.Crashed += error => _ui.BeginInvoke(new Action(() => OnCasterCrashed(error)));
+        // 30 times a second at most: one pending call on the UI thread, which sends the latest position.
+        _cursor.Changed += () =>
+        {
+            if (Interlocked.Exchange(ref _cursorQueued, 1) == 0) _ui.BeginInvoke(new Action(SendCursor));
+        };
     }
 
     public ObservableCollection<StudentItem> Students { get; } = new();
@@ -173,6 +184,7 @@ public sealed class TeacherController : ObservableObject
 
     public void Shutdown()
     {
+        _cursor.Stop();
         _caster.Stop();
         _viewer.Stop();
     }
@@ -614,6 +626,8 @@ public sealed class TeacherController : ObservableObject
     public async Task<string?> StartShareAsync(IReadOnlyList<StudentItem> targets)
     {
         if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود بجانب برنامج الأستاذ — أعد التثبيت.";
+        _separateCursor = Settings.SeparateCursor && targets.Where(t => t.Online).All(CanDrawCursor);
+        _cursorPeers.Clear();
         try
         {
             StartCaster();
@@ -632,8 +646,13 @@ public sealed class TeacherController : ObservableObject
         return null;
     }
 
-    void StartCaster() =>
-        _caster.Start(Settings.StreamSettings, Settings.Multicast, Settings.Encoder ?? "libx264", Settings.Capture ?? "gdigrab");
+    void StartCaster()
+    {
+        _caster.Start(Settings.StreamSettings, Settings.Multicast, Settings.Encoder ?? "libx264", Settings.Capture ?? "gdigrab",
+            drawMouse: !_separateCursor);
+        if (_separateCursor) _cursor.Start();
+        else _cursor.Stop();
+    }
 
     /// <summary>
     /// FFmpeg died while sharing (driver problem, screen mode change...): fall back to the safest settings
@@ -665,12 +684,104 @@ public sealed class TeacherController : ObservableObject
     Task<bool> SendShareAsync(StudentItem item)
     {
         if (item.Session is null) return Task.FromResult(false);
+        _cursorPeers[item] = new CursorPeer(); // a restarted student has lost the pointer shapes
+        var screen = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
         return Send(item, MsgType.ShareStart, new SharePayload
         {
             Host = item.Session.LocalIp.ToString(),
             Token = _caster.Token,
             ForceUnicast = !Settings.Multicast,
+            SeparateCursor = _separateCursor,
+            ScreenWidth = screen.Width,
+            ScreenHeight = screen.Height,
         });
+    }
+
+    // ---------------------------------------------------------------- mouse pointer while sharing
+
+    /// <summary>Student programs before this version draw no pointer of their own.</summary>
+    static readonly Version SeparateCursorSince = new(1, 3, 14);
+
+    static bool CanDrawCursor(StudentItem s) => System.Version.TryParse(s.Version, out var v) && v >= SeparateCursorSince;
+
+    public const string OldStudentsCursorNote =
+        "بعض الحواسيب عليها برنامج تلميذ قديم: يبقى مؤشر الفأرة داخل الصورة. حدّث برنامج التلميذ لحركة أنعم.";
+
+    /// <summary>The share in progress sends the pointer apart from the video.</summary>
+    public bool SeparateCursorActive => IsSharing && _separateCursor;
+
+    /// <summary>
+    /// Turns the separate pointer on or off (saved). During a share the capture restarts and the students reopen the
+    /// picture (about a second). Returns a note when it cannot be on (old student programs), else null.
+    /// </summary>
+    public async Task<string?> SetSeparateCursorAsync(bool on)
+    {
+        Settings.SeparateCursor = on;
+        Settings.Save();
+        if (!IsSharing) return null;
+
+        var viewers = Students.Where(s => s.DesiredViewing && s.Online).ToList();
+        bool wanted = on && viewers.All(CanDrawCursor);
+        var note = on && !wanted ? OldStudentsCursorNote : null;
+        if (wanted == _separateCursor) return note;
+
+        _separateCursor = wanted;
+        _cursorPeers.Clear();
+        try
+        {
+            StartCaster();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Screen capture could not restart", ex);
+            Activity = "تعذر إعادة تشغيل التقاط الشاشة: " + ex.Message;
+            return note;
+        }
+        await Task.WhenAll(viewers.Select(SendShareAsync));
+        return note;
+    }
+
+    void SendCursor()
+    {
+        Interlocked.Exchange(ref _cursorQueued, 0);
+        if (!IsSharing || !_separateCursor) return;
+        var current = _cursor.Current;
+        foreach (var pair in _cursorPeers)
+        {
+            StudentItem item = pair.Key;
+            CursorPeer peer = pair.Value;
+            if (peer.Busy || ReferenceEquals(peer.Last, current) || !item.DesiredViewing || !item.Online) continue;
+            _ = SendCursorAsync(item, peer, current);
+        }
+    }
+
+    /// <summary>One message at a time per PC: a slow PC skips positions instead of piling them up.</summary>
+    async Task SendCursorAsync(StudentItem item, CursorPeer peer, ShareCursorPayload p)
+    {
+        peer.Busy = true;
+        try
+        {
+            if (p.Visible && !peer.Shapes.Contains(p.Shape) && _cursor.Shape(p.Shape) is { } shape)
+            {
+                if (!await Send(item, MsgType.ShareCursorShape, shape)) return;
+                peer.Shapes.Add(p.Shape);
+            }
+            if (await Send(item, MsgType.ShareCursor, p)) peer.Last = p;
+        }
+        finally
+        {
+            peer.Busy = false;
+        }
+        // The pointer may have stopped moving while this was being sent: deliver where it stopped.
+        if (!ReferenceEquals(_cursor.Current, p) && _cursorPeers.TryGetValue(item, out var same) && same == peer)
+            SendCursor();
+    }
+
+    sealed class CursorPeer
+    {
+        public readonly HashSet<string> Shapes = new();
+        public ShareCursorPayload? Last;
+        public bool Busy;
     }
 
     public async Task StopShareAsync()
@@ -679,6 +790,8 @@ public sealed class TeacherController : ObservableObject
         var viewers = Students.Where(s => s.DesiredViewing || s.Viewing).ToList();
         foreach (var s in viewers) s.DesiredViewing = false;
         await Task.WhenAll(viewers.Where(s => s.Online).Select(s => Send(s, MsgType.ShareStop)));
+        _cursor.Stop();
+        _cursorPeers.Clear();
         _caster.Stop();
         Activity = "توقف عرض الشاشة";
     }
@@ -856,11 +969,10 @@ public sealed class TeacherController : ObservableObject
 
     // ---------------------------------------------------------------- room plan
 
-    /// <summary>New room shape: places for <paramref name="count"/> PCs; the PCs fill them in the current order.</summary>
-    public void SetRoomLayout(string shape, int count, bool placeAll)
+    /// <summary>New room shape: the teacher's places, in their order; the PCs fill them in the current order.</summary>
+    public void SetRoomLayout(string shape, IList<int> sides, IList<RoomPlace> places, bool placeAll)
     {
-        var places = RoomShape.Generate(shape, count);
-        Settings.Room = new RoomLayout { Shape = shape, Count = count, Places = places };
+        Settings.Room = new RoomLayout { Shape = shape, Count = places.Count, Sides = sides.ToList(), Places = RoomShape.Normalize(places) };
         if (placeAll)
         {
             foreach (var s in Students) s.RoomX = s.RoomY = null;

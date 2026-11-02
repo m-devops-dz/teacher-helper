@@ -179,6 +179,9 @@ public sealed class RoomLayout
 {
     public string Shape { get; set; } = RoomShape.U;
     public int Count { get; set; }
+    /// <summary>The lengths the teacher typed for the shape (<see cref="RoomShape.SideLabels"/>); empty for a free shape.</summary>
+    public List<int> Sides { get; set; } = new();
+    /// <summary>The places in the order PCs fill them (the teacher's numbering).</summary>
     public List<RoomPlace> Places { get; set; } = new();
 }
 
@@ -188,74 +191,124 @@ public static class RoomShape
     public const string L = "l";
     public const string Rows = "rows";
     public const string Walls = "walls";
+    /// <summary>Places drawn one by one by the teacher.</summary>
+    public const string Free = "free";
 
     public static string Label(string shape) => shape switch
     {
         L => "حرف L (جداران)",
         Rows => "صفوف متوازية",
         Walls => "على الجدران الأربعة",
+        Free => "شكل حر (ارسم الأماكن بنفسك)",
         _ => "حرف U (ثلاثة جدران، الأستاذ في الفتحة)",
     };
 
-    /// <summary>
-    /// Places for <paramref name="count"/> PCs, in the order a teacher walks along them (PCs sorted by name fill
-    /// them in that order). The board / teacher side is the bottom of the plan.
-    /// </summary>
-    public static List<RoomPlace> Generate(string shape, int count)
+    /// <summary>What each length of a shape is; the side walls count their corner.</summary>
+    public static string[] SideLabels(string shape) => shape switch
+    {
+        U => new[] { "الجدار الأيسر", "الجدار الخلفي (بين الزاويتين)", "الجدار الأيمن" },
+        L => new[] { "الجدار الأيسر", "الجدار الخلفي (بعد الزاوية)" },
+        Walls => new[] { "الجدار الخلفي", "الجدار الأيمن", "الجدار الأمامي", "الجدار الأيسر" },
+        Rows => new[] { "عدد الصفوف", "حواسيب في كل صف" },
+        _ => new string[0],
+    };
+
+    /// <summary>Lengths that give about <paramref name="count"/> places.</summary>
+    public static List<int> DefaultSides(string shape, int count)
     {
         count = Math.Max(1, Math.Min(80, count));
+        switch (shape)
+        {
+            case U:
+            {
+                if (count < 4) return new List<int> { 0, count, 0 };
+                int side = (count + 1) / 4 + 1;
+                return new List<int> { side, count - 2 * side, side };
+            }
+            case L:
+            {
+                if (count < 3) return new List<int> { 0, count };
+                int side = (int)Math.Round(count / 3.0) + 1;
+                return new List<int> { side, count - side };
+            }
+            case Walls:
+            {
+                int back = Math.Max(2, (int)Math.Round(count * 0.3));
+                int front = Math.Max(0, Math.Min(back - 1, (int)Math.Round(count * 0.2)));
+                int rest = Math.Max(0, count - back - front);
+                return new List<int> { back, (rest + 1) / 2, front, rest / 2 };
+            }
+            case Rows:
+            {
+                int cols = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(count * 1.8)));
+                return new List<int> { (count + cols - 1) / cols, cols };
+            }
+            default:
+                return new List<int>();
+        }
+    }
+
+    /// <summary>
+    /// Places for the lengths <paramref name="sides"/>, in the order a teacher walks along them (PCs sorted by name
+    /// fill them in that order). The board / teacher side is the bottom of the plan, the left wall is on the left.
+    /// </summary>
+    public static List<RoomPlace> Generate(string shape, IList<int> sides)
+    {
         var places = new List<RoomPlace>();
         void Add(double x, double y) => places.Add(new RoomPlace { X = x, Y = y });
+        int Side(int i) => i < sides.Count ? Math.Max(0, Math.Min(40, sides[i])) : 0;
 
         switch (shape)
         {
             case U:
             {
-                // Two side walls of `side` PCs and a back wall between them (the corners belong to the back wall).
-                int side = count < 4 ? 0 : Math.Max(1, (int)Math.Round(count / 4.0));
-                int back = count - 2 * side;
-                if (back < 2 && side > 0) { side--; back += 2; }
-                int width = Math.Max(back, 2);
-                for (int y = side; y >= 1; y--) Add(0, y);
-                for (int x = 0; x < back; x++) Add(back == 1 ? (width - 1) / 2.0 : x * (width - 1) / (double)(back - 1), 0);
-                for (int y = 1; y <= side; y++) Add(width - 1, y);
+                // Up the left wall from the front, along the back, down the right wall; each side wall has its corner.
+                int left = Side(0), back = Side(1), right = Side(2);
+                int x0 = left > 0 ? 1 : 0;
+                for (int y = left - 1; y >= 0; y--) Add(0, y);
+                for (int x = 0; x < back; x++) Add(x0 + x, 0);
+                for (int y = 0; y < right; y++) Add(x0 + back, y);
                 break;
             }
             case L:
             {
-                int side = count < 3 ? 0 : (int)Math.Round(count / 3.0);
-                int back = count - side;
-                for (int y = side; y >= 1; y--) Add(0, y);
-                for (int x = 0; x < back; x++) Add(x, 0);
+                int left = Side(0), back = Side(1);
+                int x0 = left > 0 ? 1 : 0;
+                for (int y = left - 1; y >= 0; y--) Add(0, y);
+                for (int x = 0; x < back; x++) Add(x0 + x, 0);
                 break;
             }
             case Walls:
             {
-                // Back wall, right wall, front wall (with a gap in the middle for the teacher), left wall:
-                // the smallest room with enough places.
-                for (int width = 3; ; width++)
-                {
-                    int height = Math.Max(2, (int)Math.Round(width * 0.55));
-                    places.Clear();
-                    for (int x = 0; x < width; x++) Add(x, 0);
-                    for (int y = 1; y < height; y++) Add(width - 1, y);
-                    for (int x = width - 1; x >= 0; x--)
-                        if (Math.Abs(x - (width - 1) / 2.0) > 0.75) Add(x, height);
-                    for (int y = height - 1; y >= 1; y--) Add(0, y);
-                    if (places.Count >= count || width >= 40) break;
-                }
+                // Back wall (with both corners), right wall, front wall (half each side of the teacher's gap), left wall.
+                int back = Math.Max(2, Side(0)), right = Side(1), front = Side(2), left = Side(3);
+                int width = Math.Max(back, front + 1);
+                int bottom = Math.Max(right, left) + 1;
+                for (int x = 0; x < back; x++) Add(x, 0);
+                for (int y = 1; y <= right; y++) Add(width - 1, y);
+                int frontRight = (front + 1) / 2;
+                for (int i = 0; i < frontRight; i++) Add(width - 1 - i, bottom);
+                for (int i = front - frontRight - 1; i >= 0; i--) Add(i, bottom);
+                for (int y = left; y >= 1; y--) Add(0, y);
                 break;
             }
-            default:
+            case Rows:
             {
-                int cols = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(count * 1.8)));
-                for (int i = 0; i < count; i++) Add(i % cols, i / cols);
+                int rows = Side(0), cols = Side(1);
+                for (int y = 0; y < rows; y++)
+                    for (int x = 0; x < cols; x++) Add(x, y);
                 break;
             }
         }
-        // Walls with fewer places than PCs (rounding): the rest in a row under the plan.
-        double bottom = places.Count == 0 ? 0 : places.Max(p => p.Y) + 1.5;
-        for (int i = 0; places.Count < count; i++) Add(i, bottom);
-        return places.Take(count).ToList();
+        return places.Take(80).ToList();
+    }
+
+    /// <summary>The same places moved so the plan starts at the top-left corner.</summary>
+    public static List<RoomPlace> Normalize(IEnumerable<RoomPlace> places)
+    {
+        var list = places.ToList();
+        if (list.Count == 0) return list;
+        double minX = Math.Floor(list.Min(p => p.X)), minY = Math.Floor(list.Min(p => p.Y));
+        return list.Select(p => new RoomPlace { X = p.X - minX, Y = p.Y - minY }).ToList();
     }
 }

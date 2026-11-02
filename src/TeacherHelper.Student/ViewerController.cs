@@ -17,6 +17,9 @@ sealed class ViewerController
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly object _gate = new();
     bool _active;
+    /// <summary>The teacher's pointer, when it is sent apart from the video.</summary>
+    ShareCursorOverlay? _cursor;
+    bool _separateCursor;
     Process? _proc;
     Stream? _input;
     DateTime _launchedAt;
@@ -45,7 +48,7 @@ sealed class ViewerController
         }
     }
 
-    public bool Start()
+    public bool Start(SharePayload share)
     {
         if (ExePath is null) return false;
         _active = true;
@@ -53,6 +56,16 @@ sealed class ViewerController
         KillAll();
         Launch();
         _timer.Start();
+        _separateCursor = share.SeparateCursor;
+        if (_separateCursor)
+        {
+            _cursor ??= new ShareCursorOverlay();
+            _cursor.Begin(share.ScreenWidth, share.ScreenHeight);
+        }
+        else
+        {
+            _cursor?.End();
+        }
         return true;
     }
 
@@ -62,6 +75,19 @@ sealed class ViewerController
         _timer.Stop();
         lock (_gate) _input = null;
         KillAll();
+        _cursor?.End();
+    }
+
+    /// <summary>A pointer picture, received once per share before the positions that use it.</summary>
+    public void AddCursorShape(CursorShapePayload shape)
+    {
+        _cursor ??= new ShareCursorOverlay();
+        _cursor.AddShape(shape);
+    }
+
+    public void MoveCursor(ShareCursorPayload p)
+    {
+        if (_active && _separateCursor) _cursor?.Update(p);
     }
 
     /// <summary>Feeds MPEG-TS bytes to the player. Called from the receive thread; never throws.</summary>
@@ -153,6 +179,7 @@ sealed class ViewerController
         }
         if (main != IntPtr.Zero && Native.GetForegroundWindow() != main)
             Native.ForceForeground(main);
+        if (_separateCursor) _cursor?.Raise();
     }
 
     static void KillAll()

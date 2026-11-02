@@ -35,7 +35,8 @@
             <WrapPanel />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="RoomPanel">
-            <local:RoomPanel Editing="{Binding RoomEditing}" />
+            <!-- Drawn like the room shape dialog: the left wall on the left (the tiles themselves stay right-to-left) -->
+            <local:RoomPanel Editing="{Binding RoomEditing}" FlowDirection="LeftToRight" />
         </ItemsPanelTemplate>
 
         <!-- Room plan: small tiles that fill the place they are given (the big picture shows on hover) -->
@@ -202,8 +203,11 @@
                         <ComboBoxItem Content="عنوان IP" Tag="ip" />
                         <ComboBoxItem Content="المستخدم" Tag="user" />
                     </ComboBox>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                     <Button Style="{StaticResource FlatButton}" Content="تحديد الكل" Click="SelectAll_Click" Margin="0,0,6,0" />
-                    <Button Style="{StaticResource FlatButton}" Content="إلغاء التحديد" Click="SelectNone_Click" />
+                    <Button Style="{StaticResource FlatButton}" Content="إلغاء التحديد" Click="SelectNone_Click" Margin="0,0,16,0"
+                            ToolTip="على مخطط القاعة: اسحب مستطيلا حول الحواسيب لتحديدها (مع Ctrl للإضافة)" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal">
                     <Border Background="White" BorderBrush="#CFCFCF" BorderThickness="1,1,1,0" Padding="18,8" CornerRadius="3,3,0,0">
@@ -232,6 +236,7 @@
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Margin" Value="5" />
+                            <Setter Property="FlowDirection" Value="RightToLeft" />
                             <Setter Property="ContextMenu" Value="{StaticResource TileMenu}" />
                             <EventSetter Event="MouseDoubleClick" Handler="Tile_DoubleClick" />
                             <EventSetter Event="MouseEnter" Handler="Tile_MouseEnter" />
@@ -348,6 +353,11 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+
+                <!-- Rectangle drawn while selecting PCs on the room plan -->
+                <Canvas x:Name="SelectOverlay" Grid.Column="0" IsHitTestVisible="False" FlowDirection="LeftToRight">
+                    <Rectangle x:Name="SelectBand" Visibility="Collapsed" Fill="#333AA0D8" Stroke="#3AA0D8" StrokeThickness="1" />
+                </Canvas>
 
                 <TextBlock x:Name="EmptyHint" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center"
                            TextAlignment="Center" FontSize="16" Foreground="#888" LineHeight="28"

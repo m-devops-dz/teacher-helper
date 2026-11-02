@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using TeacherHelper.Shared;
 
 namespace TeacherHelper.Teacher;
@@ -26,6 +27,24 @@ public partial class ShareBar : Window
     public event Action? StopRequested;
     public event Action? OpenRequested;
 
+    /// <summary>The teacher clicked the pointer button: argument = the wanted state.</summary>
+    public event Action<bool>? CursorToggled;
+
+    bool _cursorOn;
+
+    /// <summary><paramref name="on"/>: wanted by the teacher; <paramref name="note"/>: why it is not in effect, if so.</summary>
+    public void ShowCursor(bool on, string? note)
+    {
+        _cursorOn = on;
+        CursorButton.Background = new SolidColorBrush(on && note is null ? Color.FromRgb(0x2E, 0x7D, 0x32)
+            : on ? Color.FromRgb(0xC7, 0x8A, 0x00) : Color.FromRgb(0x55, 0x55, 0x55));
+        CursorButton.ToolTip = (on
+            ? "حركة الفأرة الأنعم مفعّلة: مؤشر الفأرة يُرسَل منفصلاً عن الصورة. انقر للإيقاف."
+            : "حركة الفأرة الأنعم متوقفة: مؤشر الفأرة داخل الصورة. انقر للتفعيل.")
+            + (note is null ? "" : "\n" + note);
+    }
+
+    void Cursor_Click(object sender, RoutedEventArgs e) => CursorToggled?.Invoke(!_cursorOn);
     void Stop_Click(object sender, RoutedEventArgs e) => StopRequested?.Invoke();
     void Open_Click(object sender, RoutedEventArgs e) => OpenRequested?.Invoke();
 

@@ -82,6 +82,9 @@ public sealed class TeacherSettings
 
     public static readonly int[] FpsChoices = { 5, 10, 15, 20, 25, 30 };
 
+    /// <summary>The mouse pointer is sent apart from the video and drawn by each student: smooth at any frame rate.</summary>
+    public bool SeparateCursor { get; set; } = true;
+
     /// <summary>
     /// One copy of the stream for the whole class; PCs that do not receive it switch to unicast. Off by default:
     /// many Wi-Fi access points send multicast so slowly that the shared screen becomes unusable.

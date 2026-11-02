@@ -115,7 +115,17 @@ public partial class MainWindow : Window
         _shareBar = new ShareBar(targets.Count(t => t.Online));
         _shareBar.StopRequested += async () => await StopShareAsync();
         _shareBar.OpenRequested += RestoreWindow;
-        _shareBar.Show();
+        var bar = _shareBar;
+        bar.ShowCursor(_ctl.Settings.SeparateCursor,
+            _ctl.Settings.SeparateCursor && !_ctl.SeparateCursorActive ? TeacherController.OldStudentsCursorNote : null);
+        bar.CursorToggled += async on =>
+        {
+            bar.IsEnabled = false; // the capture restarts: about a second
+            var note = await _ctl.SetSeparateCursorAsync(on);
+            bar.IsEnabled = true;
+            bar.ShowCursor(on, note);
+        };
+        bar.Show();
     }
 
     /// <summary>Back to the size the window had before sharing (normally maximized).</summary>
@@ -418,7 +428,12 @@ public partial class MainWindow : Window
     /// <summary>Moving PCs on the plan: the tile follows the mouse in half-tile steps.</summary>
     void StudentList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (!_ctl.RoomView || !_ctl.RoomEditing || RoomPanel is not { } panel) return;
+        if (!_ctl.RoomView || RoomPanel is not { } panel) return;
+        if (!_ctl.RoomEditing)
+        {
+            StartBand(e);
+            return;
+        }
         e.Handled = true; // no selection while moving
         if (ItemsControl.ContainerFromElement(StudentList, (DependencyObject)e.OriginalSource) is not ListBoxItem tile
             || tile.DataContext is not StudentItem item) return;
@@ -435,6 +450,11 @@ public partial class MainWindow : Window
 
     void StudentList_PreviewMouseMove(object sender, MouseEventArgs e)
     {
+        if (_bandStart is not null)
+        {
+            MoveBand(e);
+            return;
+        }
         if (_dragged is null || RoomPanel is not { } panel) return;
         var p = e.GetPosition(panel);
         _dragged.RoomX = Math.Max(0, Snap(_dragX + (p.X - _dragStart.X) / panel.CellWidth));
@@ -447,12 +467,82 @@ public partial class MainWindow : Window
 
     void StudentList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_bandStart is not null)
+        {
+            e.Handled = true;
+            EndBand(e);
+            return;
+        }
         if (_dragged is null) return;
         e.Handled = true;
         EndDrag(drop: true);
     }
 
-    void StudentList_LostMouseCapture(object sender, MouseEventArgs e) => EndDrag(drop: true);
+    void StudentList_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (_bandStart is not null) CancelBand();
+        EndDrag(drop: true);
+    }
+
+    // ---------------------------------------------------------------- selecting PCs with a rectangle on the plan
+
+    Point? _bandStart;
+    bool _bandAdds;
+
+    /// <summary>Pressed on the empty plan (not on a PC): a rectangle follows the mouse and selects the PCs it touches.</summary>
+    void StartBand(MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(StudentList, (DependencyObject)e.OriginalSource) is not null) return; // a tile: the list selects it
+        e.Handled = true;
+        HideHover();
+        _bandStart = e.GetPosition(SelectOverlay);
+        _bandAdds = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
+        StudentList.Focus();
+        StudentList.CaptureMouse();
+    }
+
+    Rect BandRect(MouseEventArgs e) => new(_bandStart!.Value, e.GetPosition(SelectOverlay));
+
+    void MoveBand(MouseEventArgs e)
+    {
+        var r = BandRect(e);
+        if (r.Width < 4 && r.Height < 4) return;
+        Canvas.SetLeft(SelectBand, r.X);
+        Canvas.SetTop(SelectBand, r.Y);
+        SelectBand.Width = r.Width;
+        SelectBand.Height = r.Height;
+        SelectBand.Visibility = Visibility.Visible;
+    }
+
+    void EndBand(MouseButtonEventArgs e)
+    {
+        var r = BandRect(e);
+        bool click = SelectBand.Visibility != Visibility.Visible;
+        CancelBand();
+        if (click)
+        {
+            // A click on the empty plan: back to "whole class" (Ctrl keeps the selection).
+            if (!_bandAdds) StudentList.UnselectAll();
+            return;
+        }
+        var touched = new List<object>();
+        foreach (var item in StudentList.Items)
+        {
+            if (StudentList.ItemContainerGenerator.ContainerFromItem(item) is not ListBoxItem tile || !tile.IsVisible) continue;
+            var bounds = tile.TransformToVisual(SelectOverlay).TransformBounds(new Rect(tile.RenderSize));
+            if (bounds.IntersectsWith(r)) touched.Add(item);
+        }
+        if (!_bandAdds) StudentList.UnselectAll();
+        foreach (var item in touched)
+            if (!StudentList.SelectedItems.Contains(item)) StudentList.SelectedItems.Add(item);
+    }
+
+    void CancelBand()
+    {
+        _bandStart = null;
+        SelectBand.Visibility = Visibility.Collapsed;
+        if (StudentList.IsMouseCaptured) StudentList.ReleaseMouseCapture();
+    }
 
     /// <summary>
     /// Dropped near a place of the room shape: exactly on it. Dropped on another PC: the two swap places.

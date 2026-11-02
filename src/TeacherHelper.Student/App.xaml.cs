@@ -265,6 +265,14 @@ public partial class App : Application
                     _viewer.Stop();
                     break;
 
+                case MsgType.ShareCursorShape:
+                    _viewer.AddCursorShape(env.Data<CursorShapePayload>());
+                    return; // no state change: no status reply 30 times a second
+
+                case MsgType.ShareCursor:
+                    _viewer.MoveCursor(env.Data<ShareCursorPayload>());
+                    return; // no state change: no status reply 30 times a second
+
                 case MsgType.Clean:
                     int n = await DesktopCleaner.CleanAsync(env.Data<CleanPayload>());
                     Reply(MsgType.Clean, true, $"أُغلق {n}");
@@ -385,7 +393,7 @@ public partial class App : Application
 
     void StartViewing(SharePayload share)
     {
-        if (!_viewer.Start())
+        if (!_viewer.Start(share))
         {
             Reply(MsgType.ShareStart, false, "ffplay.exe غير موجود — أعد تثبيت برنامج التلميذ");
             return;
