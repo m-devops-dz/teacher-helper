@@ -204,6 +204,24 @@ begin
       'ضع الملف {#DotNetSetup} بجانب هذا المثبّت ثم أعد المحاولة.', mbError, MB_OK, IDOK);
 end;
 
+{ The .NET 4.8 installer is time-stamped under "Microsoft Root Certificate Authority 2010". Windows 7 downloads
+  Microsoft roots only when first needed, so an offline PC lacks it and the .NET setup fails with 0x80096005.
+  Adds the 2010 and 2011 roots (certs\, [Files] dontcopy) to the machine's trusted roots first. }
+procedure AddMicrosoftRoots;
+var
+  Name: String;
+  I, Code: Integer;
+begin
+  for I := 0 to 1 do
+  begin
+    if I = 0 then Name := 'MicrosoftRootCA2010.cer' else Name := 'MicrosoftRootCA2011.cer';
+    ExtractTemporaryFile(Name);
+    Exec(ExpandConstant('{sys}\certutil.exe'), '-addstore Root "' + ExpandConstant('{tmp}\') + Name + '"', '',
+      SW_HIDE, ewWaitUntilTerminated, Code);
+    Log('Root certificate ' + Name + ': certutil exit code ' + IntToStr(Code));
+  end;
+end;
+
 { Installs .NET from the file next to the setup; returns False if that failed. }
 function InstallDotNetIfNeeded: Boolean;
 var
@@ -212,6 +230,7 @@ begin
   Result := True;
   if DotNet45Installed then Exit;
   WizardForm.StatusLabel.Caption := 'تثبيت .NET Framework (قد يستغرق بضع دقائق)...';
+  AddMicrosoftRoots;
   Exec(DotNetSetupPath, '/q /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code);
   Log('.NET Framework setup exit code: ' + IntToStr(Code));
   Result := DotNet45Installed;

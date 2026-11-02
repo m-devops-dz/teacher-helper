@@ -1,6 +1,6 @@
 ﻿; Student PC installer: agent + ffplay (shows the teacher's screen) + ffmpeg (sends this screen when the teacher
 ; watches it) + firewall + start at logon for every user.
-; Works on Windows 7 SP1 → 11 (64-bit), fully offline.
+; Works on Windows 7 SP1 → 11 (32- and 64-bit), fully offline.
 ;
 ; Designed for 15 PCs: put class.json (written by the teacher installer) next to this setup on the USB stick,
 ; then on each PC: double-click -> "Yes" on the Windows prompt -> done. No page, no question.
@@ -34,7 +34,8 @@ DisableProgramGroupPage=yes
 DisableReadyPage=yes
 DisableFinishedPage=yes
 PrivilegesRequired=admin
-ArchitecturesAllowed=x64compatible
+; 32-bit Windows too; 64-bit PCs still install in 64-bit mode (same folder as before)
+ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=6.1sp1
 OutputDir=..\dist
@@ -58,9 +59,14 @@ Type: files; Name: "{app}\student-task.ps1"
 [Files]
 Source: "..\publish\student\TeacherHelper.Student.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\publish\student\TeacherHelper.Student.exe.config"; DestDir: "{app}"; Flags: ignoreversion
-Source: "tools\ffplay.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "tools\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
+; ffplay/ffmpeg matching Windows: tools\x86 holds the 32-bit build (build-ffmpeg.sh from a MINGW32 shell)
+Source: "tools\ffplay.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: Is64BitInstallMode
+Source: "tools\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: Is64BitInstallMode
+Source: "tools\x86\ffplay.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
+Source: "tools\x86\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
+; Only used before installing .NET on Windows 7 (common.iss AddMicrosoftRoots)
+Source: "certs\*.cer"; Flags: dontcopy
 
 [Registry]
 ; No "Switch user" on the Ctrl+Alt+Del screen or in the Start menu. Machine-wide, so the installer sets it (the agent
@@ -180,10 +186,12 @@ begin
 end;
 
 { When the password is already known there is nothing to ask. Inno Setup still insists on showing the
-  "Ready to install" page when no other page was shown, so press its Install button automatically. }
+  "Ready to install" page when no other page was shown, so press its Install button automatically.
+  Never when silent: Setup moves on by itself, and the queued click was then handled while PrepareToInstall waited
+  on its first Exec, starting a second, nested installation before the old agent was closed and .NET installed. }
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if (CurPageID = wpReady) and (KnownPassword <> '') then
+  if (CurPageID = wpReady) and (KnownPassword <> '') and not WizardSilent then
     PostMessage(WizardForm.NextButton.Handle, $00F5 { BM_CLICK }, 0, 0);
 end;
 

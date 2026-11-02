@@ -487,6 +487,7 @@ $RECYCLE.BIN/
 publish/
 dist/
 installer/tools/*.exe
+installer/tools/x86/
 installer/tools/gyan/
 installer/tools/*.msi
 

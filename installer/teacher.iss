@@ -1,5 +1,5 @@
 ﻿; Teacher PC installer: teacher app + ffmpeg (captures and compresses the screen once) + firewall + autostart.
-; Works on Windows 7 SP1 → 11 (64-bit), fully offline.
+; Works on Windows 7 SP1 → 11 (32- and 64-bit), fully offline.
 ;
 ; Asks one question (the class password) and writes class.json next to itself, so that copying the
 ; whole folder to a USB stick lets every student installer run without any question.
@@ -20,7 +20,8 @@ DisableProgramGroupPage=yes
 DisableReadyPage=yes
 DisableFinishedPage=yes
 PrivilegesRequired=admin
-ArchitecturesAllowed=x64compatible
+; 32-bit Windows too; 64-bit PCs still install in 64-bit mode (same folder as before)
+ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=6.1sp1
 OutputDir=..\dist
@@ -37,8 +38,12 @@ CloseApplications=no
 [Files]
 Source: "..\publish\teacher\TeacherHelper.Teacher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\publish\teacher\TeacherHelper.Teacher.exe.config"; DestDir: "{app}"; Flags: ignoreversion
-Source: "tools\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
+; ffmpeg matching Windows: tools\x86 holds the 32-bit build (build-ffmpeg.sh from a MINGW32 shell)
+Source: "tools\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: Is64BitInstallMode
+Source: "tools\x86\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
+; Only used before installing .NET on Windows 7 (common.iss AddMicrosoftRoots)
+Source: "certs\*.cer"; Flags: dontcopy
 ; Ready-made quizzes: never overwritten (the teacher may have changed them) and kept on uninstall.
 Source: "..\quiz\*.quiz"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "..\quiz\مصادر الصور.txt"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: ignoreversion uninsneveruninstall
@@ -102,9 +107,10 @@ begin
     Result := False;
   end
   else if (CurPageID = ClassPage.ID) and (Length(Trim(ClassPage.Values[0])) > ShortPasswordLength) then
-    Result := MsgBox('كلمة السر أطول من ' + IntToStr(ShortPasswordLength) + ' أحرف.' + #13#10#13#10 +
+    { Suppressible: a silent install (/SUPPRESSMSGBOXES) keeps the password it was given instead of waiting here. }
+    Result := SuppressibleMsgBox('كلمة السر أطول من ' + IntToStr(ShortPasswordLength) + ' أحرف.' + #13#10#13#10 +
       'ستحتاج إلى كتابتها على كل حاسوب لإلغاء تثبيت برنامج التلميذ (إلا بالأمر /uninstall مع class.json أو password.txt).' + #13#10#13#10 +
-      'هل تريد استعمالها رغم ذلك؟', mbConfirmation, MB_YESNO) = IDYES;
+      'هل تريد استعمالها رغم ذلك؟', mbConfirmation, MB_YESNO, IDYES) = IDYES;
 end;
 
 { The student agent installed on this PC by mistake: removed silently. On a first install the teacher program is not

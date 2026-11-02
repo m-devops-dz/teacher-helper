@@ -127,13 +127,22 @@ static class InputInjector
     [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr handle);
 
-    // INPUT for 64-bit: a 4-byte type, padding, then the 32-byte union.
-    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    // INPUT: a 4-byte type, then the union aligned to a pointer (offset 8 and 40 bytes in a 64-bit process,
+    // offset 4 and 28 bytes in a 32-bit one); sequential layout gets both right.
+    [StructLayout(LayoutKind.Sequential)]
     struct Input
     {
-        [FieldOffset(0)] public int Type;
-        [FieldOffset(8)] public MouseInput Mouse;
-        [FieldOffset(8)] public KeyboardInput Keyboard;
+        public int Type;
+        InputUnion _union;
+        public MouseInput Mouse { set => _union.Mouse = value; }
+        public KeyboardInput Keyboard { set => _union.Keyboard = value; }
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    struct InputUnion
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
     }
 
     [StructLayout(LayoutKind.Sequential)]

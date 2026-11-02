@@ -29,6 +29,12 @@ foreach ($tool in 'ffmpeg.exe', 'ffplay.exe', 'ndp48-x86-x64-allos-enu.exe') {
         throw "installer\tools\$tool missing: run installer\tools\download.ps1 first."
     }
 }
+# 32-bit Windows gets its own ffmpeg/ffplay: installer\tools\build-ffmpeg.sh from an MSYS2 MINGW32 shell
+foreach ($tool in 'ffmpeg.exe', 'ffplay.exe') {
+    if (-not (Test-Path "installer\tools\x86\$tool")) {
+        throw "installer\tools\x86\$tool missing: run installer\tools\build-ffmpeg.sh from an MSYS2 MINGW32 shell first."
+    }
+}
 # One version for both programs and both setups: <Version> in Directory.Build.props (raise it for every new feature).
 $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 if (-not $version) { throw 'No <Version> in Directory.Build.props' }
