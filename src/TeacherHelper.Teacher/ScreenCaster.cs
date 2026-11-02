@@ -224,8 +224,7 @@ sealed class ScreenCaster
     void EnsureRelayListener()
     {
         if (_listener is not null) return;
-        _listener = new TcpListener(IPAddress.Any, Ports.Relay);
-        _listener.Start();
+        _listener = NetUtil.Listen(Ports.Relay);
         _ = Task.Run(AcceptLoopAsync);
     }
 

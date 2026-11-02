@@ -79,10 +79,21 @@ sealed class ClassServer
     /// <summary>A PC reached us but signed its hello with another class password (hello as read unverified, its IP).</summary>
     public event Action<HelloPayload?, IPAddress>? WrongPassword;
 
-    public void Start()
+    public void Start(TimeSpan portWait)
     {
-        _listener = new TcpListener(IPAddress.Any, Ports.Control);
-        _listener.Start();
+        var until = DateTime.UtcNow + portWait;
+        while (true)
+        {
+            try
+            {
+                _listener = NetUtil.Listen(Ports.Control);
+                break;
+            }
+            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse && DateTime.UtcNow < until)
+            {
+                Thread.Sleep(500);
+            }
+        }
         Log.Info($"Listening for students on TCP {Ports.Control}");
         _ = Task.Run(AcceptLoopAsync);
         _ = Task.Run(BeaconLoopAsync);
@@ -130,7 +141,7 @@ sealed class ClassServer
             }
 
             session = new StudentSession(tcp, ch, first.Data<HelloPayload>());
-            Log.Info($"Student {session.Hello.PcName} connected from {session.RemoteIp} (version {session.Hello.Version})");
+            Log.Info($"Student {session.Hello.PcName} ({session.Hello.User}, session {session.Hello.Session}) connected from {session.RemoteIp} (version {session.Hello.Version})");
             var s = session;
             await _ui.InvokeAsync(() => SessionOpened?.Invoke(s));
             _ = PingLoopAsync(session);

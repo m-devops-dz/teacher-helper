@@ -5,7 +5,7 @@ using TeacherHelper.Shared;
 
 namespace TeacherHelper.Teacher;
 
-/// <summary>"Run" dialog: website, program, folder or command line, with the recently used ones.</summary>
+/// <summary>"Run" dialog: website, program, folder or command line, with the saved and the recently used ones.</summary>
 sealed class RunDialog : Window
 {
     sealed class KindInfo
@@ -30,17 +30,21 @@ sealed class RunDialog : Window
         new(RunKind.Command, "أمر", "يُنفَّذ بـ cmd /c بصلاحيات التلميذ، مثال: start winword \"%USERPROFILE%\\Desktop\\tp.docx\""),
     };
 
+    readonly TeacherSettings _settings;
     readonly List<RunPayload> _recent;
     readonly List<RadioButton> _kinds = new();
+    readonly ListBox _saved = new() { Height = 130, Margin = new Thickness(0, 4, 0, 4), DisplayMemberPath = nameof(SavedRun.Label) };
+    bool _filling;
     readonly ComboBox _target = new() { IsEditable = true, FontSize = 14, Margin = new Thickness(0, 4, 0, 4), FlowDirection = FlowDirection.LeftToRight };
     readonly TextBox _args = new() { FontSize = 14, Margin = new Thickness(0, 4, 0, 4), FlowDirection = FlowDirection.LeftToRight };
     readonly StackPanel _argsPanel = new();
     readonly TextBlock _hint = new() { Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
     readonly Button _browse = new() { Content = "استعراض...", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 4, 8, 4) };
 
-    RunDialog(Window owner, List<RunPayload> recent, string targets)
+    RunDialog(Window owner, TeacherSettings settings, string targets)
     {
-        _recent = recent;
+        _settings = settings;
+        _recent = settings.RecentRuns;
         Title = "تشغيل على حواسيب التلاميذ";
         Owner = owner;
         Width = 600;
@@ -78,12 +82,49 @@ sealed class RunDialog : Window
             DialogResult = true;
         };
 
+        // Saved commands: a click fills the fields, a double click runs it at once.
+        var save = new Button { Content = "حفظ الأمر الحالي في القائمة...", Padding = new Thickness(10, 2, 10, 2) };
+        var delete = new Button { Content = "حذف من القائمة", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(8, 0, 0, 0) };
+        var up = new Button { Content = "▲", Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(8, 0, 0, 0), ToolTip = "إلى الأعلى" };
+        save.Click += (_, _) => SaveCurrent();
+        delete.Click += (_, _) =>
+        {
+            if (_saved.SelectedItem is not SavedRun r) return;
+            _settings.SavedRuns.Remove(r);
+            _settings.Save();
+            RefreshSaved();
+        };
+        up.Click += (_, _) =>
+        {
+            if (_saved.SelectedItem is not SavedRun r) return;
+            int i = _settings.SavedRuns.IndexOf(r);
+            if (i <= 0) return;
+            _settings.SavedRuns.RemoveAt(i);
+            _settings.SavedRuns.Insert(i - 1, r);
+            _settings.Save();
+            RefreshSaved(r);
+        };
+        _saved.SelectionChanged += (_, _) =>
+        {
+            if (_saved.SelectedItem is SavedRun r) Fill(r.Kind, r.Target, r.Arguments);
+        };
+        _saved.MouseDoubleClick += (_, e) =>
+        {
+            if ((e.OriginalSource as FrameworkElement)?.DataContext is not SavedRun r) return;
+            Fill(r.Kind, r.Target, r.Arguments);
+            DialogResult = true;
+        };
+        RefreshSaved();
+
         Content = new StackPanel
         {
             Margin = new Thickness(16),
             Children =
             {
                 new TextBlock { Text = "سيُشغَّل على: " + targets, FontWeight = FontWeights.SemiBold },
+                new TextBlock { Text = "الأوامر المحفوظة (نقرة: اختيار، نقرتان: تشغيل):", Margin = new Thickness(0, 10, 0, 0) },
+                _saved,
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { save, delete, up } },
                 kinds,
                 new TextBlock { Text = "العنوان / المسار / الأمر:" },
                 targetRow,
@@ -94,7 +135,7 @@ sealed class RunDialog : Window
         };
 
         _kinds[0].IsChecked = true;
-        if (recent.Count > 0) _kinds.First(r => (string)r.Tag == recent[0].Kind).IsChecked = true;
+        if (_recent.Count > 0) (_kinds.FirstOrDefault(r => (string)r.Tag == _recent[0].Kind) ?? _kinds[0]).IsChecked = true;
         Loaded += (_, _) => _target.Focus();
     }
 
@@ -107,9 +148,51 @@ sealed class RunDialog : Window
         _browse.Visibility = kind is RunKind.Program or RunKind.Folder ? Visibility.Visible : Visibility.Collapsed;
         _argsPanel.Visibility = kind == RunKind.Program ? Visibility.Visible : Visibility.Collapsed;
         _target.ItemsSource = _recent.Where(r => r.Kind == kind).Select(r => r.Target).Distinct().ToList();
+        if (_filling) return;
         var last = _recent.FirstOrDefault(r => r.Kind == kind);
         _target.Text = last?.Target ?? "";
         _args.Text = last?.Arguments ?? "";
+    }
+
+    void Fill(string kind, string target, string? arguments)
+    {
+        _filling = true;
+        (_kinds.FirstOrDefault(r => (string)r.Tag == kind) ?? _kinds[0]).IsChecked = true;
+        _filling = false;
+        _target.Text = target;
+        _args.Text = arguments ?? "";
+    }
+
+    void RefreshSaved(SavedRun? select = null)
+    {
+        _saved.ItemsSource = null;
+        _saved.ItemsSource = _settings.SavedRuns;
+        if (select is not null) _saved.SelectedItem = select;
+    }
+
+    void SaveCurrent()
+    {
+        var target = _target.Text.Trim();
+        if (target.Length == 0)
+        {
+            Dialogs.Info("اكتب أولاً العنوان أو المسار أو الأمر، ثم احفظه.");
+            _target.Focus();
+            return;
+        }
+        var kind = Kind;
+        var args = kind == RunKind.Program && _args.Text.Trim().Length > 0 ? _args.Text.Trim() : null;
+        var existing = _settings.SavedRuns.FirstOrDefault(r => r.Kind == kind && r.Target == target && r.Arguments == args);
+        var suggested = existing?.Name ?? (kind is RunKind.Program or RunKind.Folder ? System.IO.Path.GetFileNameWithoutExtension(target.TrimEnd('\\', '/')) : "");
+        var name = Dialogs.Ask(this, "حفظ الأمر", "اسم يظهر في القائمة (مثلاً: درس Word، موقع التمارين):", suggested);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        if (existing is null)
+        {
+            existing = new SavedRun { Kind = kind, Target = target, Arguments = args };
+            _settings.SavedRuns.Add(existing);
+        }
+        existing.Name = name!.Trim();
+        _settings.Save();
+        RefreshSaved(existing);
     }
 
     /// <summary>Browses the teacher PC: fine when the students have the same path (same software image).</summary>
@@ -127,9 +210,9 @@ sealed class RunDialog : Window
         }
     }
 
-    public static RunPayload? Ask(Window owner, List<RunPayload> recent, string targets)
+    public static RunPayload? Ask(Window owner, TeacherSettings settings, string targets)
     {
-        var dlg = new RunDialog(owner, recent, targets);
+        var dlg = new RunDialog(owner, settings, targets);
         if (dlg.ShowDialog() != true) return null;
         return new RunPayload
         {

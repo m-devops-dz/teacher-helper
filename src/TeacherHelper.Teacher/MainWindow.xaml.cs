@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using TeacherHelper.Shared;
 
 namespace TeacherHelper.Teacher;
@@ -25,6 +27,27 @@ public partial class MainWindow : Window
         UpdateHints();
         UpdateButtons();
         StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) _shownState = WindowState; };
+
+        _gridTile = StudentList.ItemTemplate;
+        _hoverTimer.Tick += (_, _) => ShowHover();
+        _ctl.ClassesChanged += RefreshClassBox;
+        _ctl.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(TeacherController.CurrentClass) or nameof(TeacherController.ClassChoice)) RefreshClassBox();
+        };
+        _ctl.Students.CollectionChanged += (_, _) => RoomPanel?.InvalidateVisual();
+        _ctl.MultiseatRestartSuggested += pcs => Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            var names = string.Join("، ", pcs.Select(p => p.PcName));
+            if (Dialogs.Confirm($"انتهى تحديث برنامج التلميذ على حواسيب متعددة المقاعد: {names}.\n\n" +
+                                "البرنامج يعمل الآن في مقعد واحد فقط من كل حاسوب، ويعود إلى المقاعد الأخرى بعد إعادة تشغيل الحاسوب " +
+                                "أو عندما يسجّل تلاميذها الخروج ثم الدخول من جديد (إيقاف المقاعد وتشغيلها في MultiSeat لا يكفي).\n\n" +
+                                (_ctl.Quiz is null ? "" : "تنبيه: اختبار جارٍ الآن. يتوقف عند إعادة التشغيل ثم يعود إلى كل مقعد بالإجابات التي وصلتك.\n\n") +
+                                "هل تريد إعادة تشغيل هذه الحواسيب الآن؟ (سيُغلق كل ما هو مفتوح عليها في كل المقاعد)"))
+                await _ctl.PowerAsync(pcs, PowerAction.Restart);
+        }));
+        RefreshClassBox();
+        ApplyView();
 
         // Files dropped on the window: send them to the selected PCs (or the class).
         AllowDrop = true;
@@ -124,7 +147,7 @@ public partial class MainWindow : Window
     async void Run_Click(object sender, RoutedEventArgs e)
     {
         var targets = Targets();
-        var run = RunDialog.Ask(this, _ctl.Settings.RecentRuns, TargetDescription());
+        var run = RunDialog.Ask(this, _ctl.Settings, TargetDescription());
         if (run is not null) await _ctl.RunAsync(targets, run);
     }
 
@@ -280,6 +303,236 @@ public partial class MainWindow : Window
 
     void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings();
 
+    // ---------------------------------------------------------------- groups
+
+    void Classes_Click(object sender, RoutedEventArgs e) => ClassesWindow.Open(this, _ctl, Targets(), TargetDescription());
+
+    /// <summary>The group in the lab now; without one, the teacher picks (or creates) it first.</summary>
+    void Attendance_Click(object sender, RoutedEventArgs e)
+    {
+        var cls = _ctl.CurrentClass;
+        if (cls is null)
+        {
+            if (_ctl.Settings.Classes.Count == 0)
+            {
+                Dialogs.Info("لا يوجد أي فوج بعد.\n\nأنشئ الفوج (مثلاً 1ع5 فوج2) وسجّل تلاميذه: زر الأفواج في الشريط الجانبي ← فوج جديد ← تسجيل التلاميذ من حواسيبهم.");
+                ClassesWindow.Open(this, _ctl, Targets(), TargetDescription());
+                return;
+            }
+            Dialogs.Info("لا يوجد فوج في هذا التوقيت: اختر الفوج من القائمة «الفوج» فوق الحواسيب ثم اضغط «الحضور».");
+            ClassBox.IsDropDownOpen = true;
+            return;
+        }
+        AttendanceWindow.Open(this, _ctl, cls);
+    }
+
+    void Seat_Click(object sender, RoutedEventArgs e)
+    {
+        if (StudentList.SelectedItem is StudentItem item) SeatDialog.Open(this, _ctl, item);
+    }
+
+    bool _fillingClassBox;
+
+    /// <summary>"By the timetable (now: 1ع5 فوج2)", each group, "no group".</summary>
+    void RefreshClassBox()
+    {
+        _fillingClassBox = true;
+        ClassBox.Items.Clear();
+        var auto = _ctl.ClassChoice is null && _ctl.CurrentClass is { } now ? "حسب التوقيت: " + now.Name : "حسب التوقيت";
+        ClassBox.Items.Add(new ComboBoxItem { Content = auto, Tag = null });
+        foreach (var c in _ctl.Settings.Classes) ClassBox.Items.Add(new ComboBoxItem { Content = c.Name, Tag = c.Id, ToolTip = c.Label });
+        ClassBox.Items.Add(new ComboBoxItem { Content = "بدون فوج (أسماء الحواسيب)", Tag = "" });
+        var choice = _ctl.ClassChoice;
+        ClassBox.SelectedItem = ClassBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == choice) ?? ClassBox.Items[0];
+        _fillingClassBox = false;
+    }
+
+    void ClassBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingClassBox || ClassBox.SelectedItem is not ComboBoxItem item) return;
+        var choice = (string?)item.Tag;
+        // After the selection change: the list is rebuilt when the group changes.
+        Dispatcher.BeginInvoke(new Action(() => _ctl.ClassChoice = choice));
+    }
+
+    // ---------------------------------------------------------------- room plan
+
+    readonly DataTemplate _gridTile;
+
+    RoomPanel? RoomPanel => FindChild<RoomPanel>(StudentList);
+
+    static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T t) return t;
+            if (FindChild<T>(child) is { } found) return found;
+        }
+        return null;
+    }
+
+    void ApplyView()
+    {
+        bool room = _ctl.RoomView;
+        StudentList.ItemsPanel = (ItemsPanelTemplate)FindResource(room ? "RoomPanel" : "GridPanel");
+        StudentList.ItemTemplate = room ? (DataTemplate)FindResource("RoomTile") : _gridTile;
+        // The plan fits the visible area; the rows of tiles scroll.
+        ScrollViewer.SetVerticalScrollBarVisibility(StudentList, room ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+        ZoomPanel.Visibility = SortPanel.Visibility = room ? Visibility.Collapsed : Visibility.Visible;
+        EditRoomButton.Visibility = RoomShapeButton.Visibility = FrontLabel.Visibility = room ? Visibility.Visible : Visibility.Collapsed;
+        StudentList.Padding = room ? new Thickness(8, 0, 8, 20) : new Thickness(8, 0, 8, 0);
+        RoomButton.Content = room ? "عرض صفوف" : "مخطط القاعة";
+        if (!room) _ctl.RoomEditing = false;
+        EditRoomButton.Content = _ctl.RoomEditing ? "✓ إنهاء التحريك" : "تحريك الحواسيب";
+        EditRoomButton.FontWeight = _ctl.RoomEditing ? FontWeights.Bold : FontWeights.Normal;
+    }
+
+    void RoomView_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_ctl.RoomView && _ctl.Settings.Room is null && !RoomShapeDialog.Open(this, _ctl)) return;
+        _ctl.RoomView = !_ctl.RoomView;
+        ApplyView();
+    }
+
+    void EditRoom_Click(object sender, RoutedEventArgs e)
+    {
+        _ctl.RoomEditing = !_ctl.RoomEditing;
+        if (_ctl.RoomEditing) StudentList.UnselectAll();
+        else _ctl.SaveRoomPositions();
+        ApplyView();
+    }
+
+    void RoomShape_Click(object sender, RoutedEventArgs e)
+    {
+        if (!RoomShapeDialog.Open(this, _ctl)) return;
+        RoomPanel?.InvalidateMeasure();
+        RoomPanel?.InvalidateVisual();
+    }
+
+    StudentItem? _dragged;
+    ListBoxItem? _draggedTile;
+    Point _dragStart;
+    double _dragX, _dragY;
+
+    /// <summary>Moving PCs on the plan: the tile follows the mouse in half-tile steps.</summary>
+    void StudentList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_ctl.RoomView || !_ctl.RoomEditing || RoomPanel is not { } panel) return;
+        e.Handled = true; // no selection while moving
+        if (ItemsControl.ContainerFromElement(StudentList, (DependencyObject)e.OriginalSource) is not ListBoxItem tile
+            || tile.DataContext is not StudentItem item) return;
+        HideHover();
+        _dragged = item;
+        _draggedTile = tile;
+        _dragStart = e.GetPosition(panel);
+        _dragX = item.RoomX ?? Math.Floor(panel.ToPlace(_dragStart).X);
+        _dragY = item.RoomY ?? Math.Floor(panel.ToPlace(_dragStart).Y);
+        Panel.SetZIndex(tile, 10);
+        panel.Frozen = true;
+        StudentList.CaptureMouse();
+    }
+
+    void StudentList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragged is null || RoomPanel is not { } panel) return;
+        var p = e.GetPosition(panel);
+        _dragged.RoomX = Math.Max(0, Snap(_dragX + (p.X - _dragStart.X) / panel.CellWidth));
+        _dragged.RoomY = Math.Max(0, Snap(_dragY + (p.Y - _dragStart.Y) / panel.CellHeight));
+        panel.InvalidateArrange();
+        panel.InvalidateVisual();
+    }
+
+    static double Snap(double v) => Math.Round(v * 2) / 2;
+
+    void StudentList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_dragged is null) return;
+        e.Handled = true;
+        EndDrag(drop: true);
+    }
+
+    void StudentList_LostMouseCapture(object sender, MouseEventArgs e) => EndDrag(drop: true);
+
+    /// <summary>
+    /// Dropped near a place of the room shape: exactly on it. Dropped on another PC: the two swap places.
+    /// </summary>
+    void EndDrag(bool drop)
+    {
+        var item = _dragged;
+        if (item is null) return;
+        _dragged = null;
+        if (StudentList.IsMouseCaptured) StudentList.ReleaseMouseCapture();
+        if (_draggedTile is not null) Panel.SetZIndex(_draggedTile, 0);
+        _draggedTile = null;
+
+        if (drop && item.RoomX is { } x && item.RoomY is { } y)
+        {
+            var place = _ctl.Settings.Room?.Places
+                .OrderBy(p => Math.Abs(p.X - x) + Math.Abs(p.Y - y))
+                .FirstOrDefault(p => Math.Abs(p.X - x) <= 0.5 && Math.Abs(p.Y - y) <= 0.5);
+            if (place is not null)
+            {
+                x = place.X;
+                y = place.Y;
+            }
+            var other = _ctl.Students.FirstOrDefault(s => s != item && s.RoomX is { } ox && s.RoomY is { } oy && Math.Abs(ox - x) < 0.75 && Math.Abs(oy - y) < 0.75);
+            if (other is not null)
+            {
+                x = other.RoomX!.Value;
+                y = other.RoomY!.Value;
+                other.RoomX = _dragX;
+                other.RoomY = _dragY;
+            }
+            item.RoomX = x;
+            item.RoomY = y;
+        }
+        _ctl.SaveRoomPositions();
+        if (RoomPanel is { } panel)
+        {
+            panel.Frozen = false;
+            panel.InvalidateMeasure();
+            panel.InvalidateVisual();
+        }
+    }
+
+    // ---------------------------------------------------------------- big picture under the mouse
+
+    readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    StudentItem? _hovered;
+
+    void Tile_MouseEnter(object sender, MouseEventArgs e)
+    {
+        if (_dragged is not null || (sender as ListBoxItem)?.DataContext is not StudentItem item) return;
+        _hovered = item;
+        HoverPopup.IsOpen = false;
+        _hoverTimer.Stop();
+        _hoverTimer.Start();
+    }
+
+    void Tile_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if ((sender as ListBoxItem)?.DataContext == _hovered) HideHover();
+    }
+
+    void ShowHover()
+    {
+        _hoverTimer.Stop();
+        if (_hovered is not { } item || _dragged is not null || !IsActive) return;
+        HoverPopup.DataContext = item;
+        HoverImage.Visibility = item.ShowThumbnail ? Visibility.Visible : Visibility.Collapsed;
+        HoverPopup.IsOpen = true;
+        _ctl.Preview(item); // a sharper picture every second while the mouse stays here
+    }
+
+    void HideHover()
+    {
+        _hoverTimer.Stop();
+        _hovered = null;
+        HoverPopup.IsOpen = false;
+        _ctl.Preview(null);
+    }
+
     void NetworkTest_Click(object sender, RoutedEventArgs e) => NetworkTestWindow.Open(this, _ctl);
 
     async void UpgradeStudents_Click(object sender, RoutedEventArgs e)
@@ -319,7 +572,7 @@ public partial class MainWindow : Window
     void OpenSettings()
     {
         var win = new SettingsWindow(_ctl) { Owner = this };
-        win.ShowDialog();
+        if (win.ShowDialog() == true && win.NeedsRestart) RequestExit(restart: true);
     }
 
     void About_Click(object sender, RoutedEventArgs e)
@@ -339,7 +592,7 @@ public partial class MainWindow : Window
     /// <summary>Clicking the empty area clears the selection (back to "whole class").</summary>
     void StudentList_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is ScrollViewer || e.OriginalSource is WrapPanel) StudentList.UnselectAll();
+        if (e.OriginalSource is ScrollViewer || e.OriginalSource is WrapPanel || e.OriginalSource is RoomPanel) StudentList.UnselectAll();
     }
 
     void ZoomIn_Click(object sender, RoutedEventArgs e) => _ctl.TileWidth += 30;
@@ -382,11 +635,15 @@ public partial class MainWindow : Window
     public event Action? HiddenToTray;
 
     /// <summary>Really close (tray "Exit" / "Restart", Windows shutting down); asks first if PCs are locked.</summary>
-    public void RequestExit()
+    public void RequestExit(bool restart = false)
     {
         _exitRequested = true;
+        RestartRequested = restart;
         Close();
     }
+
+    /// <summary>The program starts again once this window has closed.</summary>
+    public bool RestartRequested { get; private set; }
 
     bool _exitRequested;
 
@@ -415,6 +672,7 @@ public partial class MainWindow : Window
         if (answer == MessageBoxResult.Cancel)
         {
             _exitRequested = false;
+            RestartRequested = false;
             return;
         }
 

@@ -66,6 +66,9 @@ Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; No "Switch user" on the Ctrl+Alt+Del screen or in the Start menu. Machine-wide, so the installer sets it (the agent
 ; is not elevated); left alone when the administrator already chose a value, removed on uninstall otherwise.
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"; ValueType: dword; ValueName: "HideFastUserSwitching"; ValueData: 1; Flags: uninsdeletevalue; Check: not HideFastUserSwitchingSet
+; The agent at every sign-in, in every session: the seats of a multiseat PC too (the task's logon trigger is skipped
+; while another seat's agent runs). Windows starts it, without elevation; the task's administrator agent wins (App.TakeInstance).
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "TeacherHelper Student"; ValueData: """{app}\TeacherHelper.Student.exe"" --logon"; Flags: uninsdeletevalue
 
 [Run]
 ; One rule for the agent: discovery beacons (UDP 47700) and the class-wide screen stream (multicast UDP 47710).
@@ -75,12 +78,18 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""T
 Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--register-task"; StatusMsg: "تسجيل التشغيل التلقائي..."; Flags: waituntilterminated
 ; Disabled during an upgrade (PrepareToInstall); re-registering enables it, this covers a failed registration.
 Filename: "{sys}\schtasks.exe"; Parameters: "/Change /TN ""TeacherHelper Student"" /ENABLE"; Flags: runhidden
-; Start the agent right away (no "Finish" page to click), through the task so it runs as the signed-in user, not elevated.
-Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN ""TeacherHelper Student"""; Flags: runhidden
+; Start the agent right away (no "Finish" page to click), in the session that runs this setup: the administrator seat for
+; a remote update (the agent that started the setup), the person who installed it otherwise ("original user": not
+; elevated; for an administrator account the task's elevated agent replaces it within a minute). Not "schtasks /Run":
+; on a multiseat PC Windows may run it in another seat's session, and that instance keeps the task from restarting
+; the administrator seat's agent.
+Filename: "{app}\TeacherHelper.Student.exe"; Flags: nowait runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Student"" /F"; Flags: runhidden; RunOnceId: "DeleteTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Policies"" /F"; Flags: runhidden; RunOnceId: "DeletePolicyTask"
+; Versions 1.3.5-1.3.7 only (removed on install since); kept for PCs uninstalled straight from those versions.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Sessions"" /F"; Flags: runhidden; RunOnceId: "DeleteSessionsTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Upgrade"" /F"; Flags: runhidden; RunOnceId: "DeleteUpgradeTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Input"" /F"; Flags: runhidden; RunOnceId: "DeleteInputTask"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM TeacherHelper.Student.exe"; Flags: runhidden; RunOnceId: "KillAgent"

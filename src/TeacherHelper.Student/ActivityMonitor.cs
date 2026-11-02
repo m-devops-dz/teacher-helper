@@ -7,17 +7,19 @@ namespace TeacherHelper.Student;
 
 /// <summary>
 /// Tells the teacher how long the student has not touched the keyboard or mouse and which program is in front,
-/// so a student who is stuck or off task shows on the teacher's screen. Checked every 30 s, sent only when the
-/// idle time crosses a step (1, 3, 5, 10, 20 min) or the program changes: almost nothing on the Wi-Fi.
+/// so a student who is stuck or off task shows on the teacher's screen; also when nobody sees this session (a stopped
+/// multiseat seat). Checked every 10 s, sent only when the idle time crosses a step (1, 3, 5, 10, 20 min), the program
+/// changes or the seat stops / starts: almost nothing on the Wi-Fi.
 /// </summary>
 sealed class ActivityMonitor
 {
     static readonly int[] IdleSteps = { 60, 180, 300, 600, 1200 };
 
     readonly Action<ActivityPayload> _send;
-    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(30) };
+    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(10) };
     int _lastStep = -1;
     string? _lastApp;
+    bool _lastDisconnected;
 
     public ActivityMonitor(Action<ActivityPayload> send)
     {
@@ -36,11 +38,14 @@ sealed class ActivityMonitor
         {
             int idle = IdleSeconds();
             int step = IdleSteps.Count(s => idle >= s);
-            var app = ForegroundApp();
-            if (!force && step == _lastStep && app == _lastApp) return;
+            bool disconnected = ShellLauncher.SessionDisconnected;
+            var app = disconnected ? null : ForegroundApp();
+            if (!force && step == _lastStep && app == _lastApp && disconnected == _lastDisconnected) return;
+            if (disconnected != _lastDisconnected) Log.Info(disconnected ? "Session disconnected (seat stopped)" : "Session connected again");
             _lastStep = step;
             _lastApp = app;
-            _send(new ActivityPayload { IdleSeconds = idle, ForegroundApp = app });
+            _lastDisconnected = disconnected;
+            _send(new ActivityPayload { IdleSeconds = idle, ForegroundApp = app, Disconnected = disconnected });
         }
         catch (Exception ex)
         {

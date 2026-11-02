@@ -374,7 +374,7 @@ public sealed class QuizSession
         p.ClassName = Setup.ClassName;
         p.Group = Setup.Group;
         p.FontPercent = Setup.FontPercent;
-        p.Name = row.Name;
+        p.Name = row.Name ?? row.Pc.StudentNames; // the group's registered names, still to confirm
         p.SecondsLeft = SecondsLeft;
         foreach (var a in row.Answers)
         {

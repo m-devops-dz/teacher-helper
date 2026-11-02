@@ -83,8 +83,7 @@ sealed class StudentViewer
     void EnsureListener()
     {
         if (_listener is not null) return;
-        _listener = new TcpListener(IPAddress.Any, Ports.View);
-        _listener.Start();
+        _listener = NetUtil.Listen(Ports.View);
         _ = Task.Run(AcceptLoopAsync);
     }
 

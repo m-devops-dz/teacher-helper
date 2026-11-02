@@ -33,7 +33,8 @@ public partial class App : Application
             return;
         }
 
-        if (!TakeInstance(waitForOld: e.Args.Contains(RestartArg)))
+        bool restarted = e.Args.Contains(RestartArg);
+        if (!TakeInstance(waitForOld: restarted))
         {
             Shutdown();
             return;
@@ -49,7 +50,8 @@ public partial class App : Application
         Exit += (_, _) => controller.Shutdown(); // never leave ffmpeg capturing the screen
         try
         {
-            controller.Start();
+            // Restarted: the old copy may still be letting go of the port for a moment.
+            controller.Start(portWait: restarted ? TimeSpan.FromSeconds(15) : TimeSpan.Zero);
         }
         catch (SocketException ex)
         {
@@ -61,20 +63,15 @@ public partial class App : Application
         var window = new MainWindow(controller);
         MainWindow = window;
 
-        bool restart = false;
         _tray = new TeacherTray();
         _tray.OpenRequested += window.ShowDashboard;
-        _tray.ExitRequested += window.RequestExit;
-        _tray.RestartRequested += () =>
-        {
-            restart = true;
-            window.RequestExit();
-        };
+        _tray.ExitRequested += () => window.RequestExit();
+        _tray.RestartRequested += () => window.RequestExit(restart: true);
         window.HiddenToTray += _tray.ShowHiddenHint;
         window.Closed += (_, _) =>
         {
             _tray.Dispose();
-            if (restart) StartAgain();
+            if (window.RestartRequested) StartAgain();
             Shutdown();
         };
         controller.PropertyChanged += (_, args) =>
@@ -130,13 +127,17 @@ public partial class App : Application
         thread.Start();
     }
 
-    /// <summary>The new copy waits for this one to leave (port, mutex) before starting.</summary>
+    /// <summary>
+    /// The new copy waits for this one to leave (port, mutex) before starting. Started through the shell so it
+    /// inherits none of our handles: with UseShellExecute = false it got a copy of our listening socket, kept port
+    /// 47701 taken after we left, and could not open it itself ("only one usage of each socket address").
+    /// </summary>
     static void StartAgain()
     {
         try
         {
             Log.Info("Restarting the teacher program");
-            Process.Start(new ProcessStartInfo(Assembly.GetEntryAssembly()!.Location, RestartArg) { UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(Assembly.GetEntryAssembly()!.Location, RestartArg) { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex)
         {

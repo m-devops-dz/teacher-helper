@@ -176,7 +176,7 @@ sealed class TeacherLink
 
             // Wait for a fresh beacon in case the teacher moved to another IP.
             if (_fixedHost is null) _discovered = null;
-            // Turned away: try again rarely, the teacher only needs to keep seeing the tile.
+            // Turned away: try again rarely, the teacher only needs to keep seeing the tile (or the seat is taken).
             for (int waited = 0; waited < (rejected ? 30000 : 2000) && !_retryNow; waited += 500)
                 await Task.Delay(500);
             _retryNow = false;
@@ -206,7 +206,10 @@ sealed class TeacherLink
         }
     }
 
-    /// <summary>Runs one connection until it fails; returns false if the teacher refused our class password.</summary>
+    /// <summary>
+    /// Runs one connection until it fails; returns false when the teacher turned us away (another class password, or
+    /// another seat of this PC already connected with the same account): then it is tried again only every 30 s.
+    /// </summary>
     async Task<bool> RunSessionAsync(IPAddress host, int port)
     {
         using var tcp = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
@@ -251,6 +254,11 @@ sealed class TeacherLink
             {
                 await ch.SendAsync(MsgType.Pong);
                 continue;
+            }
+            if (env.T == MsgType.Duplicate)
+            {
+                Log.Info("Another seat of this PC is connected with the same Windows account; trying again later");
+                return false;
             }
             _ = _ui.InvokeAsync(() => CommandReceived?.Invoke(env));
         }

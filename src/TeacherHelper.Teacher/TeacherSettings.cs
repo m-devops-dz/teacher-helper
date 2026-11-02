@@ -6,10 +6,29 @@ public sealed class KnownStudent
 {
     public string PcName { get; set; } = "";
     public string? Mac { get; set; }
+
+    /// <summary>Multiseat PC: the Windows user of this seat (null = the whole PC), see <see cref="StudentItem.Seat"/>.</summary>
+    public string? Seat { get; set; }
     public DateTime? LastSeen { get; set; }
     public string? Alias { get; set; }
     public string? LastIp { get; set; }
     public string? LastUser { get; set; }
+
+    /// <summary>Place on the room plan, in tiles (null: not placed yet).</summary>
+    public double? RoomX { get; set; }
+    public double? RoomY { get; set; }
+}
+
+/// <summary>A website / program / folder / command the teacher keeps in the "Run" dialog, under a name.</summary>
+public sealed class SavedRun
+{
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = RunKind.Website;
+    public string Target { get; set; } = "";
+    public string? Arguments { get; set; }
+
+    [System.Web.Script.Serialization.ScriptIgnore]
+    public string Label => Name + "   —   " + Target + (string.IsNullOrEmpty(Arguments) ? "" : " " + Arguments);
 }
 
 /// <summary>Screen-sharing quality. Static screens (slides, code) use far less than the bitrate cap.</summary>
@@ -63,8 +82,14 @@ public sealed class TeacherSettings
 
     public static readonly int[] FpsChoices = { 5, 10, 15, 20, 25, 30 };
 
-    /// <summary>One copy of the stream for the whole class; PCs that do not receive it switch to unicast.</summary>
-    public bool Multicast { get; set; } = true;
+    /// <summary>
+    /// One copy of the stream for the whole class; PCs that do not receive it switch to unicast. Off by default:
+    /// many Wi-Fi access points send multicast so slowly that the shared screen becomes unusable.
+    /// </summary>
+    public bool Multicast { get; set; }
+
+    /// <summary>Set once <see cref="Multicast"/> follows the new default (off); before 1.3.2 it was on by default.</summary>
+    public bool MulticastReviewed { get; set; }
 
     /// <summary>Encoder / capture method found to work on this PC (detected once, see <see cref="ScreenCaster"/>).</summary>
     public string? Encoder { get; set; }
@@ -114,11 +139,23 @@ public sealed class TeacherSettings
     /// <summary>Last things started with "Run" (newest first).</summary>
     public List<RunPayload> RecentRuns { get; set; } = new();
 
+    /// <summary>Commands saved by name in the "Run" dialog (kept until deleted).</summary>
+    public List<SavedRun> SavedRuns { get; set; } = new();
+
     /// <summary>Last destination used to send files (<see cref="FileDestination.Desktop"/> or a folder).</summary>
     public string FileDestination { get; set; } = Shared.FileDestination.Desktop;
     public bool FileOverwrite { get; set; }
 
     public List<KnownStudent> Students { get; set; } = new();
+
+    /// <summary>The teacher's groups: students, the PC each one sits at, weekly hours, attendance.</summary>
+    public List<SchoolClass> Classes { get; set; } = new();
+
+    /// <summary>Shape of the lab (null: never set up).</summary>
+    public RoomLayout? Room { get; set; }
+
+    /// <summary>The dashboard shows the room plan instead of the tiles in rows.</summary>
+    public bool RoomView { get; set; }
 
     [System.Web.Script.Serialization.ScriptIgnore]
     public StreamPreset Preset => Presets.FirstOrDefault(p => p.Key == StreamQuality) ?? Presets[1];
@@ -136,6 +173,12 @@ public sealed class TeacherSettings
         var s = JsonFile.Load<TeacherSettings>(FilePath);
         // First run: take the class password written by the installer.
         s.ClassPassword ??= ClassFile.Load().ClassPassword;
+        if (!s.MulticastReviewed)
+        {
+            // Older versions turned multicast on for everybody: start once from the new default (off).
+            s.Multicast = false;
+            s.MulticastReviewed = true;
+        }
         return s;
     }
 

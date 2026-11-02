@@ -14,6 +14,67 @@ static class ShellLauncher
 {
     public static bool IsElevated { get; } = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
 
+    /// <summary>
+    /// The user signed in to this Windows session (the seat), which is not always the account this process runs as:
+    /// on a multiseat PC an agent started "as administrator" on seat1 runs as the admin account. Falls back to the
+    /// process's own account.
+    /// </summary>
+    public static string SessionUser
+    {
+        get
+        {
+            try
+            {
+                if (WTSQuerySessionInformation(IntPtr.Zero, -1, WtsUserName, out var buffer, out _) && buffer != IntPtr.Zero)
+                {
+                    try
+                    {
+                        var name = Marshal.PtrToStringUni(buffer);
+                        if (!string.IsNullOrWhiteSpace(name)) return name!;
+                    }
+                    finally
+                    {
+                        WTSFreeMemory(buffer);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"Session user unknown: {ex.Message}");
+            }
+            return Environment.UserName;
+        }
+    }
+
+    /// <summary>
+    /// Nobody sees this session: a multiseat seat that was stopped (MultiSeat disconnects it, programs keep running),
+    /// or a user switched away. Nothing can be captured from its screen then.
+    /// </summary>
+    public static bool SessionDisconnected
+    {
+        get
+        {
+            try
+            {
+                if (!WTSQuerySessionInformation(IntPtr.Zero, -1, WtsConnectState, out var buffer, out _) || buffer == IntPtr.Zero) return false;
+                try { return Marshal.ReadInt32(buffer) == WtsDisconnected; }
+                finally { WTSFreeMemory(buffer); }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
+    const int WtsUserName = 5, WtsConnectState = 8, WtsDisconnected = 4;
+
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
+
+    [DllImport("wtsapi32.dll")]
+    static extern void WTSFreeMemory(IntPtr memory);
+
     /// <summary>Like ShellExecute; as the normal user when possible, else (no Explorer running) as this process.</summary>
     public static void Open(string file, string? arguments = null, string? directory = null)
     {

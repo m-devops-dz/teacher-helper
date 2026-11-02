@@ -46,6 +46,12 @@ public static class MsgType
     /// <summary>Teacher -> student, instead of a session: the hello was not signed with the teacher's class password.</summary>
     public const string Denied = "denied";
 
+    /// <summary>
+    /// Teacher -> student, then the connection is closed: another seat of this PC signed in with the same Windows
+    /// account is already connected (multiseat). The student tries again rarely.
+    /// </summary>
+    public const string Duplicate = "duplicate";
+
     // Teacher -> student
     public const string Lock = "lock";
     public const string Unlock = "unlock";
@@ -72,6 +78,10 @@ public static class MsgType
     public const string NetTest = "netTest";
     public const string Upgrade = "upgrade";
 
+    /// <summary>Ask the students at this PC to type their names (a class is being registered), and close that page.</summary>
+    public const string RegisterStart = "registerStart";
+    public const string RegisterStop = "registerStop";
+
     // Student -> teacher
     public const string Status = "status";
     public const string Result = "result";
@@ -84,6 +94,9 @@ public static class MsgType
     public const string WifiEvent = "wifiEvent";
     public const string Activity = "activity";
     public const string NetTestResult = "netTestResult";
+
+    /// <summary>The names typed at this PC (one or two students).</summary>
+    public const string RegisterNames = "registerNames";
 
     // Both ways: the student raises / lowers its hand, the teacher lowers it ("helped").
     public const string HelpRequest = "help";
@@ -137,6 +150,13 @@ public sealed class HelloPayload
     public string Mac { get; set; } = "";
     public string Version { get; set; } = "";
     public StudentState State { get; set; } = new();
+
+    /// <summary>
+    /// Windows session (one per seat) and process of the agent; 0 from agents before 1.3.8. Not an identity (both
+    /// change at every sign-in): they tell a reconnecting agent from another seat that uses the same account.
+    /// </summary>
+    public int Session { get; set; }
+    public int Pid { get; set; }
 }
 
 public sealed class LockPayload
@@ -325,6 +345,9 @@ public sealed class ActivityPayload
 
     /// <summary>Process name and window title of the window in front.</summary>
     public string? ForegroundApp { get; set; }
+
+    /// <summary>Nobody sees this session: a stopped multiseat seat (disconnected, its programs still run).</summary>
+    public bool Disconnected { get; set; }
 }
 
 /// <summary>The teacher watches one student's screen: the student connects to <see cref="Host"/>:<see cref="Port"/>.</summary>
@@ -503,6 +526,35 @@ public sealed class QuizFontPayload
 {
     public string QuizId { get; set; } = "";
     public int FontPercent { get; set; } = 100;
+}
+
+// ---------------------------------------------------------------- class registration
+
+/// <summary>Teacher -> student: show the "type your name" page. Agents older than 1.3.1 ignore it.</summary>
+public sealed class RegisterStartPayload
+{
+    public string Id { get; set; } = "";
+
+    /// <summary>"1ع5 فوج2", shown on top of the page.</summary>
+    public string ClassName { get; set; } = "";
+
+    /// <summary>Students who may share this PC (1 or 2).</summary>
+    public int MaxNames { get; set; } = 2;
+
+    /// <summary>Names already registered at this PC for that class (to correct them).</summary>
+    public List<string> Names { get; set; } = new();
+}
+
+public sealed class RegisterStopPayload
+{
+    public string Id { get; set; } = "";
+}
+
+/// <summary>Student -> teacher: who sits at this PC.</summary>
+public sealed class RegisterNamesPayload
+{
+    public string Id { get; set; } = "";
+    public List<string> Names { get; set; } = new();
 }
 
 public static class NetTestMode

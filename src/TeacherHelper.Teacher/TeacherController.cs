@@ -38,13 +38,16 @@ public sealed class TeacherController : ObservableObject
         {
             Insert(new StudentItem(known.PcName, known.Mac)
             {
-                Alias = known.Alias, Ip = known.LastIp, User = known.LastUser, LastSeen = known.LastSeen,
+                Seat = known.Seat, Alias = known.Alias, Ip = known.LastIp, User = known.LastUser, LastSeen = known.LastSeen,
+                RoomX = known.RoomX, RoomY = known.RoomY,
             });
         }
         _thumbWidth = ThumbWidth;
+        UpdateCurrentClass();
         _statusTimer.Tick += (_, _) =>
         {
             ExpireWrongPasswords();
+            UpdateCurrentClass();
             RefreshStatus();
         };
         // Zooming changes the tile size: ask for sharper / smaller thumbnails once the zoom settles.
@@ -154,17 +157,18 @@ public sealed class TeacherController : ObservableObject
         _ => "المعالج",
     };
 
-    public void Start()
+    /// <summary>Starts listening; <paramref name="portWait"/>: how long to retry while the port is still taken.</summary>
+    public void Start(TimeSpan portWait)
     {
+        RefreshStatus();
+        _statusTimer.Start();
+        _ = DetectHardwareAsync();
         _server = new ClassServer(Settings.ClassPassword ?? Defaults.ClassPassword, Settings.TeacherName, _ui);
         _server.SessionOpened += OnSessionOpened;
         _server.SessionClosed += OnSessionClosed;
         _server.WrongPassword += OnWrongPassword;
         _server.MessageReceived += OnMessage;
-        _server.Start();
-        RefreshStatus();
-        _statusTimer.Start();
-        _ = DetectHardwareAsync();
+        _server.Start(portWait);
     }
 
     public void Shutdown()
@@ -197,25 +201,43 @@ public sealed class TeacherController : ObservableObject
     {
         var hello = s.Hello;
         var mac = NormalizeMac(hello.Mac);
-        var item = Find(mac, hello.PcName);
+        var item = FindSeat(mac, hello.PcName, hello.User, out var seat);
+        if (item?.Session is { Closed: false } live && live != s && OtherSession(live.Hello, hello))
+        {
+            // Two seats of a multiseat PC signed in with the same Windows account: both would claim this tile and
+            // push each other off every 2 s. The one already here stays; the other is told to wait (30 s retries).
+            Log.Info($"{item.PcLabel}: session {hello.Session} uses the same account ({hello.User}) as session {live.Hello.Session}; turned away");
+            item.Note = DuplicateNotePrefix + $" ({hello.User}): " +
+                        "اجعل لكل مقعد حساباً خاصاً به، وإلا يظهر مقعد واحد فقط.";
+            item.DuplicateAt = DateTime.Now;
+            _ = TurnAwayAsync(s);
+            return;
+        }
         if (item is null)
         {
-            item = new StudentItem(hello.PcName, mac);
+            item = new StudentItem(hello.PcName, mac) { Seat = seat };
             Insert(item);
+            AutoPlace(item);
         }
         else
         {
             item.PcName = hello.PcName; // renamed PC: same MAC, new name
             item.Mac ??= mac;
         }
+        ApplyClassNames(item);
 
-        if (item.Session is { } old && old != s) old.Close();
+        if (item.Session is { } old && old != s)
+        {
+            Log.Info($"{item.PcLabel}: new connection from {hello.User} replaces the one from {old.Hello.User}");
+            old.Close();
+        }
         item.Session = s;
         item.Ip = s.RemoteIp.ToString();
         item.User = hello.User;
         item.Version = hello.Version;
         item.Note = null;
         item.WrongPasswordAt = null;
+        item.SeatStopped = false; // the agent reports it within 10 s (activity)
         CheckUpgrade(item);
         item.LastSeen = DateTime.Now;
         item.ApplyState(hello.State);
@@ -232,7 +254,7 @@ public sealed class TeacherController : ObservableObject
     {
         var mac = NormalizeMac(hello?.Mac);
         var name = string.IsNullOrWhiteSpace(hello?.PcName) ? ip.ToString() : hello!.PcName;
-        var item = Find(mac, name);
+        var item = (mac is null ? null : Students.FirstOrDefault(x => x.Mac == mac && SameUser(x.Seat, hello?.User))) ?? Find(mac, name);
         if (item is null)
         {
             item = new StudentItem(name, mac);
@@ -255,6 +277,12 @@ public sealed class TeacherController : ObservableObject
             item.WrongPasswordAt = null;
             if (item.Note == WrongPasswordNote) item.Note = null;
         }
+        // The seat with the same account retries every 30 s: no try for a while means it is gone.
+        foreach (var item in Students.Where(s => s.DuplicateAt is { } at && DateTime.Now - at > WrongPasswordExpiry))
+        {
+            item.DuplicateAt = null;
+            if (item.Note?.StartsWith(DuplicateNotePrefix) == true) item.Note = null;
+        }
     }
 
     /// <summary>
@@ -265,6 +293,68 @@ public sealed class TeacherController : ObservableObject
         (mac is null ? null : Students.FirstOrDefault(x => x.Mac == mac))
         ?? Students.FirstOrDefault(x => (x.Mac is null || mac is null) && x.PcName.Equals(pcName, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// Like <see cref="Find"/>, but a multiseat PC (one computer, several screens and keyboards, one Windows user per
+    /// seat, all with the same MAC) gets one tile per seat. A PC becomes multiseat when a second user connects while
+    /// the first one is still connected; from then on each user of that MAC is a seat of its own.
+    /// Returns null when a new tile is needed, with <paramref name="seat"/> the seat to give it.
+    /// </summary>
+    StudentItem? FindSeat(string? mac, string pcName, string? user, out string? seat)
+    {
+        seat = null;
+        user = string.IsNullOrWhiteSpace(user) ? null : user!.Trim();
+        var same = mac is null || user is null ? new List<StudentItem>() : Students.Where(x => x.Mac == mac).ToList();
+        if (same.Count == 0) return Find(mac, pcName);
+
+        var mine = same.FirstOrDefault(x => SameUser(x.Seat, user));
+        if (mine is not null) return mine;
+
+        var whole = same.FirstOrDefault(x => x.Seat is null);
+        if (whole is not null)
+        {
+            if (whole.Online && !string.IsNullOrWhiteSpace(whole.User) && !SameUser(whole.User, user))
+            {
+                // Another user is already connected from this PC: multiseat. The tile it had becomes that user's seat.
+                MakeSeat(whole, whole.User!.Trim());
+            }
+            else
+            {
+                if (same.Any(x => x.Seat is not null)) MakeSeat(whole, user!);
+                return whole;
+            }
+        }
+        seat = user;
+        return null;
+    }
+
+    const string DuplicateNotePrefix = "مقعدان على هذا الحاسوب يستعملان نفس حساب ويندوز";
+
+    /// <summary>Another Windows session than the connection already open (0 = an agent before 1.3.8: unknown).</summary>
+    static bool OtherSession(HelloPayload a, HelloPayload b) => a.Session != 0 && b.Session != 0 && a.Session != b.Session;
+
+    static async Task TurnAwayAsync(StudentSession s)
+    {
+        try { await s.SendAsync(MsgType.Duplicate); }
+        finally { s.Close(); }
+    }
+
+    static bool SameUser(string? a, string? b) =>
+        a is not null && b is not null && a.Trim().Equals(b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The whole-PC tile becomes one seat; the group students sitting at that PC follow it.</summary>
+    void MakeSeat(StudentItem item, string seat)
+    {
+        var oldKey = item.SeatKey;
+        var known = Settings.Students.FirstOrDefault(k => Same(k, item));
+        item.Seat = seat;
+        if (known is not null) known.Seat = seat;
+        foreach (var student in Settings.Classes.SelectMany(c => c.Students).Where(s => s.Seat == oldKey))
+            student.Seat = item.SeatKey;
+        Log.Info($"{item.PcName} ({item.Mac}) is a multiseat PC: seat {seat}");
+        Settings.Save();
+        ApplyClassNames(item);
+    }
+
     static string? NormalizeMac(string? mac)
     {
         var m = (mac ?? "").Trim().ToUpperInvariant().Replace(':', '-');
@@ -273,7 +363,7 @@ public sealed class TeacherController : ObservableObject
 
     static bool Same(KnownStudent k, StudentItem item) =>
         k.Mac is not null && item.Mac is not null
-            ? k.Mac == item.Mac
+            ? k.Mac == item.Mac && string.Equals(k.Seat, item.Seat, StringComparison.OrdinalIgnoreCase)
             : k.PcName.Equals(item.PcName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A PC that rebooted or lost Wi-Fi gets back the lock / screen share it should have.</summary>
@@ -294,7 +384,20 @@ public sealed class TeacherController : ObservableObject
 
         foreach (var offer in item.PendingFiles.Values.ToList())
             await SendOfferAsync(item, offer);
-        if (item.PendingUpgrade is { } upgrade) await SendUpgradeAsync(item, upgrade);
+        if (item.PendingUpgrade is { } upgrade)
+        {
+            if (OtherSeatUpgrading(item)) item.Progress = OtherSeatText;
+            else await SendUpgradeAsync(item, upgrade);
+        }
+        if (RegisterId is not null && _registerTargets.Contains(item)) await SendRegisterAsync(item);
+
+        // A seat of a multiseat PC that is taking the quiz, seen for the first time (or split from the PC's tile
+        // during the quiz): the teacher sent the quiz to that PC, so this seat gets it too.
+        if (Quiz is { } q && q.RowFor(item) is null && item.Mac is not null && q.Rows.Any(r => r.Pc.Mac == item.Mac))
+        {
+            Log.Info($"{item.PcLabel}: new seat of a PC taking the quiz; quiz sent to it too");
+            q.Report.Changed(q.AddRow(item));
+        }
 
         // Rebooted during the quiz: give it back with the answers already given.
         if (Quiz is { } quiz && quiz.RowFor(item) is { Submitted: false } row)
@@ -337,6 +440,7 @@ public sealed class TeacherController : ObservableObject
                     var activity = env.Data<ActivityPayload>();
                     item.IdleSeconds = activity.IdleSeconds;
                     item.ForegroundApp = activity.ForegroundApp;
+                    item.SeatStopped = activity.Disconnected;
                     break;
                 case MsgType.WifiNetworks:
                     WifiNetworksReceived?.Invoke(item, env.Data<WifiNetworksPayload>().Networks ?? new List<WifiNetwork>());
@@ -368,6 +472,9 @@ public sealed class TeacherController : ObservableObject
                     break;
                 case MsgType.FileProgress:
                     OnFileProgress(item, env.Data<FileProgressPayload>());
+                    break;
+                case MsgType.RegisterNames:
+                    OnRegisterNames(item, env.Data<RegisterNamesPayload>());
                     break;
                 case MsgType.QuizName:
                     var name = env.Data<QuizNamePayload>();
@@ -444,10 +551,13 @@ public sealed class TeacherController : ObservableObject
         }
         known.PcName = item.PcName;
         known.Mac = item.Mac;
+        known.Seat = item.Seat;
         known.Alias = item.Alias;
         known.LastIp = item.Ip;
         known.LastUser = item.User;
         known.LastSeen = item.LastSeen;
+        known.RoomX = item.RoomX;
+        known.RoomY = item.RoomY;
         Settings.Save();
     }
 
@@ -597,6 +707,238 @@ public sealed class TeacherController : ObservableObject
         Remember(item);
     }
 
+    // ---------------------------------------------------------------- groups: names on the tiles, attendance
+
+    SchoolClass? _currentClass;
+    string? _manualClassId;
+    DateTime _manualUntil;
+
+    /// <summary>The group in the lab now: the one the teacher picked, or the one whose hours are now.</summary>
+    public SchoolClass? CurrentClass { get => _currentClass; private set { if (Set(ref _currentClass, value)) Raise(nameof(ClassText)); } }
+
+    public string ClassText => CurrentClass is null ? "" : "الفوج: " + CurrentClass.Name;
+
+    /// <summary>Picked by the teacher: null = by the timetable, "" = no group. Kept until the lesson ends (2 h at most).</summary>
+    public string? ClassChoice
+    {
+        get => DateTime.Now < _manualUntil ? _manualClassId : null;
+        set
+        {
+            _manualClassId = value;
+            var cls = Settings.Classes.FirstOrDefault(c => c.Id == value);
+            var slot = cls?.Slots.FirstOrDefault(s => s.Contains(DateTime.Now));
+            _manualUntil = value is null ? DateTime.MinValue
+                : slot is not null && ClassSlot.TryParseTime(slot.To, out int to) ? DateTime.Today.AddMinutes(to)
+                : DateTime.Now.AddHours(2);
+            Raise(nameof(ClassChoice));
+            UpdateCurrentClass();
+        }
+    }
+
+    /// <summary>Raised when the groups were edited (names, hours, students), for the dashboard's list.</summary>
+    public event Action? ClassesChanged;
+
+    public void OnClassesChanged()
+    {
+        Settings.Save();
+        ClassesChanged?.Invoke();
+        UpdateCurrentClass(force: true);
+    }
+
+    void UpdateCurrentClass(bool force = false)
+    {
+        var now = DateTime.Now;
+        var choice = ClassChoice;
+        var cls = choice is not null
+            ? Settings.Classes.FirstOrDefault(c => c.Id == choice)
+            : Settings.Classes.FirstOrDefault(c => c.IsOnAt(now));
+        if (cls == CurrentClass && !force) return;
+        CurrentClass = cls;
+        foreach (var item in Students) ApplyClassNames(item);
+        Resort();
+    }
+
+    /// <summary>The students of the current group at this PC (absent ones left out once attendance was taken).</summary>
+    void ApplyClassNames(StudentItem item)
+    {
+        var cls = CurrentClass;
+        if (cls is null)
+        {
+            item.StudentNames = null;
+            return;
+        }
+        var here = cls.At(item.SeatKey, cls.CurrentRecord(DateTime.Now));
+        item.StudentNames = here.Count == 0 ? null : string.Join(" / ", here.Select(s => s.Name));
+    }
+
+    /// <summary>Saves the attendance of the lesson and the PCs the students sat at; the group becomes the current one.</summary>
+    public void SaveAttendance(SchoolClass cls, IEnumerable<ClassStudent> present)
+    {
+        var ids = new HashSet<string>(present.Select(s => s.Id));
+        var record = cls.CurrentRecord(DateTime.Now);
+        if (record is null)
+        {
+            record = new AttendanceRecord();
+            cls.Attendance.Add(record);
+        }
+        record.Present = cls.Students.Where(s => ids.Contains(s.Id)).Select(s => s.Id).ToList();
+        record.Absent = cls.Students.Where(s => !ids.Contains(s.Id)).Select(s => s.Id).ToList();
+        if (CurrentClass != cls) ClassChoice = cls.Id;
+        OnClassesChanged();
+        Activity = $"الحضور: {record.Present.Count} حاضر، {record.Absent.Count} غائب ({cls.Name})";
+    }
+
+    // ---------------------------------------------------------------- groups: registration on the student PCs
+
+    /// <summary>Registration going on (the "type your name" page is open on the PCs), or null.</summary>
+    public string? RegisterId { get; private set; }
+    public SchoolClass? RegisterClass { get; private set; }
+
+    /// <summary>A PC sent names (the PC, the names) — already saved in <see cref="RegisterClass"/>.</summary>
+    public event Action<StudentItem, List<string>>? RegisterNamesReceived;
+
+    /// <summary>PCs asked to register; those that were off get the page when they connect.</summary>
+    readonly HashSet<StudentItem> _registerTargets = new();
+
+    public async Task<int> StartRegisterAsync(SchoolClass cls, IReadOnlyList<StudentItem> targets)
+    {
+        RegisterId = Crypto.NewNonce();
+        RegisterClass = cls;
+        _registerTargets.Clear();
+        foreach (var t in targets) _registerTargets.Add(t);
+        var online = targets.Where(t => t.Online).ToList();
+        await Task.WhenAll(online.Select(SendRegisterAsync));
+        Activity = $"تسجيل التلاميذ ({cls.Name}) على {online.Count} حاسوب";
+        return online.Count;
+    }
+
+    Task<bool> SendRegisterAsync(StudentItem item) =>
+        RegisterId is not { } id || RegisterClass is not { } cls ? Task.FromResult(false)
+        : Send(item, MsgType.RegisterStart, new RegisterStartPayload
+        {
+            Id = id,
+            ClassName = cls.Name,
+            MaxNames = 2,
+            Names = cls.Students.Where(s => s.Seat == item.SeatKey).Select(s => s.Name).ToList(),
+        });
+
+    public async Task StopRegisterAsync()
+    {
+        var id = RegisterId;
+        if (id is null) return;
+        RegisterId = null;
+        RegisterClass = null;
+        _registerTargets.Clear();
+        await Task.WhenAll(Students.Where(s => s.Online).Select(s => Send(s, MsgType.RegisterStop, new RegisterStopPayload { Id = id })));
+    }
+
+    void OnRegisterNames(StudentItem item, RegisterNamesPayload p)
+    {
+        if (RegisterClass is not { } cls || p.Id != RegisterId) return;
+        var names = (p.Names ?? new List<string>()).Select(n => n.Trim()).Where(n => n.Length > 0).Take(4).ToList();
+        if (names.Count == 0) return;
+        _registerTargets.Remove(item); // answered: not asked again if it reconnects
+        // Students who left this PC for another one (or typed a name differently last time) stay in the group.
+        cls.Register(item.SeatKey, names);
+        if (CurrentClass != cls) ClassChoice = cls.Id;
+        OnClassesChanged();
+        RegisterNamesReceived?.Invoke(item, names);
+        Activity = $"{item.PcLabel}: {string.Join(" / ", names)}";
+    }
+
+    /// <summary>"PC-5 (طاولة 3)" for a seat, for lists and exports.</summary>
+    public string SeatName(string? seat)
+    {
+        if (seat is null) return "";
+        var item = Students.FirstOrDefault(s => s.SeatKey == seat);
+        return item?.PcLabel ?? (seat.StartsWith("pc:") ? seat.Substring(3) : seat);
+    }
+
+    // ---------------------------------------------------------------- room plan
+
+    /// <summary>New room shape: places for <paramref name="count"/> PCs; the PCs fill them in the current order.</summary>
+    public void SetRoomLayout(string shape, int count, bool placeAll)
+    {
+        var places = RoomShape.Generate(shape, count);
+        Settings.Room = new RoomLayout { Shape = shape, Count = count, Places = places };
+        if (placeAll)
+        {
+            foreach (var s in Students) s.RoomX = s.RoomY = null;
+            foreach (var s in Students) AutoPlace(s);
+        }
+        else
+        {
+            foreach (var s in Students.Where(s => s.RoomX is null)) AutoPlace(s);
+        }
+        SaveRoomPositions();
+    }
+
+    /// <summary>A PC without a place: the first free place of the plan, else a row under it.</summary>
+    void AutoPlace(StudentItem item)
+    {
+        if (Settings.Room is not { } room || item.RoomX is not null) return;
+        var free = room.Places.FirstOrDefault(p => !Students.Any(s => s != item && IsAt(s, p.X, p.Y)));
+        if (free is not null)
+        {
+            item.RoomX = free.X;
+            item.RoomY = free.Y;
+            return;
+        }
+        double y = Math.Max(room.Places.Count == 0 ? 0 : room.Places.Max(p => p.Y), Students.Where(s => s.RoomY is not null).Select(s => s.RoomY!.Value).DefaultIfEmpty(0).Max()) + 1.5;
+        double x = 0;
+        while (Students.Any(s => s != item && IsAt(s, x, y))) x++;
+        item.RoomX = x;
+        item.RoomY = y;
+    }
+
+    static bool IsAt(StudentItem s, double x, double y) =>
+        s.RoomX is { } sx && s.RoomY is { } sy && Math.Abs(sx - x) < 0.5 && Math.Abs(sy - y) < 0.5;
+
+    public void SaveRoomPositions()
+    {
+        foreach (var s in Students)
+        {
+            var known = Settings.Students.FirstOrDefault(k => Same(k, s));
+            if (known is null) continue;
+            known.RoomX = s.RoomX;
+            known.RoomY = s.RoomY;
+        }
+        Settings.Save();
+    }
+
+    /// <summary>The teacher is dragging PCs to their places on the plan.</summary>
+    public bool RoomEditing { get => _roomEditing; set => Set(ref _roomEditing, value); }
+    bool _roomEditing;
+
+    public bool RoomView
+    {
+        get => Settings.RoomView;
+        set
+        {
+            if (value == Settings.RoomView) return;
+            Settings.RoomView = value;
+            if (value && Settings.Room is not null)
+                foreach (var s in Students.Where(s => s.RoomX is null)) AutoPlace(s);
+            Settings.Save();
+            Raise(nameof(RoomView));
+        }
+    }
+
+    // ---------------------------------------------------------------- big picture while the mouse is over a tile
+
+    StudentItem? _previewing;
+
+    /// <summary>A sharper picture, every second, from the PC under the mouse (null: back to normal).</summary>
+    public void Preview(StudentItem? item)
+    {
+        if (item == _previewing) return;
+        var previous = _previewing;
+        _previewing = item;
+        if (previous is not null && previous.Online && Settings.Thumbnails) _ = SendThumbStartAsync(previous);
+        if (item is not null && item.Online && Settings.Thumbnails)
+            _ = Send(item, MsgType.ThumbStart, new ThumbStartPayload { Width = 640, IntervalMs = 1000 });
+    }
+
     public void Forget(StudentItem item)
     {
         if (item.Online) return;
@@ -732,18 +1074,34 @@ public sealed class TeacherController : ObservableObject
         foreach (var t in wanted)
         {
             t.PendingUpgrade = upgrade;
-            t.UpgradeStarted = false;
+            t.UpgradeStarted = t.UpgradeSent = false;
             t.Note = null;
             t.Progress = t.Online ? "إرسال التحديث..." : "التحديث في الانتظار (غير متصل)";
         }
-        await Task.WhenAll(wanted.Where(t => t.Online).Select(t => SendUpgradeAsync(t, upgrade)));
+        var sends = new List<Task<bool>>();
+        foreach (var t in wanted.Where(t => t.Online))
+        {
+            if (OtherSeatUpgrading(t)) t.Progress = OtherSeatText;
+            else sends.Add(SendUpgradeAsync(t, upgrade)); // marks it sent at once, before the next seat is looked at
+        }
+        await Task.WhenAll(sends);
         Activity = $"تحديث برنامج التلميذ{(version is null ? "" : " إلى " + version)} على {wanted.Count} حاسوب";
         return wanted.Count;
     }
 
+    const string OtherSeatText = "التحديث عبر مقعد آخر من نفس الحاسوب...";
+
+    /// <summary>
+    /// A multiseat PC has one installation for all its seats: the setup runs from one seat only (two at once would
+    /// close each other's programs). The other seats are done when they come back with the new version.
+    /// </summary>
+    bool OtherSeatUpgrading(StudentItem item) =>
+        item.Mac is not null && Students.Any(o => o != item && o.Mac == item.Mac && o.PendingUpgrade is not null && o.UpgradeSent);
+
     Task<bool> SendUpgradeAsync(StudentItem item, UpgradePayload upgrade)
     {
         if (item.Session is null) return Task.FromResult(false);
+        item.UpgradeSent = true;
         return Send(item, MsgType.Upgrade, new UpgradePayload
         {
             Offer = OfferFor(item.Session, upgrade.Offer),
@@ -757,7 +1115,16 @@ public sealed class TeacherController : ObservableObject
         if (item.PendingUpgrade is null) return;
         if (!r.Ok)
         {
+            var upgrade = item.PendingUpgrade;
             EndUpgrade(item, null); // the PC's message becomes the note
+            // Multiseat PC: this seat could not (a standard user, say); another seat of the same PC may.
+            var next = Students.FirstOrDefault(o => o != item && o.Mac is not null && o.Mac == item.Mac && o.Online
+                                                    && o.PendingUpgrade == upgrade && !o.UpgradeSent);
+            if (next is not null && !OtherSeatUpgrading(next))
+            {
+                next.Progress = "إرسال التحديث...";
+                _ = SendUpgradeAsync(next, upgrade!);
+            }
             return;
         }
         item.UpgradeStarted = true;
@@ -769,16 +1136,68 @@ public sealed class TeacherController : ObservableObject
     {
         if (item.PendingUpgrade is not { } upgrade) return;
         if (upgrade.Version is not null && ShortVersion(item.Version) == upgrade.Version)
+        {
+            if (item.UpgradeSent && item.Mac is not null && Students.Any(o => o != item && o.Mac == item.Mac))
+                CheckSeatsLater(item);
             EndUpgrade(item, "تم التحديث إلى " + upgrade.Version);
+        }
         else if (item.UpgradeStarted)
             EndUpgrade(item, upgrade.Version is null ? "انتهى التحديث"
                 : @"لم يكتمل التحديث (السجل على الحاسوب: C:\ProgramData\TeacherHelper\upgrade-setup.log)");
     }
 
+    // ---- multiseat PCs after an update: the setup closed the agent in every seat, but only the seat that ran it
+    // gets it back at once (the others at their next sign-in). Those seats are marked and the teacher is offered a
+    // restart of these PCs.
+
+    // MultiSeat's "Stop" only disconnects a seat, so stopping and starting it again is not a new sign-in.
+    const string SeatRestartNote = "تم تحديث البرنامج على هذا الحاسوب. يعود إلى هذا المقعد بعد إعادة تشغيل الحاسوب أو تسجيل الخروج ثم الدخول " +
+                                   "(إيقاف المقعد وتشغيله لا يكفي).";
+    readonly HashSet<StudentItem> _updatedMultiseat = new();
+    DispatcherTimer? _seatCheckTimer;
+
+    /// <summary>Multiseat PCs whose other seats stayed without the program after an update (one seat each).</summary>
+    public event Action<IReadOnlyList<StudentItem>>? MultiseatRestartSuggested;
+
+    /// <summary>The other seats get some time to come back (they may have been restarted by hand).</summary>
+    void CheckSeatsLater(StudentItem updated)
+    {
+        _updatedMultiseat.Add(updated);
+        if (_seatCheckTimer is null)
+        {
+            _seatCheckTimer = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = TimeSpan.FromSeconds(15) };
+            _seatCheckTimer.Tick += (_, _) => { _seatCheckTimer.Stop(); CheckSeatsNow(); };
+        }
+        _seatCheckTimer.Stop();
+        _seatCheckTimer.Start();
+    }
+
+    void CheckSeatsNow()
+    {
+        var restart = new List<StudentItem>();
+        foreach (var pc in _updatedMultiseat)
+        {
+            // Seats connected lately that did not come back (not those nobody was signed in to).
+            var waiting = Students.Where(o => o != pc && o.Mac == pc.Mac && !o.Online
+                                              && o.LastSeen is { } seen && DateTime.Now - seen < TimeSpan.FromMinutes(10)).ToList();
+            foreach (var seat in waiting)
+            {
+                if (seat.PendingUpgrade is not null) EndUpgrade(seat, null);
+                seat.Progress = null;
+                seat.Note = SeatRestartNote;
+            }
+            if (waiting.Count > 0 && pc.Online) restart.Add(pc);
+        }
+        _updatedMultiseat.Clear();
+        if (restart.Count == 0) return;
+        Activity = "حواسيب متعددة المقاعد تحتاج إعادة تشغيل بعد التحديث: " + string.Join("، ", restart.Select(p => p.PcName));
+        MultiseatRestartSuggested?.Invoke(restart);
+    }
+
     static void EndUpgrade(StudentItem item, string? note)
     {
         item.PendingUpgrade = null;
-        item.UpgradeStarted = false;
+        item.UpgradeStarted = item.UpgradeSent = false;
         item.Progress = null;
         if (note is not null) item.Note = note;
     }
@@ -786,11 +1205,9 @@ public sealed class TeacherController : ObservableObject
     // ---------------------------------------------------------------- thumbnails
 
     Task<bool> SendThumbStartAsync(StudentItem item) =>
-        Send(item, MsgType.ThumbStart, new ThumbStartPayload
-        {
-            Width = ThumbWidth,
-            IntervalMs = Math.Max(1, Settings.ThumbnailSeconds) * 1000,
-        });
+        Send(item, MsgType.ThumbStart, item == _previewing
+            ? new ThumbStartPayload { Width = 640, IntervalMs = 1000 }
+            : new ThumbStartPayload { Width = ThumbWidth, IntervalMs = Math.Max(1, Settings.ThumbnailSeconds) * 1000 });
 
     /// <summary>After the setting or the zoom changed: (re)start or stop the pictures on every PC.</summary>
     public void ApplyThumbnails()

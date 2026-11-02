@@ -5,7 +5,8 @@ using TeacherHelper.Shared;
 namespace TeacherHelper.Student;
 
 /// <summary>
-/// Scheduled task that starts the agent for every user at logon and restarts it every minute if it was closed
+/// Scheduled task that starts the agent at logon and restarts it every minute if it was closed (in one session; the
+/// other seats of a multiseat PC get theirs at sign-in from the installer's machine-wide "Run" entry)
 /// (the agent is single-instance, so extra starts exit at once; after "Exit" with the class password they also exit
 /// until the next sign-in). It runs "with highest privileges": as administrator,
 /// without any prompt, for students whose account is an administrator (so the teacher can control administrator
@@ -20,8 +21,11 @@ static class StudentTask
     /// <summary>Runs "--apply-policies" as SYSTEM when the agent asks (see <see cref="Restrictions"/>).</summary>
     public const string PolicyName = "TeacherHelper Policies";
 
-    /// <summary>SYSTEM tasks of versions 1.2.3-1.2.4 (signed updates and control), removed on install.</summary>
-    static readonly string[] OldTasks = { "TeacherHelper Upgrade", "TeacherHelper Input" };
+    /// <summary>
+    /// SYSTEM tasks of older versions, removed on install: 1.2.3-1.2.4 (signed updates and control), 1.3.5-1.3.7
+    /// (started the agent in the other seats; replaced by the "Run" entry, which antivirus programs mind less).
+    /// </summary>
+    static readonly string[] OldTasks = { "TeacherHelper Upgrade", "TeacherHelper Input", "TeacherHelper Sessions" };
 
     const int TriggerTime = 1, TriggerLogon = 9, ActionExec = 0;
     const int InstancesQueue = 1, InstancesIgnoreNew = 2, RunLevelHighest = 1;
@@ -46,6 +50,8 @@ static class StudentTask
                 .Translate(typeof(NTAccount)).Value;
             task.Principal.RunLevel = RunLevelHighest;
 
+            // Instances are counted per task, not per user, and the every-minute restart only reaches one session:
+            // the other seats of a multiseat PC get their agent from the "Run" entry instead.
             task.Settings.MultipleInstances = InstancesIgnoreNew;
             task.Settings.DisallowStartIfOnBatteries = false;
             task.Settings.StopIfGoingOnBatteries = false;
@@ -62,6 +68,7 @@ static class StudentTask
 
             service.GetFolder("\\").RegisterTaskDefinition(Name, task, CreateOrUpdate, null, null, LogonGroup);
             Log.Info($"Scheduled task '{Name}' registered for {exePath}");
+            RunAsAdminFlag.Clear(exePath);
 
             RegisterSystemTask(service, exePath, PolicyName, "--apply-policies",
                 "Teacher Helper: applies the teacher's restrictions (Task Manager, Ctrl+Alt+Del) to the signed-in students.");

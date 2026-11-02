@@ -267,8 +267,7 @@ sealed class NetworkTester : IDisposable
     void EnsureListener()
     {
         if (_listener is not null) return;
-        var listener = new TcpListener(IPAddress.Any, Ports.NetTest);
-        listener.Start();
+        var listener = NetUtil.Listen(Ports.NetTest);
         _listener = listener;
         _ = Task.Run(() => AcceptLoopAsync(listener));
     }

@@ -12,7 +12,7 @@ public partial class SettingsWindow : Window
 
     readonly TeacherController _ctl;
     readonly TeacherSettings _s;
-    string? _newImagePath;
+    string? _newImagePath, _previousPassword;
     bool _removeImage;
 
     public SettingsWindow(TeacherController controller)
@@ -33,6 +33,7 @@ public partial class SettingsWindow : Window
         Fps.ItemsSource = new object[] { "حسب الجودة" }.Concat(TeacherSettings.FpsChoices.Cast<object>()).ToList();
         Fps.SelectedItem = _s.Fps is int fps && TeacherSettings.FpsChoices.Contains(fps) ? fps : "حسب الجودة";
         Multicast.IsChecked = _s.Multicast;
+        Multicast.Checked += Multicast_Checked;
         Thumbnails.IsChecked = _s.Thumbnails;
         ThumbSeconds.ItemsSource = new[] { 2, 3, 5, 10, 20 };
         ThumbSeconds.SelectedItem = new[] { 2, 3, 5, 10, 20 }.Contains(_s.ThumbnailSeconds) ? _s.ThumbnailSeconds : 3;
@@ -50,10 +51,14 @@ public partial class SettingsWindow : Window
         UpdateWifiButton();
 
         ClassPassword.Text = _s.ClassPassword;
+        _previousPassword = _s.ClassPassword;
         TeacherName.Text = _s.TeacherName;
 
         StartWithWindows.IsChecked = Autostart.IsEnabled;
     }
+
+    /// <summary>The class password or the teacher name changed: the program restarts to use them.</summary>
+    public bool NeedsRestart { get; private set; }
 
     void UpdateWifiButton() =>
         WifiButton.Content = _s.AllowedSsids.Count == 0
@@ -65,6 +70,15 @@ public partial class SettingsWindow : Window
         WifiDialog.Open(this, _ctl);
         HideNetworkIcon.IsChecked = _s.HideNetworkIcon;
         UpdateWifiButton();
+    }
+
+    void Multicast_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!Dialogs.Confirm("تنبيه: على أغلب شبكات الويفي يُرسَل البث الجماعي (Multicast) ببطء شديد، " +
+                             "فتصبح شاشتك المعروضة عند التلاميذ متقطعة أو متجمدة وغير قابلة للاستعمال.\n\n" +
+                             "فعّله فقط إذا كانت الحواسيب موصولة بالكابل، أو إذا أظهر «اختبار الشبكة 1» سرعة كافية عند كل الحواسيب.\n\n" +
+                             "هل تريد تفعيل الإرسال الجماعي رغم ذلك؟"))
+            Multicast.IsChecked = false;
     }
 
     void LockFontSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -139,7 +153,12 @@ public partial class SettingsWindow : Window
         if (thumbsChanged) _ctl.ApplyThumbnails();
         if (restrictionsChanged) _ctl.ApplyRestrictions();
         if (idleChanged) _ctl.ApplyIdleThreshold();
-        if (needsRestart) Dialogs.Info("أعد تشغيل البرنامج لتطبيق كلمة سر القسم أو اسم الحاسوب الجديد (زر أيمن على أيقونته قرب الساعة ← إعادة تشغيل البرنامج).");
+        if (needsRestart)
+        {
+            Dialogs.Info("سيُعاد تشغيل البرنامج الآن لتطبيق كلمة سر القسم أو اسم الحاسوب الجديد." +
+                         (password != (_previousPassword ?? "") ? "\n\nالحواسيب التي ما زالت بكلمة السر القديمة لن تتصل حتى تُغيَّر عندها أيضاً." : ""));
+            NeedsRestart = true;
+        }
         DialogResult = true;
     }
 

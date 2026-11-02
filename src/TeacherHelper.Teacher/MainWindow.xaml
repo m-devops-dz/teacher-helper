@@ -21,6 +21,7 @@
             <MenuItem Header="إيقاف التشغيل" Click="Shutdown_Click" />
             <MenuItem Header="إعادة التشغيل" Click="Restart_Click" />
             <Separator />
+            <MenuItem Header="التلاميذ على هذا الحاسوب..." Click="Seat_Click" />
             <MenuItem Header="إعادة تسمية..." Click="Rename_Click" />
             <MenuItem Header="حذف من القائمة (غير المتصل فقط)" Click="Forget_Click" />
         </ContextMenu>
@@ -29,6 +30,75 @@
             <GradientStop Color="#1E5AA8" Offset="0" />
             <GradientStop Color="#3AA0D8" Offset="1" />
         </LinearGradientBrush>
+
+        <ItemsPanelTemplate x:Key="GridPanel">
+            <WrapPanel />
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="RoomPanel">
+            <local:RoomPanel Editing="{Binding RoomEditing}" />
+        </ItemsPanelTemplate>
+
+        <!-- Room plan: small tiles that fill the place they are given (the big picture shows on hover) -->
+        <DataTemplate x:Key="RoomTile" DataType="{x:Type local:StudentItem}">
+            <Border Background="White" BorderBrush="#C9C9C9" BorderThickness="1">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Bottom" Text="{Binding DisplayName}" FontWeight="Bold" FontSize="11" Height="16"
+                               HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="2,0,2,1" />
+                    <Grid Margin="2,2,2,0">
+                        <Border x:Name="ScreenBg" Background="{StaticResource OnlineScreen}" />
+                        <local:IconView x:Name="Glyph" Data="{StaticResource IconMonitor}" Margin="8" MaxHeight="40" />
+                        <Image x:Name="Thumb" Source="{Binding Thumbnail}" Stretch="Uniform" Visibility="Collapsed"
+                               FlowDirection="LeftToRight" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <Border x:Name="LockShade" Background="#AA000000" Visibility="Collapsed">
+                            <local:IconView Data="{StaticResource IconLock}" Brush="#F5A623" Margin="8" MaxHeight="40" />
+                        </Border>
+                        <Border x:Name="HandBadge" Background="#E68200" CornerRadius="9" Padding="2" Visibility="Collapsed"
+                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2">
+                            <local:IconView Data="{StaticResource IconHand}" Width="13" Height="13" />
+                        </Border>
+                        <Border x:Name="NoteDot" Background="#F5A623" Width="9" Height="9" CornerRadius="5"
+                                HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="3" />
+                    </Grid>
+                </DockPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HelpRaised}" Value="True">
+                    <Setter TargetName="HandBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
+                    <Setter TargetName="NoteDot" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ShowThumbnail}" Value="True">
+                    <Setter TargetName="Thumb" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="ScreenBg" Property="Background" Value="Black" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding ShowThumbnail}" Value="True" />
+                        <Condition Binding="{Binding State}" Value="Locked" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="LockShade" Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+                <DataTrigger Binding="{Binding State}" Value="Offline">
+                    <Setter TargetName="ScreenBg" Property="Background" Value="#A9A9A9" />
+                    <Setter TargetName="Glyph" Property="Opacity" Value="0.5" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding State}" Value="WrongPassword">
+                    <Setter TargetName="ScreenBg" Property="Background" Value="#B23A3A" />
+                    <Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconLock}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding State}" Value="Locked">
+                    <Setter TargetName="ScreenBg" Property="Background" Value="#2E2E2E" />
+                    <Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconLock}" />
+                    <Setter TargetName="Glyph" Property="Brush" Value="#F5A623" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding State}" Value="Viewing">
+                    <Setter TargetName="ScreenBg" Property="Background" Value="#5B3FA8" />
+                    <Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconEye}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </Window.Resources>
 
     <Grid>
@@ -48,6 +118,10 @@
                         <local:IconView Data="{StaticResource IconGrid}" />
                     </Button>
                 </Border>
+                <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" Click="Classes_Click"
+                        ToolTip="الأفواج: التلاميذ وأماكنهم على الحواسيب، توقيت كل فوج، سجل الحضور">
+                    <local:IconView Data="{StaticResource IconPeople}" />
+                </Button>
                 <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" ToolTip="الإعدادات" Click="Settings_Click">
                     <local:IconView Data="{StaticResource IconGear}" />
                 </Button>
@@ -95,6 +169,8 @@
                                           ToolTip="فتح موقع أو برنامج أو مجلد، أو تنفيذ أمر، على حواسيب التلاميذ" />
                         <local:ToolButton Content="إرسال ملفات" Icon="{StaticResource IconSend}" GlyphBrush="#1E5AA8" Click="SendFiles_Click"
                                           ToolTip="نسخ ملفات من حاسوبك إلى سطح مكتب التلاميذ أو إلى مجلد" />
+                        <local:ToolButton Content="الحضور" Icon="{StaticResource IconPeople}" GlyphBrush="#2E9E62" Click="Attendance_Click"
+                                          ToolTip="تسجيل حضور الفوج في بداية الحصة، وتغيير أماكن التلاميذ على الحواسيب" />
                         <local:ToolButton Content="اختبار" Icon="{StaticResource IconQuiz}" GlyphBrush="#8E44AD" Click="Quiz_Click"
                                           ToolTip="إنشاء اختبار (أسئلة متعددة الاختيارات) وإرساله ومتابعة الإجابات مباشرة" />
                         <local:ToolButton Content="حماية" Icon="{StaticResource IconShield}" GlyphBrush="#1E5AA8" Click="Protect_Click"
@@ -108,6 +184,17 @@
             <!-- Tabs / selection row -->
             <DockPanel Grid.Row="1" Margin="16,14,16,6">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <TextBlock Text="الفوج:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
+                    <ComboBox x:Name="ClassBox" Width="190" VerticalContentAlignment="Center" Margin="0,0,12,0"
+                              SelectionChanged="ClassBox_SelectionChanged"
+                              ToolTip="أسماء تلاميذ هذا الفوج تظهر على حواسيبهم. «حسب التوقيت»: الفوج الذي يدرس الآن" />
+                    <Button x:Name="RoomButton" Style="{StaticResource FlatButton}" Click="RoomView_Click" Margin="0,0,6,0"
+                            ToolTip="عرض الحواسيب كما هي في القاعة" />
+                    <Button x:Name="EditRoomButton" Style="{StaticResource FlatButton}" Click="EditRoom_Click" Margin="0,0,6,0"
+                            ToolTip="اسحب كل حاسوب إلى مكانه في القاعة (إفلاته على حاسوب آخر يبدّل مكانيهما)" />
+                    <Button x:Name="RoomShapeButton" Style="{StaticResource FlatButton}" Content="شكل القاعة..." Click="RoomShape_Click" Margin="0,0,16,0" />
+                </StackPanel>
+                <StackPanel x:Name="SortPanel" DockPanel.Dock="Left" Orientation="Horizontal">
                     <TextBlock Text="ترتيب حسب:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
                     <ComboBox x:Name="SortBox" Width="130" VerticalContentAlignment="Center" Margin="0,0,16,0"
                               SelectedValuePath="Tag" SelectedValue="{Binding SortBy}">
@@ -137,17 +224,18 @@
                          Background="Transparent" BorderThickness="0" Padding="8,0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          SelectionChanged="StudentList_SelectionChanged" MouseDown="StudentList_MouseDown"
-                         KeyDown="StudentList_KeyDown">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel />
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
+                         KeyDown="StudentList_KeyDown" ItemsPanel="{StaticResource GridPanel}"
+                         PreviewMouseLeftButtonDown="StudentList_PreviewMouseLeftButtonDown"
+                         PreviewMouseMove="StudentList_PreviewMouseMove"
+                         PreviewMouseLeftButtonUp="StudentList_PreviewMouseLeftButtonUp"
+                         LostMouseCapture="StudentList_LostMouseCapture">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Margin" Value="5" />
                             <Setter Property="ContextMenu" Value="{StaticResource TileMenu}" />
                             <EventSetter Event="MouseDoubleClick" Handler="Tile_DoubleClick" />
+                            <EventSetter Event="MouseEnter" Handler="Tile_MouseEnter" />
+                            <EventSetter Event="MouseLeave" Handler="Tile_MouseLeave" />
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
@@ -170,7 +258,7 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type local:StudentItem}">
                             <Border Width="{Binding DataContext.TileWidth, RelativeSource={RelativeSource AncestorType=ListBox}}"
-                                    Background="White" BorderBrush="#D3D3D3" BorderThickness="1" ToolTip="{Binding ToolTipText}">
+                                    Background="White" BorderBrush="#D3D3D3" BorderThickness="1">
                                 <StackPanel>
                                     <Grid Height="{Binding DataContext.TileHeight, RelativeSource={RelativeSource AncestorType=ListBox}}" Margin="4,4,4,0">
                                         <Border x:Name="ScreenBg" Background="{StaticResource OnlineScreen}" />
@@ -265,7 +353,36 @@
                            TextAlignment="Center" FontSize="16" Foreground="#888" LineHeight="28"
                            Text="لا توجد حواسيب بعد.&#x0a;شغّل برنامج التلميذ على حواسيب القسم وستظهر هنا تلقائياً." />
 
-                <StackPanel Grid.Column="1" Margin="12,6,16,0">
+                <TextBlock x:Name="FrontLabel" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,2"
+                           Foreground="#9AA3AE" FontSize="12" IsHitTestVisible="False" Text="▼  مقدمة القاعة (مكتب الأستاذ والسبورة)" />
+
+                <!-- Big picture of the screen under the mouse (the tiles are small on a full room plan) -->
+                <Popup x:Name="HoverPopup" Placement="Mouse" HorizontalOffset="18" VerticalOffset="18" AllowsTransparency="True"
+                       StaysOpen="True" IsHitTestVisible="False" PopupAnimation="Fade">
+                    <Border Background="#F0202428" CornerRadius="6" Padding="6" MaxWidth="600" FlowDirection="RightToLeft">
+                        <StackPanel>
+                            <Image x:Name="HoverImage" Source="{Binding Thumbnail}" MaxWidth="588" MaxHeight="400" Stretch="Uniform"
+                                   FlowDirection="LeftToRight" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <TextBlock Text="{Binding DisplayName}" Foreground="White" FontWeight="Bold" FontSize="15" Margin="4,6,4,0"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding StateText}" Foreground="#9FD3F5" FontSize="12" Margin="4,2,4,0" />
+                            <TextBlock Text="{Binding Note}" Foreground="#FFD27F" FontSize="12" Margin="4,2,4,0" TextWrapping="Wrap">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding ToolTipText}" Foreground="#C8CDD2" FontSize="12" Margin="4,4,4,2" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </Popup>
+
+                <StackPanel x:Name="ZoomPanel" Grid.Column="1" Margin="12,6,16,0">
                     <Button Style="{StaticResource SquareButton}" ToolTip="تكبير" Click="ZoomIn_Click">
                         <local:IconView Data="{StaticResource IconZoomIn}" />
                     </Button>

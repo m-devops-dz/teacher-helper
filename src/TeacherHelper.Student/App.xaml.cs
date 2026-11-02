@@ -27,6 +27,11 @@ public partial class App : Application
     FileReceiver _files = null!;
     ThumbnailSender _thumbs = null!;
     QuizWindow? _quiz;
+    RegisterWindow? _register;
+
+    /// <summary>Names sent last (sent again after a Wi-Fi drop: the message may have been lost) and when.</summary>
+    RegisterNamesPayload? _registered;
+    DateTime _registeredAt;
     WifiGuard _wifi = null!;
     ScreenSender _sender = null!;
     PointerOverlay? _overlay;
@@ -35,6 +40,19 @@ public partial class App : Application
     bool _controlled, _controlWanted, _helpRaised;
     volatile bool _viewingNow;
     readonly DispatcherTimer _autoUnlockTimer = new() { Interval = TimeSpan.FromSeconds(10) };
+
+    Mutex? _adminMutex;
+    readonly DispatcherTimer _flagTimer = new() { Interval = TimeSpan.FromMinutes(5) };
+
+    /// <summary>
+    /// Argument of the machine-wide "Run" entry the installer writes: it starts the agent at every sign-in, in every
+    /// seat of a multiseat PC (the task's logon trigger is skipped while another seat's agent runs).
+    /// </summary>
+    const string LogonArgument = "--logon";
+    static readonly TimeSpan LogonDelay = TimeSpan.FromSeconds(15);
+
+    const string InstanceMutex = @"Local\TeacherHelper.Student";
+    const string AdminInstanceMutex = @"Local\TeacherHelper.Student.Admin";
 
     bool _locked;
     LockPayload _lockInfo = new() { Text = "تابع مع الأستاذ", FontSize = 64 };
@@ -68,23 +86,27 @@ public partial class App : Application
             return;
         }
 
-        bool first;
-        try
+        // Started by the "every user" sign-in entry: let the task start the administrator agent first (see TakeInstance).
+        // Logged (startup.log, this user) so a seat whose agent did not appear can be checked.
+        bool logon = e.Args.Contains(LogonArgument);
+        if (logon)
         {
-            _mutex = new Mutex(true, @"Local\TeacherHelper.Student", out first);
+            StartupLog($"sign-in start, session {Process.GetCurrentProcess().SessionId}, {Environment.UserName}, " +
+                       (ShellLauncher.IsElevated ? "administrator" : "normal rights"));
+            Thread.Sleep(LogonDelay);
         }
-        catch (UnauthorizedAccessException)
+
+        bool exited = ExitedThisSession;
+        if (exited || !TakeInstance(out int replaced))
         {
-            first = false; // held by the elevated agent the task started: a normal start may not even open it
-        }
-        if (!first || ExitedThisSession)
-        {
+            if (logon) StartupLog(exited ? "closed with the class password in this session: not started" : "an agent already runs in this session");
             Shutdown();
             return;
         }
 
         Log.Init(Path.Combine(AppPaths.LocalDir, "student.log"));
-        Log.Info($"Student agent {Version} starting for {Environment.UserName} on {Environment.OSVersion}" +
+        if (replaced > 0) Log.Info($"Replaced {replaced} agent(s) without administrator rights in this session");
+        Log.Info($"Student agent {Version} starting for {Environment.UserName} (session of {ShellLauncher.SessionUser}) on {Environment.OSVersion}" +
                  (ShellLauncher.IsElevated ? " (administrator)" : " (not administrator: the account is a standard user)"));
         DispatcherUnhandledException += (_, args) =>
         {
@@ -137,6 +159,7 @@ public partial class App : Application
             _tray.SetPasswordFix(false);
             _tray.SetStatus($"متصل بالأستاذ ({_link.TeacherAddress})", true);
             ResyncQuiz();
+            if (_registered is not null && DateTime.Now - _registeredAt < TimeSpan.FromMinutes(15)) _link.Send(MsgType.RegisterNames, _registered);
             FlushWifiEvents();
             _activity.SendNow();
         };
@@ -160,6 +183,14 @@ public partial class App : Application
 
         _autoUnlockTimer.Tick += (_, _) => CheckAutoUnlock();
         _autoUnlockTimer.Start();
+        if (ShellLauncher.IsElevated)
+        {
+            // Seats that sign in later: their "run as administrator" flag would keep their agent from starting next time.
+            var exe = Assembly.GetExecutingAssembly().Location;
+            _flagTimer.Tick += (_, _) => Task.Run(() => RunAsAdminFlag.Clear(exe));
+            _flagTimer.Start();
+            Task.Run(() => RunAsAdminFlag.Clear(exe));
+        }
         _activity.Start();
     }
 
@@ -197,7 +228,9 @@ public partial class App : Application
     HelloPayload BuildHello(string ip, string mac) => new()
     {
         PcName = Environment.MachineName,
-        User = Environment.UserName,
+        User = ShellLauncher.SessionUser,
+        Session = Process.GetCurrentProcess().SessionId,
+        Pid = Process.GetCurrentProcess().Id,
         Ip = ip,
         Mac = mac,
         Version = Version,
@@ -325,6 +358,15 @@ public partial class App : Application
                 case MsgType.QuizTime:
                     var time = env.Data<QuizTimePayload>();
                     if (_quiz?.QuizId == time.QuizId) _quiz.SetTimeLeft(time.SecondsLeft);
+                    return;
+
+                case MsgType.RegisterStart:
+                    StartRegister(env.Data<RegisterStartPayload>());
+                    return;
+
+                case MsgType.RegisterStop:
+                    var registerStop = env.Data<RegisterStopPayload>();
+                    if (_register is not null && (registerStop.Id == "" || registerStop.Id == _register.RequestId)) CloseRegister();
                     return;
 
                 default:
@@ -539,6 +581,37 @@ public partial class App : Application
         Log.Info($"Quiz '{quiz.Title}' started ({quiz.Questions.Count} questions)");
     }
 
+    // ---------------------------------------------------------------- class registration
+
+    void StartRegister(RegisterStartPayload request)
+    {
+        CloseRegister();
+        var w = new RegisterWindow(request);
+        w.NamesEntered += names =>
+        {
+            _registered = new RegisterNamesPayload { Id = request.Id, Names = names };
+            _registeredAt = DateTime.Now;
+            _link.Send(MsgType.RegisterNames, _registered);
+            Log.Info($"Registered: {string.Join(", ", names)}");
+        };
+        w.Closed += (_, _) =>
+        {
+            if (_register == w) _register = null;
+        };
+        _register = w;
+        w.Show();
+        Native.ForceForeground(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+    }
+
+    void CloseRegister()
+    {
+        var w = _register;
+        if (w is null) return;
+        _register = null;
+        w.AllowClose = true;
+        w.Close();
+    }
+
     void CloseQuiz()
     {
         var w = _quiz;
@@ -664,6 +737,83 @@ public partial class App : Application
     /// again. Volatile: Windows forgets it at sign-out and restart, when the logon trigger starts the agent normally.
     /// </summary>
     const string ExitedKey = @"Software\TeacherHelper\StudentExited";
+
+    /// <summary>
+    /// One agent per session. At sign-in the task (administrator, for administrator accounts) and the "Run" entry
+    /// (never elevated) both start one; the administrator agent must win, or remote updates fail on that PC. An
+    /// administrator agent therefore replaces a normal one that got there first; it never replaces another
+    /// administrator agent. <paramref name="replaced"/>: agents closed for that.
+    /// </summary>
+    bool TakeInstance(out int replaced)
+    {
+        replaced = 0;
+        if (ShellLauncher.IsElevated && !TryMutex(AdminInstanceMutex, out _adminMutex)) return false;
+        if (TryMutex(InstanceMutex, out _mutex)) return true;
+        if (!ShellLauncher.IsElevated) return false;
+
+        using var me = Process.GetCurrentProcess();
+        foreach (var other in Process.GetProcessesByName("TeacherHelper.Student"))
+        {
+            using (other)
+            {
+                if (other.Id == me.Id || other.SessionId != me.SessionId) continue;
+                try
+                {
+                    other.Kill();
+                    other.WaitForExit(3000);
+                    replaced++;
+                }
+                catch { } // exited meanwhile
+            }
+        }
+        for (int i = 0; i < 10; i++)
+        {
+            if (TryMutex(InstanceMutex, out _mutex)) return true;
+            Thread.Sleep(300);
+        }
+        return false;
+    }
+
+    /// <summary>One line in this user's startup.log (kept short: the oldest half goes beyond 64 KB).</summary>
+    static void StartupLog(string text)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.LocalDir);
+            var path = Path.Combine(AppPaths.LocalDir, "startup.log");
+            if (File.Exists(path) && new FileInfo(path).Length > 64 * 1024)
+            {
+                var lines = File.ReadAllLines(path);
+                File.WriteAllLines(path, lines.Skip(lines.Length / 2));
+            }
+            File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}{Environment.NewLine}");
+        }
+        catch
+        {
+            // Diagnostics only.
+        }
+    }
+
+    /// <summary>Creates and owns the named mutex; false when it already exists (or may not even be opened).</summary>
+    static bool TryMutex(string name, out Mutex? mutex)
+    {
+        mutex = null;
+        try
+        {
+            var m = new Mutex(true, name, out bool created);
+            if (created)
+            {
+                mutex = m;
+                return true;
+            }
+            m.Dispose();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Created by the administrator agent: a normal start may not even open it.
+        }
+        return false;
+    }
 
     static bool ExitedThisSession
     {

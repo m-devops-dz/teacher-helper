@@ -47,8 +47,7 @@ sealed class FileServer
     void EnsureListening()
     {
         if (_listener is not null) return;
-        _listener = new TcpListener(IPAddress.Any, Ports.Files);
-        _listener.Start();
+        _listener = NetUtil.Listen(Ports.Files);
         _ = Task.Run(AcceptLoopAsync);
     }
 

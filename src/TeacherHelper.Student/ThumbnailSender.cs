@@ -41,13 +41,16 @@ sealed class ThumbnailSender
     async Task LoopAsync(int width, TimeSpan interval, CancellationToken ct)
     {
         string? lastHash = null;
+        bool failing = false;
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                if (!_paused())
+                // A stopped multiseat seat is only disconnected: no screen to capture until it starts again.
+                if (!_paused() && !ShellLauncher.SessionDisconnected)
                 {
                     var jpeg = Capture(width);
+                    failing = false;
                     var hash = Crypto.Sha256Hex(jpeg);
                     if (hash != lastHash && !ct.IsCancellationRequested)
                     {
@@ -58,8 +61,9 @@ sealed class ThumbnailSender
             }
             catch (Exception ex)
             {
-                // Secure desktop (UAC, Ctrl+Alt+Del) or locked session: nothing to capture right now.
-                Log.Info($"Thumbnail skipped: {ex.Message}");
+                // Secure desktop (UAC, Ctrl+Alt+Del) or locked session: nothing to capture right now. Logged once.
+                if (!failing) Log.Info($"Thumbnail skipped: {ex.Message}");
+                failing = true;
             }
             try { await Task.Delay(interval, ct).ConfigureAwait(false); }
             catch (TaskCanceledException) { return; }

@@ -68,7 +68,8 @@ sealed class WifiGuard
     /// <summary>An incident to report was queued (raised on the UI thread).</summary>
     public event Action? EventQueued;
 
-    public void Start() => _ = Task.Run(LoopAsync);
+    /// <summary>On a thread of its own, which keeps the <see cref="OwnsAdapter"/> mutex for the agent's whole life.</summary>
+    public void Start() => new Thread(Loop) { IsBackground = true, Name = "Wi-Fi guard" }.Start();
 
     /// <summary>New rules from the teacher (or the saved ones at startup). Also lifts the hourly pause.</summary>
     public void Update(RestrictionsPayload r)
@@ -92,7 +93,8 @@ sealed class WifiGuard
         {
             var status = Wlan.Status();
             if (status is null) return new List<WifiNetwork>();
-            if (DateTime.Now - _lastScan >= MinScanSpacing && !status.Busy)
+            // Only the guarding agent asks the card for a scan; another seat reads the list Windows already has.
+            if (_owner && DateTime.Now - _lastScan >= MinScanSpacing && !status.Busy)
             {
                 _lastScan = DateTime.Now;
                 Wlan.Scan(status.Interface);
@@ -104,16 +106,44 @@ sealed class WifiGuard
         }).ConfigureAwait(true);
     }
 
-    async Task LoopAsync()
+    void Loop()
     {
         while (true)
         {
             bool active = false;
             try { active = Check(); }
             catch (Exception ex) { Log.Error("Wi-Fi check failed", ex); }
-            await Task.Delay(active ? ActivePoll : IdlePoll).ConfigureAwait(false);
+            Thread.Sleep(active ? ActivePoll : IdlePoll);
         }
     }
+
+    /// <summary>
+    /// Multiseat PCs run one agent per seat but have one Wi-Fi card: only the agent holding this machine-wide mutex
+    /// guards it, so the card never gets two agents' connection requests. When that agent ends, Windows releases the
+    /// mutex and another seat's agent takes over. (The mutex is owned by whichever thread took it, hence the flag.)
+    /// </summary>
+    bool OwnsAdapter()
+    {
+        if (_owner) return true;
+        try
+        {
+            _ownerMutex ??= new Mutex(false, @"Global\TeacherHelper.WifiGuard");
+            _owner = _ownerMutex.WaitOne(0);
+        }
+        catch (AbandonedMutexException)
+        {
+            _owner = true; // the previous guard ended without releasing it
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Created by an administrator agent of another seat: that one guards the card.
+        }
+        if (_owner) Log.Info("This agent guards the Wi-Fi card");
+        return _owner;
+    }
+
+    Mutex? _ownerMutex;
+    bool _owner;
 
     /// <summary>One look at the adapter; true while an incident is open (checked more often).</summary>
     bool Check()
@@ -128,7 +158,7 @@ sealed class WifiGuard
         }
 
         var rules = _rules;
-        if (status is null || rules.Allowed.Count == 0)
+        if (status is null || rules.Allowed.Count == 0 || !OwnsAdapter())
         {
             Close(returned: true, silent: true);
             return false;

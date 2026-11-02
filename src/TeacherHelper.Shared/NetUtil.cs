@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 
 namespace TeacherHelper.Shared;
 
@@ -16,6 +17,30 @@ public static class NetUtil
             throw new TimeoutException($"Could not reach {host}:{port}");
         }
         await connect.ConfigureAwait(false);
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+
+    const uint HANDLE_FLAG_INHERIT = 1;
+
+    /// <summary>
+    /// .NET Framework sockets are inheritable: every ffmpeg (and a restarted copy of the program) started with
+    /// UseShellExecute = false got a copy of the listening socket and kept the port taken after we closed it.
+    /// </summary>
+    public static void NoInherit(Socket socket)
+    {
+        try { SetHandleInformation(socket.Handle, HANDLE_FLAG_INHERIT, 0); }
+        catch { /* best effort */ }
+    }
+
+    /// <summary>A started TCP listener on every address whose socket child processes do not inherit.</summary>
+    public static TcpListener Listen(int port)
+    {
+        var listener = new TcpListener(IPAddress.Any, port);
+        NoInherit(listener.Server);
+        listener.Start();
+        return listener;
     }
 
     /// <summary>Usable IPv4 addresses of this PC (up, not loopback, not link-local 169.254.x.x).</summary>
