@@ -40,6 +40,201 @@
             <local:RoomPanel Editing="{Binding RoomEditing}" FlowDirection="LeftToRight" />
         </ItemsPanelTemplate>
 
+        <!-- Tiles (pictures, room plan) -->
+            <Style x:Key="TileItem" TargetType="ListBoxItem">
+                <Setter Property="Margin" Value="5" />
+                <Setter Property="FlowDirection" Value="RightToLeft" />
+                <Setter Property="ContextMenu" Value="{StaticResource TileMenu}" />
+                <EventSetter Event="MouseDoubleClick" Handler="Tile_DoubleClick" />
+                <EventSetter Event="PreviewMouseRightButtonDown" Handler="Tile_PreviewMouseRightButtonDown" />
+                <EventSetter Event="ContextMenuOpening" Handler="Tile_ContextMenuOpening" />
+                <EventSetter Event="MouseEnter" Handler="Tile_MouseEnter" />
+                <EventSetter Event="MouseLeave" Handler="Tile_MouseLeave" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Sel" BorderThickness="3" BorderBrush="Transparent" CornerRadius="3">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Sel" Property="BorderBrush" Value="#B5DCF2" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Sel" Property="BorderBrush" Value="#3AA0D8" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <!-- The second name drawn under the tile stays above the row below -->
+                    <DataTrigger Binding="{Binding TwoNames}" Value="True">
+                        <Setter Property="Panel.ZIndex" Value="1" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+        <!-- Details list: one row per PC -->
+        <Style x:Key="RowItem" TargetType="ListBoxItem" BasedOn="{StaticResource TileItem}">
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Sel" Background="White" BorderBrush="#E6E6E6" BorderThickness="0,0,0,1" Padding="0,4">
+                            <GridViewRowPresenter Columns="{TemplateBinding GridView.ColumnCollection}" Content="{TemplateBinding Content}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Sel" Property="Background" Value="#E5F3FB" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Sel" Property="Background" Value="#BFE1F5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <ItemsPanelTemplate x:Key="ListPanel">
+            <StackPanel />
+        </ItemsPanelTemplate>
+
+        <!-- Click a column header to sort by it (again: the other way round) -->
+        <GridView x:Key="DetailsGrid" AllowsColumnReorder="False">
+            <GridViewColumn Width="125">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="الحالة" Tag="state" />
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="Dot" Width="9" Height="9" Fill="#3BB273" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding StateText}" />
+                            <local:IconView x:Name="Hand" Data="{StaticResource IconHand}" Brush="#E68200" Width="14" Height="14" Margin="6,0,0,0"
+                                            Visibility="Collapsed" ToolTip="يطلب المساعدة" />
+                        </StackPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding State}" Value="Offline">
+                                <Setter TargetName="Dot" Property="Fill" Value="#B0B0B0" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding State}" Value="WrongPassword">
+                                <Setter TargetName="Dot" Property="Fill" Value="#B23A3A" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding State}" Value="Locked">
+                                <Setter TargetName="Dot" Property="Fill" Value="#F5A623" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding State}" Value="Viewing">
+                                <Setter TargetName="Dot" Property="Fill" Value="#5B3FA8" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding HelpRaised}" Value="True">
+                                <Setter TargetName="Hand" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </GridViewColumn.CellTemplate>
+            </GridViewColumn>
+            <GridViewColumn Width="140">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="الحاسوب" Tag="pc" />
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding PcLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    </DataTemplate>
+                </GridViewColumn.CellTemplate>
+            </GridViewColumn>
+            <GridViewColumn Width="170" DisplayMemberBinding="{Binding StudentNames}">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="التلاميذ" Tag="name" />
+                </GridViewColumn.Header>
+            </GridViewColumn>
+            <GridViewColumn Width="115" DisplayMemberBinding="{Binding Ip}">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="عنوان IP" Tag="ip" />
+                </GridViewColumn.Header>
+            </GridViewColumn>
+            <GridViewColumn Width="110" DisplayMemberBinding="{Binding User}">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="المستخدم" Tag="user" />
+                </GridViewColumn.Header>
+            </GridViewColumn>
+            <GridViewColumn Width="80">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="الإصدار" Tag="version" ToolTip="إصدار برنامج التلميذ (الأقدم ملوّن)" />
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                        <Border x:Name="Mark" CornerRadius="3" Padding="5,0" Margin="-5,0">
+                            <TextBlock x:Name="Text" Text="{Binding Version}" />
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding OldVersion}" Value="True">
+                                <Setter TargetName="Mark" Property="Background" Value="#FFE0B2" />
+                                <Setter TargetName="Mark" Property="ToolTip" Value="{Binding VersionHint}" />
+                                <Setter TargetName="Text" Property="Foreground" Value="#9A4A00" />
+                                <Setter TargetName="Text" Property="FontWeight" Value="Bold" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </GridViewColumn.CellTemplate>
+            </GridViewColumn>
+            <GridViewColumn Width="270">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="البرنامج المفتوح" Tag="app"
+                                          ToolTip="ملوّن: حاسوب على برنامج آخر بينما 80% من الحواسيب على برنامج واحد" />
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                        <Border x:Name="Mark" CornerRadius="3" Padding="5,0" Margin="-5,0">
+                            <TextBlock x:Name="Text" Text="{Binding AppText}" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight"
+                                       TextAlignment="Right" />
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding OddApp}" Value="True">
+                                <Setter TargetName="Mark" Property="Background" Value="#F8D3E1" />
+                                <Setter TargetName="Mark" Property="ToolTip" Value="{Binding OddAppHint}" />
+                                <Setter TargetName="Text" Property="Foreground" Value="#A0123F" />
+                                <Setter TargetName="Text" Property="FontWeight" Value="Bold" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </GridViewColumn.CellTemplate>
+            </GridViewColumn>
+            <GridViewColumn Width="85" DisplayMemberBinding="{Binding DeepFreezeText}">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="التجميد" Tag="freeze" />
+                </GridViewColumn.Header>
+            </GridViewColumn>
+            <GridViewColumn Width="60" DisplayMemberBinding="{Binding IdleMinutesText}">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="خامل" Tag="idle" ToolTip="دقائق دون استعمال لوحة المفاتيح أو الفأرة" />
+                </GridViewColumn.Header>
+            </GridViewColumn>
+            <GridViewColumn Width="120" DisplayMemberBinding="{Binding LastSeenText}">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="آخر اتصال" Tag="seen" />
+                </GridViewColumn.Header>
+            </GridViewColumn>
+            <GridViewColumn Width="135" DisplayMemberBinding="{Binding Mac}">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="MAC" Tag="mac" />
+                </GridViewColumn.Header>
+            </GridViewColumn>
+            <GridViewColumn Width="240">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="ملاحظة" />
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding NoteText}" Foreground="#9A4A00" TextTrimming="CharacterEllipsis" ToolTip="{Binding NoteText}" />
+                    </DataTemplate>
+                </GridViewColumn.CellTemplate>
+            </GridViewColumn>
+        </GridView>
+
         <!-- Room plan: small tiles that fill the place they are given (the big picture shows on hover) -->
         <DataTemplate x:Key="RoomTile" DataType="{x:Type local:StudentItem}">
             <Grid>
@@ -205,8 +400,14 @@
                     <ComboBox x:Name="ClassBox" Width="190" VerticalContentAlignment="Center" Margin="0,0,12,0"
                               SelectionChanged="ClassBox_SelectionChanged"
                               ToolTip="أسماء تلاميذ هذا الفوج تظهر على حواسيبهم. «حسب التوقيت»: الفوج الذي يدرس الآن" />
-                    <Button x:Name="RoomButton" Style="{StaticResource FlatButton}" Click="RoomView_Click" Margin="0,0,6,0"
-                            ToolTip="عرض الحواسيب كما هي في القاعة" />
+                    <TextBlock Text="العرض:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
+                    <ComboBox x:Name="ViewBox" Width="130" VerticalContentAlignment="Center" Margin="0,0,6,0"
+                              SelectedValuePath="Tag" SelectionChanged="ViewBox_SelectionChanged">
+                        <ComboBoxItem Content="صور الشاشات" Tag="tiles" ToolTip="صورة صغيرة لشاشة كل حاسوب" />
+                        <ComboBoxItem Content="قائمة تفصيلية" Tag="details"
+                                      ToolTip="جدول دون صور: الاسم، IP، الإصدار، البرنامج المفتوح... انقر عنوان عمود للترتيب. مرّر الفأرة على حاسوب لرؤية شاشته" />
+                        <ComboBoxItem Content="مخطط القاعة" Tag="room" ToolTip="عرض الحواسيب كما هي في القاعة" />
+                    </ComboBox>
                     <Button x:Name="EditRoomButton" Style="{StaticResource FlatButton}" Click="EditRoom_Click" Margin="0,0,6,0"
                             ToolTip="اسحب كل حاسوب إلى مكانه في القاعة (إفلاته على حاسوب آخر يبدّل مكانيهما)" />
                     <Button x:Name="RoomShapeButton" Style="{StaticResource FlatButton}" Content="شكل القاعة..." Click="RoomShape_Click" Margin="0,0,16,0" />
@@ -218,6 +419,17 @@
                         <ComboBoxItem Content="اسم الحاسوب" Tag="name" />
                         <ComboBoxItem Content="عنوان IP" Tag="ip" />
                         <ComboBoxItem Content="المستخدم" Tag="user" />
+                        <ComboBoxItem Content="الإصدار" Tag="version" />
+                        <ComboBoxItem Content="البرنامج المفتوح" Tag="app" />
+                        <ComboBoxItem Content="الحالة" Tag="state" />
+                    </ComboBox>
+                    <TextBlock Text="التجميد:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
+                    <ComboBox x:Name="FreezeFilterBox" Width="120" VerticalContentAlignment="Center" Margin="0,0,16,0"
+                              SelectedValuePath="Tag" SelectedIndex="0" SelectionChanged="FreezeFilter_SelectionChanged"
+                              ToolTip="إظهار الحواسيب المجمّدة أو غير المجمّدة فقط (Deep Freeze)">
+                        <ComboBoxItem Content="الكل" Tag="" />
+                        <ComboBoxItem Content="غير مجمّد" Tag="thawed" />
+                        <ComboBoxItem Content="مجمّد" Tag="frozen" />
                     </ComboBox>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
@@ -240,7 +452,8 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <ListBox x:Name="StudentList" ItemsSource="{Binding Students}" SelectionMode="Extended"
+                <ListView x:Name="StudentList" ItemsSource="{Binding Students}" SelectionMode="Extended"
+                         ItemContainerStyle="{StaticResource TileItem}" GridViewColumnHeader.Click="DetailsHeader_Click"
                          Background="Transparent" BorderThickness="0" Padding="8,0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          SelectionChanged="StudentList_SelectionChanged" MouseDown="StudentList_MouseDown"
@@ -249,42 +462,7 @@
                          PreviewMouseMove="StudentList_PreviewMouseMove"
                          PreviewMouseLeftButtonUp="StudentList_PreviewMouseLeftButtonUp"
                          LostMouseCapture="StudentList_LostMouseCapture">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="Margin" Value="5" />
-                            <Setter Property="FlowDirection" Value="RightToLeft" />
-                            <Setter Property="ContextMenu" Value="{StaticResource TileMenu}" />
-                            <EventSetter Event="MouseDoubleClick" Handler="Tile_DoubleClick" />
-                            <EventSetter Event="PreviewMouseRightButtonDown" Handler="Tile_PreviewMouseRightButtonDown" />
-                            <EventSetter Event="ContextMenuOpening" Handler="Tile_ContextMenuOpening" />
-                            <EventSetter Event="MouseEnter" Handler="Tile_MouseEnter" />
-                            <EventSetter Event="MouseLeave" Handler="Tile_MouseLeave" />
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Sel" BorderThickness="3" BorderBrush="Transparent" CornerRadius="3">
-                                            <ContentPresenter />
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Sel" Property="BorderBrush" Value="#B5DCF2" />
-                                            </Trigger>
-                                            <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="Sel" Property="BorderBrush" Value="#3AA0D8" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                            <Style.Triggers>
-                                <!-- The second name drawn under the tile stays above the row below -->
-                                <DataTrigger Binding="{Binding TwoNames}" Value="True">
-                                    <Setter Property="Panel.ZIndex" Value="1" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
+                    <ListView.ItemTemplate>
                         <DataTemplate DataType="{x:Type local:StudentItem}">
                             <Border Width="{Binding DataContext.TileWidth, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                     Background="White" BorderBrush="#D3D3D3" BorderThickness="1">
@@ -298,10 +476,20 @@
                                         <Border x:Name="LockShade" Background="#AA000000" Visibility="Collapsed">
                                             <local:IconView Data="{StaticResource IconLock}" Brush="#F5A623" Margin="0,16,0,20" MaxHeight="60" />
                                         </Border>
-                                        <Border Background="#99000000" CornerRadius="9" Padding="8,2" Margin="6"
-                                                HorizontalAlignment="Left" VerticalAlignment="Top">
-                                            <TextBlock Text="{Binding StateText}" Foreground="White" FontSize="11" />
-                                        </Border>
+                                        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
+                                            <Border Background="#99000000" CornerRadius="9" Padding="8,2">
+                                                <TextBlock Text="{Binding StateText}" Foreground="White" FontSize="11" />
+                                            </Border>
+                                            <!-- Deep Freeze: thawed (unprotected) stands out; frozen is subtle -->
+                                            <Border x:Name="ThawedBadge" Background="#E68200" CornerRadius="9" Padding="8,2" Margin="0,4,0,0" Visibility="Collapsed"
+                                                    ToolTip="غير مجمّد (Deep Freeze): التغييرات تبقى بعد إعادة التشغيل">
+                                                <TextBlock Text="● غير مجمّد" Foreground="White" FontSize="11" FontWeight="Bold" />
+                                            </Border>
+                                            <Border x:Name="FrozenBadge" Background="#B3185A94" CornerRadius="9" Padding="8,2" Margin="0,4,0,0" Visibility="Collapsed"
+                                                    ToolTip="مجمّد (Deep Freeze)">
+                                                <TextBlock Text="❄ مجمّد" Foreground="#DFF3FF" FontSize="11" />
+                                            </Border>
+                                        </StackPanel>
                                         <!-- Raised hand / idle (top right) -->
                                         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" FlowDirection="LeftToRight">
                                             <Border x:Name="HandBadge" Background="#E68200" CornerRadius="12" Padding="4" Visibility="Collapsed"
@@ -311,6 +499,11 @@
                                             <Border x:Name="IdleBadge" Background="#99000000" CornerRadius="9" Padding="8,2" Margin="0,4,0,0"
                                                     Visibility="Collapsed">
                                                 <TextBlock Text="{Binding IdleText}" Foreground="#FFD27F" FontSize="11" />
+                                            </Border>
+                                            <Border x:Name="OddAppBadge" Background="#E6C2185B" CornerRadius="9" Padding="8,2" Margin="0,4,0,0"
+                                                    Visibility="Collapsed" ToolTip="{Binding OddAppHint}">
+                                                <TextBlock Text="{Binding AppName}" Foreground="White" FontSize="11" FontWeight="Bold" MaxWidth="110"
+                                                           TextTrimming="CharacterEllipsis" />
                                             </Border>
                                         </StackPanel>
                                         <StackPanel VerticalAlignment="Bottom">
@@ -344,6 +537,23 @@
                                 <DataTrigger Binding="{Binding IsIdle}" Value="True">
                                     <Setter TargetName="IdleBadge" Property="Visibility" Value="Visible" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding OddApp}" Value="True">
+                                    <Setter TargetName="OddAppBadge" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Online}" Value="True" />
+                                        <Condition Binding="{Binding DeepFreeze}" Value="thawed" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="ThawedBadge" Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Online}" Value="True" />
+                                        <Condition Binding="{Binding DeepFreeze}" Value="frozen" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="FrozenBadge" Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
                                 <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
                                     <Setter TargetName="NoteBox" Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
@@ -381,8 +591,8 @@
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                    </ListView.ItemTemplate>
+                </ListView>
 
                 <!-- Rectangle drawn while selecting PCs on the room plan -->
                 <Canvas x:Name="SelectOverlay" Grid.Column="0" IsHitTestVisible="False" FlowDirection="LeftToRight">
@@ -401,8 +611,19 @@
                        StaysOpen="True" IsHitTestVisible="False" PopupAnimation="Fade">
                     <Border Background="#F0202428" CornerRadius="6" Padding="6" MaxWidth="600" FlowDirection="RightToLeft">
                         <StackPanel>
-                            <Image x:Name="HoverImage" Source="{Binding Thumbnail}" MaxWidth="588" MaxHeight="400" Stretch="Uniform"
-                                   FlowDirection="LeftToRight" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <Image Source="{Binding Thumbnail}" MaxWidth="588" MaxHeight="400" Stretch="Uniform"
+                                   FlowDirection="LeftToRight" RenderOptions.BitmapScalingMode="HighQuality">
+                                <Image.Style>
+                                    <Style TargetType="Image">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ShowThumbnail}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Image.Style>
+                            </Image>
                             <TextBlock Text="{Binding DisplayName}" Foreground="White" FontWeight="Bold" FontSize="15" Margin="4,6,4,0"
                                        TextWrapping="Wrap" />
                             <TextBlock Text="{Binding StateText}" Foreground="#9FD3F5" FontSize="12" Margin="4,2,4,0" />

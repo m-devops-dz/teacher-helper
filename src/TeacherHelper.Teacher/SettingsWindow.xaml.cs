@@ -46,6 +46,9 @@ public partial class SettingsWindow : Window
         BlockCtrlAltDel.IsChecked = _s.BlockCtrlAltDel;
         DisableTaskManager.IsChecked = _s.DisableTaskManager;
         HideNetworkIcon.IsChecked = _s.HideNetworkIcon;
+        KeepAwake.IsChecked = _s.KeepAwake;
+        KeyboardsFrArOnly.IsChecked = _s.KeyboardsFrArOnly;
+        KeyboardsAddFrAr.IsChecked = _s.KeyboardsAddFrAr;
         ShowViewNotice.IsChecked = _s.ShowViewNotice;
         IdleMinutes.ItemsSource = TeacherSettings.IdleChoices;
         IdleMinutes.SelectedItem = TeacherSettings.IdleChoices.Contains(_s.IdleMinutes) ? _s.IdleMinutes : 3;
@@ -128,10 +131,16 @@ public partial class SettingsWindow : Window
         _s.LockAfterClean = LockAfterClean.IsChecked == true;
         bool restrictionsChanged = _s.BlockCtrlAltDel != (BlockCtrlAltDel.IsChecked == true)
             || _s.DisableTaskManager != (DisableTaskManager.IsChecked == true)
-            || _s.HideNetworkIcon != (HideNetworkIcon.IsChecked == true);
+            || _s.HideNetworkIcon != (HideNetworkIcon.IsChecked == true)
+            || _s.KeepAwake != (KeepAwake.IsChecked == true)
+            || _s.KeyboardsFrArOnly != (KeyboardsFrArOnly.IsChecked == true)
+            || _s.KeyboardsAddFrAr != (KeyboardsAddFrAr.IsChecked == true);
         _s.BlockCtrlAltDel = BlockCtrlAltDel.IsChecked == true;
         _s.DisableTaskManager = DisableTaskManager.IsChecked == true;
         _s.HideNetworkIcon = HideNetworkIcon.IsChecked == true;
+        _s.KeepAwake = KeepAwake.IsChecked == true;
+        _s.KeyboardsFrArOnly = KeyboardsFrArOnly.IsChecked == true;
+        _s.KeyboardsAddFrAr = KeyboardsAddFrAr.IsChecked == true;
         _s.ShowViewNotice = ShowViewNotice.IsChecked == true;
         bool idleChanged = _s.IdleMinutes != (int)IdleMinutes.SelectedItem;
         _s.IdleMinutes = (int)IdleMinutes.SelectedItem;

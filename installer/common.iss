@@ -5,6 +5,13 @@
 #endif
 ; Offline .NET Framework installer, used only on PCs without .NET 4.5+ (Windows 7). Lives next to the setups.
 #define DotNetSetup "ndp48-x86-x64-allos-enu.exe"
+; /DWin7 builds the "-Win7" setups: they alone install .NET (and the Microsoft roots it needs, certs\). The normal
+; setups (Windows 8 → 11, and every update sent from the teacher) carry none of that and expect .NET to be there.
+#ifdef Win7
+  #define SetupSuffix "-Win7"
+#else
+  #define SetupSuffix ""
+#endif
 
 [Languages]
 #if FileExists(CompilerPath + "Languages\Arabic.isl")
@@ -190,6 +197,7 @@ begin
     and (Release >= 378389);
 end;
 
+#ifdef Win7
 function DotNetSetupPath: String;
 begin
   Result := ExpandConstant('{src}\{#DotNetSetup}');
@@ -203,23 +211,62 @@ begin
     SuppressibleMsgBox('هذا الحاسوب يحتاج .NET Framework 4.5 أو أحدث.' + #13#10#13#10 +
       'ضع الملف {#DotNetSetup} بجانب هذا المثبّت ثم أعد المحاولة.', mbError, MB_OK, IDOK);
 end;
+#else
+{ Windows 8 and newer have .NET 4.5+; a Windows 7 PC without it needs the "-Win7" setup once. }
+function CheckDotNet: Boolean;
+begin
+  Result := DotNet45Installed;
+  if not Result then
+    SuppressibleMsgBox('هذا الحاسوب يحتاج .NET Framework 4.5 أو أحدث (ويندوز 7).' + #13#10#13#10 +
+      'استعمل مثبّت ويندوز 7 (اسمه ينتهي بـ -Win7) مع الملف {#DotNetSetup} بجانبه.', mbError, MB_OK, IDOK);
+end;
 
+function InstallDotNetIfNeeded: Boolean;
+begin
+  Result := DotNet45Installed;
+end;
+#endif
+
+#ifdef Win7
 { The .NET 4.8 installer is time-stamped under "Microsoft Root Certificate Authority 2010". Windows 7 downloads
   Microsoft roots only when first needed, so an offline PC lacks it and the .NET setup fails with 0x80096005.
-  Adds the 2010 and 2011 roots (certs\, [Files] dontcopy) to the machine's trusted roots first. }
+  Adds the 2010 and 2011 roots (certs\, [Files] dontcopy) first, the way Windows' own root update does: into the
+  machine's AuthRoot store, through crypt32 in this process (running certutil -addstore looks like malware to
+  antivirus heuristics). A root already there is left as it is. }
+function CertOpenStore(Provider: Longint; Encoding: DWORD; CryptProv: Longint; Flags: DWORD; StoreName: String): Longint;
+  external 'CertOpenStore@crypt32.dll stdcall delayload';
+function CertAddEncodedCertificateToStore(Store: Longint; Encoding: DWORD; Encoded: AnsiString; EncodedLength: DWORD;
+  Disposition: DWORD; Context: Longint): BOOL;
+  external 'CertAddEncodedCertificateToStore@crypt32.dll stdcall delayload';
+function CertCloseStore(Store: Longint; Flags: DWORD): BOOL;
+  external 'CertCloseStore@crypt32.dll stdcall delayload';
+
 procedure AddMicrosoftRoots;
 var
   Name: String;
-  I, Code: Integer;
+  Cert: AnsiString;
+  Store, I: Longint;
 begin
+  { CERT_STORE_PROV_SYSTEM_W, CERT_SYSTEM_STORE_LOCAL_MACHINE }
+  Store := CertOpenStore(10, 0, 0, $20000, 'AuthRoot');
+  if Store = 0 then
+  begin
+    Log('Root certificates: cannot open the AuthRoot store, error ' + IntToStr(DLLGetLastError));
+    Exit;
+  end;
   for I := 0 to 1 do
   begin
     if I = 0 then Name := 'MicrosoftRootCA2010.cer' else Name := 'MicrosoftRootCA2011.cer';
     ExtractTemporaryFile(Name);
-    Exec(ExpandConstant('{sys}\certutil.exe'), '-addstore Root "' + ExpandConstant('{tmp}\') + Name + '"', '',
-      SW_HIDE, ewWaitUntilTerminated, Code);
-    Log('Root certificate ' + Name + ': certutil exit code ' + IntToStr(Code));
+    if not LoadStringFromFile(ExpandConstant('{tmp}\') + Name, Cert) then
+      Log('Root certificate ' + Name + ': cannot read it')
+    { X509_ASN_ENCODING or PKCS_7_ASN_ENCODING, CERT_STORE_ADD_USE_EXISTING }
+    else if CertAddEncodedCertificateToStore(Store, $10001, Cert, Length(Cert), 2, 0) then
+      Log('Root certificate ' + Name + ': in AuthRoot')
+    else
+      Log('Root certificate ' + Name + ': not added, error ' + IntToStr(DLLGetLastError));
   end;
+  CertCloseStore(Store, 0);
 end;
 
 { Installs .NET from the file next to the setup; returns False if that failed. }
@@ -231,7 +278,9 @@ begin
   if DotNet45Installed then Exit;
   WizardForm.StatusLabel.Caption := 'تثبيت .NET Framework (قد يستغرق بضع دقائق)...';
   AddMicrosoftRoots;
-  Exec(DotNetSetupPath, '/q /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code);
+  { /passive: the .NET setup shows its own progress bar (several minutes on a slow hard disk) but asks nothing. }
+  Exec(DotNetSetupPath, '/passive /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code);
   Log('.NET Framework setup exit code: ' + IntToStr(Code));
   Result := DotNet45Installed;
 end;
+#endif

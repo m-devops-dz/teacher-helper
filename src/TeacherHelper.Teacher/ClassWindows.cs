@@ -126,7 +126,7 @@ sealed class ClassesWindow
     readonly Button _register;
     readonly TextBlock _registerState = new() { Foreground = new SolidColorBrush(Color.FromRgb(0x1E, 0x5A, 0xA8)), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
     readonly DockPanel _details;
-    int _registered;
+    readonly HashSet<StudentItem> _registered = new();
 
     ClassesWindow(Window owner, TeacherController ctl, IReadOnlyList<StudentItem> targets, string targetText)
     {
@@ -352,12 +352,12 @@ sealed class ClassesWindow
         {
             await _ctl.StopRegisterAsync();
             _register.Content = "تسجيل التلاميذ من حواسيبهم";
-            _registerState.Text = $"انتهى التسجيل: {_registered} حاسوب أرسل الأسماء.";
+            _registerState.Text = $"انتهى التسجيل: {_registered.Count} حاسوب أرسل الأسماء.";
             return;
         }
         if (Selected is not { } cls) return;
         Changed();
-        _registered = 0;
+        _registered.Clear();
         int n = await _ctl.StartRegisterAsync(cls, _targets);
         if (n == 0)
         {
@@ -371,8 +371,8 @@ sealed class ClassesWindow
 
     void OnNames(StudentItem pc, List<string> names)
     {
-        _registered++;
-        _registerState.Text = $"وصلت الأسماء من {_registered} حاسوب. آخرها {pc.PcLabel}: {string.Join(" / ", names)}";
+        _registered.Add(pc);
+        _registerState.Text = $"وصلت الأسماء من {_registered.Count} حاسوب. آخرها {pc.PcLabel}: {string.Join(" / ", names)}";
         ShowClass();
     }
 

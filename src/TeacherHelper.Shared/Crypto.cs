@@ -39,6 +39,50 @@ public static class Crypto
 
     public static string HmacBase64(byte[] key, string data) => Convert.ToBase64String(Hmac(key, data));
 
+    /// <summary>
+    /// AES-256-CBC with a random IV, base64(IV + ciphertext), for a small secret (e.g. the Deep Freeze password) kept
+    /// at rest. Pair it with an HMAC over the result and check that first (encrypt-then-MAC), so ciphertext is only
+    /// ever decrypted after it is shown authentic.
+    /// </summary>
+    public static string Encrypt(byte[] key, string plaintext)
+    {
+        using var aes = new AesManaged { Key = Key32(key), Mode = CipherMode.CBC, Padding = PaddingMode.PKCS7 };
+        aes.GenerateIV();
+        using var enc = aes.CreateEncryptor();
+        var data = Encoding.UTF8.GetBytes(plaintext);
+        var ct = enc.TransformFinalBlock(data, 0, data.Length);
+        var outp = new byte[aes.IV.Length + ct.Length];
+        Buffer.BlockCopy(aes.IV, 0, outp, 0, aes.IV.Length);
+        Buffer.BlockCopy(ct, 0, outp, aes.IV.Length, ct.Length);
+        return Convert.ToBase64String(outp);
+    }
+
+    public static string? Decrypt(byte[] key, string data)
+    {
+        try
+        {
+            var all = Convert.FromBase64String(data);
+            if (all.Length < 16) return null;
+            using var aes = new AesManaged { Key = Key32(key), Mode = CipherMode.CBC, Padding = PaddingMode.PKCS7 };
+            var iv = new byte[16];
+            Buffer.BlockCopy(all, 0, iv, 0, 16);
+            aes.IV = iv;
+            using var dec = aes.CreateDecryptor();
+            return Encoding.UTF8.GetString(dec.TransformFinalBlock(all, 16, all.Length - 16));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    static byte[] Key32(byte[] key)
+    {
+        var k = new byte[32];
+        Buffer.BlockCopy(key, 0, k, 0, Math.Min(32, key.Length));
+        return k;
+    }
+
     public static string NewNonce()
     {
         var bytes = new byte[16];

@@ -267,6 +267,8 @@ static class Restrictions
                 if (hivePath is not null && File.Exists(hivePath)) ClearOffline(sid, hivePath);
             }
         }
+        try { PowerKeeper.Restore(); }
+        catch (Exception ex) { Log.Error("Power settings could not be put back", ex); }
         Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\TeacherHelper", throwOnMissingSubKey: false);
         return 0;
     }

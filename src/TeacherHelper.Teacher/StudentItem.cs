@@ -98,7 +98,11 @@ public sealed class StudentItem : ObservableObject
     /// <summary>"AA-BB-CC-DD-EE-FF" of the network card used to reach the teacher; null for PCs saved by v1.1.</summary>
     public string? Mac { get => _mac; set { if (Set(ref _mac, value)) Raise(nameof(ToolTipText), nameof(SeatKey)); } }
 
-    public DateTime? LastSeen { get => _lastSeen; set { if (Set(ref _lastSeen, value)) Raise(nameof(ToolTipText)); } }
+    public DateTime? LastSeen { get => _lastSeen; set { if (Set(ref _lastSeen, value)) Raise(nameof(ToolTipText), nameof(LastSeenText)); } }
+
+    /// <summary>Details list: "الآن" while connected, otherwise when it was last seen.</summary>
+    public string? LastSeenText => Online ? "الآن"
+        : LastSeen?.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     public string ToolTipText => string.Join(Environment.NewLine, new[]
     {
@@ -118,11 +122,36 @@ public sealed class StudentItem : ObservableObject
     /// <summary>Student program version ("1.2.0") from the last hello.</summary>
     public string? Version { get => _version; set { if (Set(ref _version, value)) Raise(nameof(ToolTipText)); } }
 
+    /// <summary>Older than the newest student program the teacher knows of (<see cref="NewestVersion"/>).</summary>
+    public bool OldVersion { get => _oldVersion; set => Set(ref _oldVersion, value); }
+    bool _oldVersion;
+
+    public string? NewestVersion { get => _newestVersion; set { if (Set(ref _newestVersion, value)) Raise(nameof(VersionHint)); } }
+    string? _newestVersion;
+
+    public string? VersionHint => NewestVersion is null ? null : "أقدم من الإصدار " + NewestVersion;
+
+    /// <summary>Most PCs (80 %) are on one program and this one is on another.</summary>
+    public bool OddApp { get => _oddApp; set => Set(ref _oddApp, value); }
+    bool _oddApp;
+
+    /// <summary>The program most PCs are on, when <see cref="OddApp"/>.</summary>
+    public string? CommonApp { get => _commonApp; set { if (Set(ref _commonApp, value)) Raise(nameof(OddAppHint)); } }
+    string? _commonApp;
+
+    public string? OddAppHint => CommonApp is null ? null : $"برنامج مختلف عن معظم الحواسيب ({CommonApp}):\n{ForegroundApp}";
+
+    /// <summary>"winword" of "winword — Document1 - Word" (null when not known or offline).</summary>
+    public string? AppName => !Online || string.IsNullOrEmpty(ForegroundApp) ? null
+        : ForegroundApp!.IndexOf(" — ", StringComparison.Ordinal) is var i and > 0 ? ForegroundApp.Substring(0, i) : ForegroundApp;
+
     /// <summary>Wi-Fi network the PC is on.</summary>
     public string? Ssid { get => _ssid; set { if (Set(ref _ssid, value)) Raise(nameof(ToolTipText)); } }
 
     /// <summary>Program in front on the student PC ("winword — Document1 - Word").</summary>
-    public string? ForegroundApp { get => _foregroundApp; set { if (Set(ref _foregroundApp, value)) Raise(nameof(ToolTipText)); } }
+    public string? ForegroundApp { get => _foregroundApp; set { if (Set(ref _foregroundApp, value)) Raise(nameof(ToolTipText), nameof(AppText), nameof(AppName), nameof(OddAppHint)); } }
+
+    public string? AppText => Online ? ForegroundApp : null;
 
     /// <summary>The student asked for help.</summary>
     public bool HelpRaised { get => _helpRaised; set { if (Set(ref _helpRaised, value)) RaiseState(); } }
@@ -138,6 +167,9 @@ public sealed class StudentItem : ObservableObject
     public bool IsIdle => State == StudentStateKind.Online && !InQuiz && !SeatStopped && IdleThresholdSeconds > 0 && IdleSeconds >= IdleThresholdSeconds;
 
     public string IdleText => $"خامل {IdleSeconds / 60} د";
+
+    /// <summary>Details list: minutes without input.</summary>
+    public string? IdleMinutesText => Online && IdleSeconds >= 60 ? $"{IdleSeconds / 60} د" : null;
 
     internal bool InQuiz { get; set; }
     internal int ScreenWidth { get; set; }
@@ -156,7 +188,10 @@ public sealed class StudentItem : ObservableObject
     bool _seatStopped;
 
     /// <summary>Running task shown on the tile (file transfer progress...).</summary>
-    public string? Progress { get => _progress; set => Set(ref _progress, value); }
+    public string? Progress { get => _progress; set { if (Set(ref _progress, value)) Raise(nameof(NoteText)); } }
+
+    /// <summary>Details list: the running task, otherwise the last note.</summary>
+    public string? NoteText => Progress ?? Note;
 
     public string? Alias
     {
@@ -173,7 +208,7 @@ public sealed class StudentItem : ObservableObject
     public string Details => string.Join("  •  ", new[] { StudentNames is null ? null : PcLabel, Ip, StudentNames is null ? User : null }.Where(s => !string.IsNullOrEmpty(s)));
 
     /// <summary>Last warning/error reported by the PC (shown on the tile).</summary>
-    public string? Note { get => _note; set => Set(ref _note, value); }
+    public string? Note { get => _note; set { if (Set(ref _note, value)) Raise(nameof(NoteText)); } }
 
     public bool Online { get => _online; set { if (Set(ref _online, value)) RaiseState(); } }
 
@@ -181,6 +216,13 @@ public sealed class StudentItem : ObservableObject
     public DateTime? WrongPasswordAt { get => _wrongPasswordAt; set { if (Set(ref _wrongPasswordAt, value)) RaiseState(); } }
     DateTime? _wrongPasswordAt;
     public bool Locked { get => _locked; set { if (Set(ref _locked, value)) RaiseState(); } }
+
+    string? _deepFreeze;
+
+    /// <summary>"frozen", "thawed", or null (no Deep Freeze). Shown as a tile badge; only meaningful while online.</summary>
+    public string? DeepFreeze { get => _deepFreeze; set { if (Set(ref _deepFreeze, value)) Raise(nameof(ToolTipText), nameof(DeepFreezeText)); } }
+
+    public string? DeepFreezeText => !Online ? null : DeepFreeze switch { "frozen" => "مجمّد", "thawed" => "غير مجمّد", _ => null };
     public bool Viewing { get => _viewing; set { if (Set(ref _viewing, value)) RaiseState(); } }
     /// <summary>Multicast / unicast while viewing.</summary>
     public string? Transport { get => _transport; set { if (Set(ref _transport, value)) RaiseState(); } }
@@ -232,12 +274,14 @@ public sealed class StudentItem : ObservableObject
         LockImageHash = s.LockImageHash;
         Ssid = s.Ssid;
         HelpRaised = s.HelpRaised;
+        DeepFreeze = s.DeepFreeze;
         InQuiz = s.QuizId is not null;
         if (s.ScreenWidth > 0) ScreenWidth = s.ScreenWidth;
         if (s.ScreenHeight > 0) ScreenHeight = s.ScreenHeight;
     }
 
-    internal void RaiseState() => Raise(nameof(State), nameof(StateText), nameof(ShowThumbnail), nameof(IsIdle), nameof(IdleText), nameof(ToolTipText));
+    internal void RaiseState() => Raise(nameof(State), nameof(StateText), nameof(ShowThumbnail), nameof(IsIdle), nameof(IdleText), nameof(ToolTipText),
+        nameof(IdleMinutesText), nameof(AppText), nameof(AppName), nameof(DeepFreezeText), nameof(LastSeenText));
 }
 
 /// <summary>Tile order chosen by the teacher.</summary>
@@ -246,13 +290,54 @@ public static class StudentSort
     public const string Name = "name";
     public const string Ip = "ip";
     public const string User = "user";
+    public const string Pc = "pc";
+    public const string Version = "version";
+    public const string App = "app";
+    public const string State = "state";
+    public const string Freeze = "freeze";
+    public const string Idle = "idle";
+    public const string Seen = "seen";
+    public const string Mac = "mac";
 
-    public static IComparer<StudentItem> For(string sortBy) => sortBy switch
+    /// <summary>Descending reverses the key only: PCs without the value stay at the end.</summary>
+    public static IComparer<StudentItem> For(string sortBy, bool descending = false)
     {
-        Ip => Comparer<StudentItem>.Create((a, b) => Then(CompareIp(a.Ip, b.Ip), a, b)),
-        User => Comparer<StudentItem>.Create((a, b) => Then(Last(a.User, b.User, NaturalComparer.Instance.Compare(a.User, b.User)), a, b)),
-        _ => Comparer<StudentItem>.Create((a, b) => NaturalComparer.Instance.Compare(a.DisplayName, b.DisplayName)),
+        int d = descending ? -1 : 1;
+        return sortBy switch
+        {
+            Ip => Comparer<StudentItem>.Create((a, b) => Then(Last(a.Ip, b.Ip, d * CompareIp(a.Ip, b.Ip)), a, b)),
+            User => By(a => a.User, d),
+            Pc => Comparer<StudentItem>.Create((a, b) => Then(d * NaturalComparer.Instance.Compare(a.PcLabel, b.PcLabel), a, b)),
+            Version => Comparer<StudentItem>.Create((a, b) => Then(Last(a.Version, b.Version, d * CompareVersion(a.Version, b.Version)), a, b)),
+            App => By(a => a.AppName, d),
+            Mac => By(a => a.Mac, d),
+            Freeze => By(a => a.DeepFreezeText, d),
+            State => Comparer<StudentItem>.Create((a, b) => Then(d * StateRank(a).CompareTo(StateRank(b)), a, b)),
+            Idle => Comparer<StudentItem>.Create((a, b) => Then(d * (a.Online ? a.IdleSeconds : -1).CompareTo(b.Online ? b.IdleSeconds : -1), a, b)),
+            Seen => Comparer<StudentItem>.Create((a, b) => Then(d * SeenKey(a).CompareTo(SeenKey(b)), a, b)),
+            _ => Comparer<StudentItem>.Create((a, b) => d * NaturalComparer.Instance.Compare(a.DisplayName, b.DisplayName)),
+        };
+    }
+
+    static IComparer<StudentItem> By(Func<StudentItem, string?> key, int d) =>
+        Comparer<StudentItem>.Create((a, b) => Then(Last(key(a), key(b), d * NaturalComparer.Instance.Compare(key(a), key(b))), a, b));
+
+    static DateTime SeenKey(StudentItem s) => s.Online ? DateTime.MaxValue : s.LastSeen ?? DateTime.MinValue;
+
+    /// <summary>Help first, then the PCs in use, offline last.</summary>
+    static int StateRank(StudentItem s) => s.HelpRaised && s.Online ? 0 : s.State switch
+    {
+        StudentStateKind.Online => s.IsIdle ? 2 : 1,
+        StudentStateKind.Locked => 3,
+        StudentStateKind.Viewing => 4,
+        StudentStateKind.WrongPassword => 5,
+        _ => 6,
     };
+
+    /// <summary>1.3.9 before 1.3.10.</summary>
+    static int CompareVersion(string? a, string? b) =>
+        System.Version.TryParse(a ?? "", out var va) && System.Version.TryParse(b ?? "", out var vb)
+            ? va.CompareTo(vb) : NaturalComparer.Instance.Compare(a, b);
 
     static int Then(int first, StudentItem a, StudentItem b) =>
         first != 0 ? first : NaturalComparer.Instance.Compare(a.DisplayName, b.DisplayName);

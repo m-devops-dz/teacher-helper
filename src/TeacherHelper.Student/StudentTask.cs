@@ -21,6 +21,9 @@ static class StudentTask
     /// <summary>Runs "--apply-policies" as SYSTEM when the agent asks (see <see cref="Restrictions"/>).</summary>
     public const string PolicyName = "TeacherHelper Policies";
 
+    /// <summary>Runs "--deep-freeze" as SYSTEM when the agent asks (see <see cref="DeepFreeze"/>).</summary>
+    public const string DeepFreezeName = "TeacherHelper DeepFreeze";
+
     /// <summary>
     /// SYSTEM tasks of older versions, removed on install: 1.2.3-1.2.4 (signed updates and control), 1.3.5-1.3.7
     /// (started the agent in the other seats; replaced by the "Run" entry, which antivirus programs mind less).
@@ -72,6 +75,8 @@ static class StudentTask
 
             RegisterSystemTask(service, exePath, PolicyName, "--apply-policies",
                 "Teacher Helper: applies the teacher's restrictions (Task Manager, Ctrl+Alt+Del) to the signed-in students.");
+            RegisterSystemTask(service, exePath, DeepFreezeName, "--deep-freeze",
+                "Teacher Helper: thaws or freezes Deep Freeze on the teacher's request and restarts the PC.");
             foreach (var old in OldTasks)
             {
                 try { service.GetFolder("\\").DeleteTask(old, 0); }
@@ -111,6 +116,9 @@ static class StudentTask
 
     /// <summary>From the agent (not elevated): the task's security lets any signed-in user start it.</summary>
     public static void RunPolicyTask() => RunSystemTask(PolicyName);
+
+    /// <summary>From the agent (not elevated): starts the SYSTEM task that drives Deep Freeze.</summary>
+    public static void RunDeepFreezeTask() => RunSystemTask(DeepFreezeName);
 
     public static void RunSystemTask(string name)
     {

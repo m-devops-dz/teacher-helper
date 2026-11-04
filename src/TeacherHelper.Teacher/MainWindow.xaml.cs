@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -26,6 +27,7 @@ public partial class MainWindow : Window
         _ctl.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(TeacherController.IsSharing)) UpdateButtons();
+            if (e.PropertyName is nameof(TeacherController.SortBy) or nameof(TeacherController.SortDescending)) UpdateSortArrows();
         };
         UpdateHints();
         UpdateButtons();
@@ -73,6 +75,27 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Like NetSupport: actions apply to the selected PCs, or to the whole class when nothing is selected.</summary>
+    /// <summary>"" = all, "thawed" / "frozen" = show only online PCs in that Deep Freeze state.</summary>
+    string _freezeFilter = "";
+
+    void FreezeFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        _freezeFilter = (FreezeFilterBox.SelectedValue as string) ?? "";
+        ApplyFreezeFilter();
+    }
+
+    /// <summary>Re-applies the Deep Freeze filter (also call after status updates so it stays current).</summary>
+    public void ApplyFreezeFilter()
+    {
+        if (StudentList?.ItemsSource is null) return;
+        var view = CollectionViewSource.GetDefaultView(StudentList.ItemsSource);
+        if (view is null) return;
+        view.Filter = _freezeFilter.Length == 0
+            ? null
+            : o => o is StudentItem s && s.Online && s.DeepFreeze == _freezeFilter;
+        view.Refresh();
+    }
+
     IReadOnlyList<StudentItem> Targets()
     {
         var selected = StudentList.SelectedItems.Cast<StudentItem>().ToList();
@@ -194,6 +217,9 @@ public partial class MainWindow : Window
         menu.Items.Add(PowerItem("إيقاف التشغيل", PowerAction.Shutdown));
         menu.Items.Add(PowerItem("إعادة التشغيل", PowerAction.Restart));
         menu.Items.Add(PowerItem("تسجيل الخروج", PowerAction.Logoff));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(DeepFreezeItem("إعادة التشغيل بدون تجميد (Deep Freeze)", frozen: false));
+        menu.Items.Add(DeepFreezeItem("إعادة التشغيل مع التجميد (Deep Freeze)", frozen: true));
         menu.IsOpen = true;
     }
 
@@ -202,6 +228,31 @@ public partial class MainWindow : Window
         var item = new MenuItem { Header = header };
         item.Click += async (_, _) => await PowerAsync(header, action);
         return item;
+    }
+
+    /// <summary>The Deep Freeze password, kept only in memory for this session (the teacher types it once).</summary>
+    string? _dfPassword;
+
+    MenuItem DeepFreezeItem(string header, bool frozen)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += async (_, _) => await DeepFreezeAsync(header, frozen);
+        return item;
+    }
+
+    async Task DeepFreezeAsync(string verb, bool frozen)
+    {
+        var targets = Targets();
+        int online = targets.Count(t => t.Online);
+        if (online == 0) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
+        if (string.IsNullOrEmpty(_dfPassword))
+        {
+            _dfPassword = Dialogs.AskPassword(this, "Deep Freeze", "كلمة سر Deep Freeze (تُحفظ في الذاكرة لهذه الجلسة فقط):");
+            if (string.IsNullOrEmpty(_dfPassword)) return;
+        }
+        if (!Dialogs.Confirm($"{verb}: {TargetDescription()} ({online} متصل).\nالعمل غير المحفوظ عند التلاميذ سيضيع.\n\nهل تريد المتابعة؟"))
+            return;
+        await _ctl.DeepFreezeAsync(targets, frozen, _dfPassword!);
     }
 
     async void Shutdown_Click(object sender, RoutedEventArgs e) => await PowerAsync("إيقاف التشغيل", PowerAction.Shutdown);
@@ -224,6 +275,7 @@ public partial class MainWindow : Window
         menu.Items.Add(ProtectItem("تعطيل مدير المهام (Task Manager)", s.DisableTaskManager, on => s.DisableTaskManager = on));
         menu.Items.Add(ProtectItem("تعطيل خيارات Ctrl+Alt+Del (تغيير كلمة السر، تسجيل الخروج)", s.BlockCtrlAltDel, on => s.BlockCtrlAltDel = on));
         menu.Items.Add(ProtectItem("إخفاء رمز الشبكة من شريط المهام (Windows 7–10)", s.HideNetworkIcon, on => s.HideNetworkIcon = on));
+        menu.Items.Add(ProtectItem("منع السكون وشاشة التوقف وتوفير طاقة بطاقة الشبكة", s.KeepAwake, on => s.KeepAwake = on));
         menu.Items.Add(new Separator());
         var wifi = new MenuItem { Header = s.AllowedSsids.Count == 0 ? "شبكات الواي فاي المسموحة..." : $"شبكات الواي فاي المسموحة ({s.AllowedSsids.Count})..." };
         wifi.Click += (_, _) => WifiDialog.Open(this, _ctl);
@@ -447,27 +499,68 @@ public partial class MainWindow : Window
         return null;
     }
 
+    bool _applyingView;
+
+    /// <summary>Pictures in rows, the details list (a table, no pictures) or the room plan.</summary>
     void ApplyView()
     {
-        bool room = _ctl.RoomView;
-        StudentList.ItemsPanel = (ItemsPanelTemplate)FindResource(room ? "RoomPanel" : "GridPanel");
-        StudentList.ItemTemplate = room ? (DataTemplate)FindResource("RoomTile") : _gridTile;
-        // The plan fits the visible area; the rows of tiles scroll.
+        bool room = _ctl.RoomView, details = !room && _ctl.DetailsView;
+        HideHover();
+        StudentList.View = details ? (ViewBase)FindResource("DetailsGrid") : null;
+        StudentList.ItemContainerStyle = (Style)FindResource(details ? "RowItem" : "TileItem");
+        StudentList.ItemsPanel = (ItemsPanelTemplate)FindResource(room ? "RoomPanel" : details ? "ListPanel" : "GridPanel");
+        StudentList.ItemTemplate = room ? (DataTemplate)FindResource("RoomTile") : details ? null : _gridTile;
+        // The plan fits the visible area; the rows of tiles scroll; the table's columns may be wider than the window.
         ScrollViewer.SetVerticalScrollBarVisibility(StudentList, room ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
-        ZoomPanel.Visibility = SortPanel.Visibility = room ? Visibility.Collapsed : Visibility.Visible;
+        ScrollViewer.SetHorizontalScrollBarVisibility(StudentList, details ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+        ZoomPanel.Visibility = room || details ? Visibility.Collapsed : Visibility.Visible;
+        SortPanel.Visibility = room ? Visibility.Collapsed : Visibility.Visible;
         EditRoomButton.Visibility = RoomShapeButton.Visibility = FrontLabel.Visibility = room ? Visibility.Visible : Visibility.Collapsed;
-        StudentList.Padding = room ? new Thickness(8, 0, 8, 20) : new Thickness(8, 0, 8, 0);
-        RoomButton.Content = room ? "عرض صفوف" : "مخطط القاعة";
+        StudentList.Padding = room ? new Thickness(8, 0, 8, 20) : details ? new Thickness(16, 0, 16, 0) : new Thickness(8, 0, 8, 0);
+        _applyingView = true;
+        ViewBox.SelectedValue = room ? "room" : details ? "details" : "tiles";
+        _applyingView = false;
         if (!room) _ctl.RoomEditing = false;
         EditRoomButton.Content = _ctl.RoomEditing ? "✓ إنهاء التحريك" : "تحريك الحواسيب";
         EditRoomButton.FontWeight = _ctl.RoomEditing ? FontWeights.Bold : FontWeights.Normal;
+        UpdateSortArrows();
     }
 
-    void RoomView_Click(object sender, RoutedEventArgs e)
+    void ViewBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_ctl.RoomView && _ctl.Settings.Room is null && !RoomShapeDialog.Open(this, _ctl)) return;
-        _ctl.RoomView = !_ctl.RoomView;
-        ApplyView();
+        if (_applyingView || !IsLoaded) return;
+        switch (ViewBox.SelectedValue as string)
+        {
+            case "room":
+                if (_ctl.Settings.Room is not null || RoomShapeDialog.Open(this, _ctl)) _ctl.RoomView = true;
+                break;
+            case "details":
+                _ctl.DetailsView = true;
+                break;
+            default:
+                _ctl.RoomView = false;
+                _ctl.DetailsView = false;
+                break;
+        }
+        ApplyView(); // also puts the choice back when the room shape was cancelled
+    }
+
+    readonly Dictionary<GridViewColumnHeader, string> _headerText = new();
+
+    void DetailsHeader_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is GridViewColumnHeader { Tag: string key }) _ctl.SortByColumn(key);
+    }
+
+    /// <summary>▲ / ▼ on the details list's header of the sort column.</summary>
+    void UpdateSortArrows()
+    {
+        foreach (var column in ((GridView)FindResource("DetailsGrid")).Columns)
+        {
+            if (column.Header is not GridViewColumnHeader header) continue;
+            if (!_headerText.TryGetValue(header, out var text)) _headerText[header] = text = header.Content as string ?? "";
+            header.Content = header.Tag as string == _ctl.SortBy ? text + (_ctl.SortDescending ? "  ▼" : "  ▲") : text;
+        }
     }
 
     void EditRoom_Click(object sender, RoutedEventArgs e)
@@ -675,7 +768,6 @@ public partial class MainWindow : Window
         _hoverTimer.Stop();
         if (_hovered is not { } item || _dragged is not null || !IsActive) return;
         HoverPopup.DataContext = item;
-        HoverImage.Visibility = item.ShowThumbnail ? Visibility.Visible : Visibility.Collapsed;
         HoverPopup.IsOpen = true;
         _ctl.Preview(item); // a sharper picture every second while the mouse stays here
     }

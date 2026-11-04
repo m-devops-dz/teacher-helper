@@ -27,11 +27,36 @@ public partial class App : Application
     FileReceiver _files = null!;
     ThumbnailSender _thumbs = null!;
     QuizWindow? _quiz;
+
+    /// <summary>
+    /// Quiz messages the teacher has not confirmed yet (key: "name", "submit" or "answer:" + question, per quiz), sent
+    /// again every few seconds and after a Wi-Fi drop — also once the quiz window is closed. Only the latest answer
+    /// to a question waits here.
+    /// </summary>
+    readonly Dictionary<string, PendingQuiz> _quizPending = new();
+    readonly DispatcherTimer _quizRetry = new() { Interval = TimeSpan.FromSeconds(10) };
+    long _quizSeq;
+
+    /// <summary>Quizzes whose teacher confirms the messages (1.3.18+); for the others nothing waits, as before.</summary>
+    readonly HashSet<string> _ackedQuizzes = new();
+
+    sealed class PendingQuiz
+    {
+        public string QuizId = "", Type = "";
+        public object Payload = null!;
+        public long Seq;
+        public DateTime Since, Sent;
+    }
     RegisterWindow? _register;
 
-    /// <summary>Names sent last (sent again after a Wi-Fi drop: the message may have been lost) and when.</summary>
+    /// <summary>
+    /// Names sent last and when: sent again every few seconds and after a Wi-Fi drop until the teacher confirms
+    /// (the message may have been lost on a link that looked alive).
+    /// </summary>
     RegisterNamesPayload? _registered;
     DateTime _registeredAt;
+    bool _registerAcked;
+    readonly DispatcherTimer _registerRetry = new() { Interval = TimeSpan.FromSeconds(10) };
     WifiGuard _wifi = null!;
     ScreenSender _sender = null!;
     PointerOverlay? _overlay;
@@ -86,6 +111,14 @@ public partial class App : Application
             return;
         }
 
+        // "TeacherHelper DeepFreeze" task (no window, SYSTEM): thaw / freeze Deep Freeze the agent asked for.
+        if (e.Args.Length > 0 && e.Args[0] == "--deep-freeze")
+        {
+            Log.Init(Path.Combine(AppPaths.MachineDir, "deepfreeze.log"));
+            Shutdown(DeepFreeze.Apply());
+            return;
+        }
+
         // Started by the "every user" sign-in entry: let the task start the administrator agent first (see TakeInstance).
         // Logged (startup.log, this user) so a seat whose agent did not appear can be checked.
         bool logon = e.Args.Contains(LogonArgument);
@@ -121,8 +154,18 @@ public partial class App : Application
         // The teacher's restrictions stay on between lessons; a crash while locked must not leave Task Manager disabled.
         _classKey = Crypto.DeriveClassKey(_class.ClassPassword);
         Restrictions.Apply(_state.Restrictions, locked: false, _classKey);
+        PowerKeeper.Apply(_state.Restrictions.KeepAwake);
+        Keyboards.Apply(_state.Restrictions);
 
         _lockScreen = new LockScreen();
+        // Lock windows and picture ready before the teacher's first "lock" (once the PC has settled after sign-in).
+        var prepare = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(20) };
+        prepare.Tick += (_, _) =>
+        {
+            prepare.Stop();
+            _lockScreen.Prepare(CachedLockImage());
+        };
+        prepare.Start();
         _viewer = new ViewerController(_config);
         _receiver = new StreamReceiver(_viewer, Dispatcher);
         _receiver.TransportChanged += () => _link.Send(MsgType.Status, CurrentState());
@@ -159,7 +202,8 @@ public partial class App : Application
             _tray.SetPasswordFix(false);
             _tray.SetStatus($"متصل بالأستاذ ({_link.TeacherAddress})", true);
             ResyncQuiz();
-            if (_registered is not null && DateTime.Now - _registeredAt < TimeSpan.FromMinutes(15)) _link.Send(MsgType.RegisterNames, _registered);
+            RetryQuiz(skipQuiz: _quiz?.QuizId);
+            ResendNames();
             FlushWifiEvents();
             _activity.SendNow();
         };
@@ -181,6 +225,8 @@ public partial class App : Application
         };
         _link.Start();
 
+        _registerRetry.Tick += (_, _) => ResendNames();
+        _quizRetry.Tick += (_, _) => RetryQuiz();
         _autoUnlockTimer.Tick += (_, _) => CheckAutoUnlock();
         _autoUnlockTimer.Start();
         if (ShellLauncher.IsElevated)
@@ -203,6 +249,7 @@ public partial class App : Application
         InputBlocker.AllowInjected = false;
         _lockScreen?.Hide();
         if (_state is not null) Restrictions.Apply(_state.Restrictions, locked: false, _classKey, exiting: true);
+        PowerKeeper.Release();
         _receiver?.Stop();
         _viewer?.Stop();
         _tray?.Dispose();
@@ -221,6 +268,7 @@ public partial class App : Application
         QuizId = _quiz?.QuizId,
         Ssid = _wifi?.Ssid,
         HelpRaised = _helpRaised,
+        DeepFreeze = DeepFreeze.ReadStatus(),
         ScreenWidth = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
         ScreenHeight = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height,
     };
@@ -289,6 +337,20 @@ public partial class App : Application
                     await Task.Run(() => StudentActions.Power(power));
                     return;
 
+                case MsgType.DeepFreeze:
+                    var df = env.Data<DeepFreezePayload>();
+                    try
+                    {
+                        DeepFreeze.Send(df, _classKey);
+                        Reply(MsgType.DeepFreeze, true, null);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Deep Freeze request failed", ex);
+                        Reply(MsgType.DeepFreeze, false, "تعذّر تنفيذ أمر Deep Freeze");
+                    }
+                    return;
+
                 case MsgType.FileOffer:
                     _files.Receive(env.Data<FileOfferPayload>(), _link.TeacherAddress);
                     return;
@@ -306,7 +368,12 @@ public partial class App : Application
                     return;
 
                 case MsgType.QuizStart:
-                    StartQuiz(env.Data<QuizStartPayload>());
+                    var start = env.Data<QuizStartPayload>();
+                    if (start.Acks) _ackedQuizzes.Add(start.QuizId);
+                    // Sent again by the teacher (reset, more time): its copy of the answers is the one shown now.
+                    foreach (var key in _quizPending.Where(p => p.Value.QuizId == start.QuizId).Select(p => p.Key).ToList())
+                        _quizPending.Remove(key);
+                    StartQuiz(start);
                     break;
 
                 case MsgType.QuizStop:
@@ -318,6 +385,8 @@ public partial class App : Application
                     _state.Restrictions = env.Data<RestrictionsPayload>();
                     _state.Save();
                     _wifi.Update(_state.Restrictions);
+                    PowerKeeper.Apply(_state.Restrictions.KeepAwake);
+                    Keyboards.Apply(_state.Restrictions);
                     Log.Info($"Restrictions: Ctrl+Alt+Del {_state.Restrictions.BlockCtrlAltDel}, Task Manager {_state.Restrictions.DisableTaskManager}, " +
                              $"network icon hidden {_state.Restrictions.HideNetworkIcon}, allowed Wi-Fi: {string.Join(", ", _state.Restrictions.AllowedSsids ?? new List<string>())}");
                     break;
@@ -358,6 +427,10 @@ public partial class App : Application
                         _quiz.ShowScore(score.OutOf > 0 ? score.Points : score.Score, score.OutOf > 0 ? score.OutOf : score.Total);
                     return;
 
+                case MsgType.QuizAck:
+                    OnQuizAck(env.Data<QuizAckPayload>());
+                    return;
+
                 case MsgType.QuizFont:
                     var font = env.Data<QuizFontPayload>();
                     if (_quiz?.QuizId == font.QuizId) _quiz.SetFontPercent(font.FontPercent);
@@ -369,7 +442,23 @@ public partial class App : Application
                     return;
 
                 case MsgType.RegisterStart:
-                    StartRegister(env.Data<RegisterStartPayload>());
+                    var registerStart = env.Data<RegisterStartPayload>();
+                    // Asked again after a Wi-Fi drop although the names were typed: send them, no new page.
+                    if (_registered is not null && _registered.Id == registerStart.Id && _register is null)
+                    {
+                        _registerAcked = false;
+                        ResendNames();
+                    }
+                    else StartRegister(registerStart);
+                    return;
+
+                case MsgType.RegisterAck:
+                    if (_registered is not null && _registered.Id == env.Data<RegisterStopPayload>().Id)
+                    {
+                        _registerAcked = true;
+                        _registerRetry.Stop();
+                        Log.Info("Names received by the teacher");
+                    }
                     return;
 
                 case MsgType.RegisterStop:
@@ -574,9 +663,9 @@ public partial class App : Application
     {
         CloseQuiz();
         var w = new QuizWindow(quiz);
-        w.NameEntered += name => _link.Send(MsgType.QuizName, new QuizNamePayload { QuizId = quiz.QuizId, Name = name });
-        w.Answered += (question, answers) => _link.Send(MsgType.QuizAnswer, AnswerPayload(quiz.QuizId, question, answers));
-        w.Submitted += timeUp => _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = quiz.QuizId, TimeUp = timeUp });
+        w.NameEntered += name => SendQuiz(quiz.QuizId, "name", MsgType.QuizName, new QuizNamePayload { QuizId = quiz.QuizId, Name = name });
+        w.Answered += (question, answers) => SendQuiz(quiz.QuizId, "answer:" + question, MsgType.QuizAnswer, AnswerPayload(quiz.QuizId, question, answers));
+        w.Submitted += timeUp => SendQuiz(quiz.QuizId, "submit", MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = quiz.QuizId, TimeUp = timeUp });
         w.Closed += (_, _) =>
         {
             if (_quiz != w) return;
@@ -599,8 +688,10 @@ public partial class App : Application
         {
             _registered = new RegisterNamesPayload { Id = request.Id, Names = names };
             _registeredAt = DateTime.Now;
+            _registerAcked = false;
             _link.Send(MsgType.RegisterNames, _registered);
-            Log.Info($"Registered: {string.Join(", ", names)}");
+            _registerRetry.Start();
+            Log.Info($"Registered: {string.Join(", ", names)}{(_link.IsConnected ? "" : " (not connected: sent when the teacher is back)")}");
         };
         w.Closed += (_, _) =>
         {
@@ -609,6 +700,19 @@ public partial class App : Application
         _register = w;
         w.Show();
         Native.ForceForeground(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+    }
+
+    /// <summary>Teachers older than 1.3.18 never confirm: then the names go a few more times, which does no harm.</summary>
+    void ResendNames()
+    {
+        var age = DateTime.Now - _registeredAt;
+        if (_registered is null || _registerAcked || age > TimeSpan.FromMinutes(15))
+        {
+            _registerRetry.Stop();
+            return;
+        }
+        if (age > TimeSpan.FromMinutes(3)) _registerRetry.Stop(); // then only after reconnecting
+        _link.Send(MsgType.RegisterNames, _registered);
     }
 
     void CloseRegister()
@@ -635,11 +739,60 @@ public partial class App : Application
         var w = _quiz;
         if (w is null) return;
         if (w.StudentName is not null)
-            _link.Send(MsgType.QuizName, new QuizNamePayload { QuizId = w.QuizId, Name = w.StudentName });
+            SendQuiz(w.QuizId, "name", MsgType.QuizName, new QuizNamePayload { QuizId = w.QuizId, Name = w.StudentName });
         foreach (var a in w.Answers)
-            _link.Send(MsgType.QuizAnswer, AnswerPayload(w.QuizId, a.Key, a.Value));
+            SendQuiz(w.QuizId, "answer:" + a.Key, MsgType.QuizAnswer, AnswerPayload(w.QuizId, a.Key, a.Value));
         if (w.IsSubmitted)
-            _link.Send(MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = w.QuizId, TimeUp = w.TimedOut });
+            SendQuiz(w.QuizId, "submit", MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = w.QuizId, TimeUp = w.TimedOut });
+    }
+
+    /// <summary>Numbers the message and keeps it until the teacher confirms that number.</summary>
+    void SendQuiz(string quizId, string key, string type, object payload)
+    {
+        // Growing across agent restarts too: the teacher drops an answer numbered below one it already has.
+        long seq = _quizSeq = Math.Max(_quizSeq + 1, DateTime.UtcNow.Ticks);
+        switch (payload)
+        {
+            case QuizNamePayload n: n.Seq = seq; break;
+            case QuizAnswerPayload a: a.Seq = seq; break;
+            case QuizSubmitPayload sub: sub.Seq = seq; break;
+        }
+        _link.Send(type, payload);
+        if (!_ackedQuizzes.Contains(quizId)) return;
+        _quizPending[quizId + "|" + key] = new PendingQuiz { QuizId = quizId, Type = type, Payload = payload, Seq = seq, Since = DateTime.Now, Sent = DateTime.Now };
+        _quizRetry.Start();
+    }
+
+    void OnQuizAck(QuizAckPayload ack)
+    {
+        var done = _quizPending.Where(p => p.Value.QuizId == ack.QuizId && p.Value.Seq == ack.Seq).Select(p => p.Key).ToList();
+        foreach (var key in done) _quizPending.Remove(key);
+        if (_quizPending.Count == 0) _quizRetry.Stop();
+    }
+
+    /// <summary>
+    /// Kept 2 hours (the teacher takes late answers for a quiz it ended that long ago).
+    /// <paramref name="skipQuiz"/>: just sent again in full by <see cref="ResyncQuiz"/>.
+    /// </summary>
+    void RetryQuiz(string? skipQuiz = null)
+    {
+        foreach (var p in _quizPending.Where(p => DateTime.Now - p.Value.Since > TimeSpan.FromHours(2)).ToList())
+            _quizPending.Remove(p.Key);
+        if (_quizPending.Count == 0)
+        {
+            _quizRetry.Stop();
+            return;
+        }
+        if (!_link.IsConnected) return;
+        // Not those sent a moment ago: their confirmation is probably on its way.
+        var again = _quizPending.Values.Where(p => p.QuizId != skipQuiz && (skipQuiz is not null || DateTime.Now - p.Sent > TimeSpan.FromSeconds(5)))
+            .OrderBy(p => p.Seq).ToList();
+        foreach (var p in again)
+        {
+            _link.Send(p.Type, p.Payload);
+            p.Sent = DateTime.Now;
+        }
+        if (again.Count > 0) Log.Info($"Quiz: {again.Count} message(s) not confirmed by the teacher yet, sent again");
     }
 
     /// <summary>Every answer ticked, plus the first one alone for teachers older than 1.3.0.</summary>
@@ -653,6 +806,9 @@ public partial class App : Application
             ? LocalState.LockImagePath
             : null;
 
+    string? CachedLockImage() =>
+        _state.LockImageHash is not null && File.Exists(LocalState.LockImagePath) ? LocalState.LockImagePath : null;
+
     void SaveLockImage(LockImagePayload image)
     {
         var bytes = Convert.FromBase64String(image.Data);
@@ -661,6 +817,7 @@ public partial class App : Application
         File.WriteAllBytes(LocalState.LockImagePath, bytes);
         _state.LockImageHash = image.Hash;
         _state.Save();
+        _lockScreen.Prepare(LocalState.LockImagePath);
     }
 
     /// <summary>If the teacher PC disappears (crash, end of lesson) students must not stay locked forever.</summary>

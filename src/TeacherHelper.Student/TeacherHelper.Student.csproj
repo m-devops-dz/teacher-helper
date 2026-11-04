@@ -13,6 +13,8 @@
   <ItemGroup>
     <!-- "dynamic" calls into the Task Scheduler COM API (StudentTask) -->
     <Reference Include="Microsoft.CSharp" />
+    <!-- WMI: the network adapters' "allow the computer to turn off this device" (PowerKeeper) -->
+    <Reference Include="System.Management" />
   </ItemGroup>
 
 </Project>

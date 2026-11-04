@@ -1,10 +1,23 @@
 # Builds both programs (.NET Framework 4.5) and, if Inno Setup 6 is installed, the two installers.
 #   .\build.ps1               -> publish\ + dist\
 #   .\build.ps1 -NoInstaller  -> publish\ only
-# dist\ is what goes on the USB stick: both setups (+ the .NET installer, only needed for Windows 7).
-param([switch]$NoInstaller)
+#   .\build.ps1 -NoBump       -> same version as the last build
+# Every build first raises the last number of <Version> in Directory.Build.props: a student PC refuses an update
+# with the version it already has.
+# dist\ is what goes on the USB stick: both setups, and for Windows 7 PCs without .NET 4.5+ the "-Win7" setups
+# with the .NET installer next to them.
+param([switch]$NoInstaller, [switch]$NoBump)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+
+if (-not $NoBump) {
+    $props = [IO.File]::ReadAllText("$PSScriptRoot\Directory.Build.props")
+    $m = [regex]::Match($props, '<Version>(\d+)\.(\d+)\.(\d+)</Version>')
+    if (-not $m.Success) { throw 'No <Version>x.y.z</Version> in Directory.Build.props' }
+    $next = "$($m.Groups[1].Value).$($m.Groups[2].Value).$([int]$m.Groups[3].Value + 1)"
+    [IO.File]::WriteAllText("$PSScriptRoot\Directory.Build.props", $props.Remove($m.Index, $m.Length).Insert($m.Index, "<Version>$next</Version>"))
+    Write-Host "Version $next"
+}
 
 foreach ($name in 'Student', 'Teacher') {
     dotnet build "src\TeacherHelper.$name\TeacherHelper.$name.csproj" -c Release -nologo -v q -p:DebugType=none `
@@ -35,13 +48,20 @@ foreach ($tool in 'ffmpeg.exe', 'ffplay.exe') {
         throw "installer\tools\x86\$tool missing: run installer\tools\build-ffmpeg.sh from an MSYS2 MINGW32 shell first."
     }
 }
+# Deep Freeze control (one 32-bit exe for both): tools\dfctl\build.sh from an MSYS2 MINGW32 shell
+if (-not (Test-Path "installer\tools\dfctl.exe")) {
+    throw "installer\tools\dfctl.exe missing: run tools\dfctl\build.sh from an MSYS2 MINGW32 shell first."
+}
 # One version for both programs and both setups: <Version> in Directory.Build.props (raise it for every new feature).
 $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 if (-not $version) { throw 'No <Version> in Directory.Build.props' }
 New-Item -ItemType Directory -Force dist | Out-Null
-& $iscc /Q "/DAppVersion=$version" installer\student.iss
-if ($LASTEXITCODE -ne 0) { throw 'Student installer failed' }
-& $iscc /Q "/DAppVersion=$version" installer\teacher.iss
-if ($LASTEXITCODE -ne 0) { throw 'Teacher installer failed' }
+# Normal setups (Windows 8 → 11, and updates sent from the teacher), then the "-Win7" ones that also install .NET.
+foreach ($variant in @(), @('/DWin7')) {
+    & $iscc /Q "/DAppVersion=$version" @variant installer\student.iss
+    if ($LASTEXITCODE -ne 0) { throw "Student installer failed $variant" }
+    & $iscc /Q "/DAppVersion=$version" @variant installer\teacher.iss
+    if ($LASTEXITCODE -ne 0) { throw "Teacher installer failed $variant" }
+}
 Copy-Item installer\tools\ndp48-x86-x64-allos-enu.exe dist\ -Force
 Get-ChildItem dist\*.exe | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }

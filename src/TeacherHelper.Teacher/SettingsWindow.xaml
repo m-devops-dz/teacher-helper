@@ -137,6 +137,13 @@
                         <CheckBox x:Name="HideNetworkIcon" Margin="0,4,0,2" Content="إخفاء رمز الشبكة من شريط المهام (Windows 7–10؛ لا يمكن على Windows 11)" />
                         <TextBlock Style="{StaticResource Hint}"
                                    Text="ويندوز 7 إلى 10 (قد يظهر بعد إعادة تسجيل الدخول). في ويندوز 11 تبقى الشبكة في الإعدادات السريعة." />
+                        <CheckBox x:Name="KeepAwake" Margin="0,4,0,2" Content="منع السكون وشاشة التوقف وإطفاء الشاشة، وإيقاف توفير الطاقة في بطاقة الشبكة (Wi-Fi)" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="بدون هذا قد لا يصل الأستاذ إلى الحاسوب عندما تظهر شاشة التوقف أو تنطفئ الشاشة أو تدخل بطاقة الواي فاي في توفير الطاقة. يُرجَع كل شيء كما كان عند إلغاء الخيار." />
+                        <CheckBox x:Name="KeyboardsFrArOnly" Margin="0,4,0,2" Content="حذف كل لغات لوحة المفاتيح ما عدا الفرنسية والعربية" />
+                        <CheckBox x:Name="KeyboardsAddFrAr" Margin="20,2,0,2" Content="إضافة الفرنسية (AZERTY) والعربية إن لم تكونا موجودتين" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="يُطبَّق على حساب التلميذ فوراً وفي كل اتصال (إن أضاف التلميذ لغة أخرى تُحذف). اللغات المحذوفة لا تُرجَع عند إلغاء الخيار." />
                         <Button x:Name="WifiButton" HorizontalAlignment="Left" Padding="12,3" Margin="0,8,0,0" Click="Wifi_Click" />
                     </StackPanel>
                 </GroupBox>

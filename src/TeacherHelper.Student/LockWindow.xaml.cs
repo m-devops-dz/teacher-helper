@@ -25,21 +25,47 @@ public partial class LockWindow : Window
 
     public bool AllowClose { get; set; }
 
+    /// <summary>Shown as the lock screen (the window is kept hidden between locks).</summary>
+    bool _locked;
+
     public IntPtr Handle => new WindowInteropHelper(this).Handle;
 
-    public void Apply(LockPayload info, string? imagePath)
+    public void EnsureHandle() => new WindowInteropHelper(this).EnsureHandle();
+
+    public void Apply(LockPayload info, BitmapSource? image)
     {
-        Message.Text = info.Text;
-        Message.FontSize = info.FontSize > 8 ? info.FontSize : 64;
-        BackgroundImage.Source = LoadImage(imagePath);
-        Shade.Visibility = BackgroundImage.Source is null ? Visibility.Collapsed : Visibility.Visible;
+        var text = info.Text;
+        if (Message.Text != text) Message.Text = text;
+        double size = info.FontSize > 8 ? info.FontSize : 64;
+        if (Message.FontSize != size) Message.FontSize = size;
+        SetImage(image);
+    }
+
+    public void SetImage(BitmapSource? image)
+    {
+        if (BackgroundImage.Source == image) return;
+        BackgroundImage.Source = image;
+        Shade.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    public void ShowLocked()
+    {
+        _locked = true;
+        Show();
+        Reassert();
+    }
+
+    public void HideUnlocked()
+    {
+        _locked = false;
+        Hide();
     }
 
     /// <summary>Covers the monitor in physical pixels (DPI independent) and stays above everything else.</summary>
     public void Reassert()
     {
         var h = Handle;
-        if (h == IntPtr.Zero) return;
+        if (h == IntPtr.Zero || !_locked) return;
         Native.SetWindowPos(h, Native.HWND_TOPMOST, _bounds.X, _bounds.Y, _bounds.Width, _bounds.Height,
             Native.SWP_SHOWWINDOW | Native.SWP_NOACTIVATE);
     }
@@ -50,9 +76,9 @@ public partial class LockWindow : Window
         base.OnClosing(e);
     }
 
-    static BitmapImage? LoadImage(string? path)
+    public static BitmapImage? LoadImage(string path)
     {
-        if (path is null || !File.Exists(path)) return null;
+        if (!File.Exists(path)) return null;
         try
         {
             var img = new BitmapImage();

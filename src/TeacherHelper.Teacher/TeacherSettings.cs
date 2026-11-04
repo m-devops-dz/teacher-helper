@@ -106,6 +106,9 @@ public sealed class TeacherSettings
     public bool BlockCtrlAltDel { get; set; }
     public bool DisableTaskManager { get; set; }
     public bool HideNetworkIcon { get; set; }
+    public bool KeepAwake { get; set; } = true;
+    public bool KeyboardsFrArOnly { get; set; }
+    public bool KeyboardsAddFrAr { get; set; }
 
     /// <summary>Wi-Fi networks the students may use (empty = not checked), see <see cref="RestrictionsPayload"/>.</summary>
     public List<string> AllowedSsids { get; set; } = new();
@@ -129,6 +132,7 @@ public sealed class TeacherSettings
 
     /// <summary>Tile order: <see cref="StudentSort"/>.</summary>
     public string SortBy { get; set; } = StudentSort.Name;
+    public bool SortDescending { get; set; }
 
     /// <summary>Small live pictures of the student screens.</summary>
     public bool Thumbnails { get; set; } = true;
@@ -162,6 +166,9 @@ public sealed class TeacherSettings
 
     /// <summary>The dashboard shows the room plan instead of the tiles in rows.</summary>
     public bool RoomView { get; set; }
+
+    /// <summary>The dashboard shows a table of the PCs (name, IP, version, program...) instead of pictures.</summary>
+    public bool DetailsView { get; set; }
 
     [System.Web.Script.Serialization.ScriptIgnore]
     public StreamPreset Preset => Presets.FirstOrDefault(p => p.Key == StreamQuality) ?? Presets[1];

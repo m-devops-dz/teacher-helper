@@ -25,7 +25,7 @@ ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=6.1sp1
 OutputDir=..\dist
-OutputBaseFilename=TeacherHelper-Teacher-Setup
+OutputBaseFilename=TeacherHelper-Teacher-Setup{#SetupSuffix}
 SetupIconFile=..\assets\teacher.ico
 UninstallDisplayIcon={app}\TeacherHelper.Teacher.exe
 UninstallDisplayName=مساعد الأستاذ - الأستاذ
@@ -42,8 +42,10 @@ Source: "..\publish\teacher\TeacherHelper.Teacher.exe.config"; DestDir: "{app}";
 Source: "tools\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: Is64BitInstallMode
 Source: "tools\x86\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef Win7
 ; Only used before installing .NET on Windows 7 (common.iss AddMicrosoftRoots)
 Source: "certs\*.cer"; Flags: dontcopy
+#endif
 ; Ready-made quizzes: never overwritten (the teacher may have changed them) and kept on uninstall.
 Source: "..\quiz\*.quiz"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "..\quiz\مصادر الصور.txt"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: ignoreversion uninsneveruninstall

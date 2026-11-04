@@ -6,7 +6,8 @@
 ; then on each PC: double-click -> "Yes" on the Windows prompt -> done. No page, no question.
 ; password.txt (the class password alone, written in Notepad) can be used instead of class.json, or with it: it wins.
 ; Without either, a single page asks for the class password.
-; Windows 7 without .NET 4.5+: ndp48-x86-x64-allos-enu.exe must also be next to the setup.
+; Windows 7 without .NET 4.5+: use TeacherHelper-Student-Setup-Win7.exe (build.ps1, /DWin7) with
+; ndp48-x86-x64-allos-enu.exe next to it; it also adds the Microsoft roots the .NET installer needs offline.
 ; Fully silent alternative: TeacherHelper-Student-Setup.exe /VERYSILENT /password=CLASS_PASSWORD [/teacher=IP]
 ;
 ; Later versions are installed from the teacher app ("update the student program"). The agent runs as administrator
@@ -39,7 +40,7 @@ ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=6.1sp1
 OutputDir=..\dist
-OutputBaseFilename=TeacherHelper-Student-Setup
+OutputBaseFilename=TeacherHelper-Student-Setup{#SetupSuffix}
 ; The teacher app checks this before sending a setup to the students.
 VersionInfoOriginalFileName=TeacherHelper-Student-Setup.exe
 SetupIconFile=..\assets\student.ico
@@ -64,9 +65,12 @@ Source: "tools\ffplay.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: Is64B
 Source: "tools\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: Is64BitInstallMode
 Source: "tools\x86\ffplay.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
 Source: "tools\x86\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
+Source: "tools\dfctl.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef Win7
 ; Only used before installing .NET on Windows 7 (common.iss AddMicrosoftRoots)
 Source: "certs\*.cer"; Flags: dontcopy
+#endif
 
 [Registry]
 ; No "Switch user" on the Ctrl+Alt+Del screen or in the Start menu. Machine-wide, so the installer sets it (the agent

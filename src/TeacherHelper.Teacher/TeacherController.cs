@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Reflection;
 using System.Windows.Threading;
 using TeacherHelper.Shared;
 
@@ -24,7 +25,10 @@ public sealed class TeacherController : ObservableObject
     ClassServer? _server;
     int _thumbWidth;
     string? _lockImageHash;
-    byte[]? _lockImage;
+    string? _lockImageData; // base64
+
+    /// <summary>One lock picture upload at a time: the Wi-Fi is shared by all PCs.</summary>
+    readonly SemaphoreSlim _lockImageGate = new(1, 1);
     bool _isSharing, _detecting;
     string _activity = "";
 
@@ -101,10 +105,27 @@ public sealed class TeacherController : ObservableObject
         {
             if (value == Settings.SortBy) return;
             Settings.SortBy = value;
+            Settings.SortDescending = false;
             Settings.Save();
             Resort();
-            Raise(nameof(SortBy));
+            Raise(nameof(SortBy), nameof(SortDescending));
         }
+    }
+
+    public bool SortDescending => Settings.SortDescending;
+
+    /// <summary>A column header of the details list: sort by it, or the other way round when it already is.</summary>
+    public void SortByColumn(string key)
+    {
+        if (key == Settings.SortBy) Settings.SortDescending = !Settings.SortDescending;
+        else
+        {
+            Settings.SortBy = key;
+            Settings.SortDescending = false;
+        }
+        Settings.Save();
+        Resort(); // also when nothing changed: idle minutes, programs... move all the time
+        Raise(nameof(SortBy), nameof(SortDescending));
     }
 
     /// <summary>The quiz in progress (null when none).</summary>
@@ -189,9 +210,46 @@ public sealed class TeacherController : ObservableObject
         _viewer.Stop();
     }
 
-    void RefreshStatus() =>
+    void RefreshStatus()
+    {
         Raise(nameof(CasterText), nameof(CasterOk), nameof(TeacherIps), nameof(CountText), nameof(OnlineCount), nameof(HelpCount), nameof(HelpText),
                nameof(WrongPasswordCount), nameof(WrongPasswordText), nameof(WrongPasswordHint));
+        RefreshHighlights();
+    }
+
+    static readonly Version? TeacherVersion = Assembly.GetExecutingAssembly().GetName().Version is { } tv
+        ? new Version(tv.Major, tv.Minor, Math.Max(0, tv.Build)) : null;
+
+    /// <summary>Share of the PCs in use that must be on one program before the others stand out.</summary>
+    const double CommonAppShare = 0.8;
+
+    /// <summary>
+    /// Marks the PCs worth a look: an older student program than the newest one known (this teacher's own version, or
+    /// a newer student), and a different program than the one 80 % of the PCs in use have in front.
+    /// </summary>
+    void RefreshHighlights()
+    {
+        var newest = TeacherVersion;
+        foreach (var s in Students)
+            if (System.Version.TryParse(s.Version ?? "", out var v) && (newest is null || v > newest)) newest = v;
+        foreach (var s in Students)
+        {
+            bool old = newest is not null && System.Version.TryParse(s.Version ?? "", out var v) && v < newest;
+            s.NewestVersion = old ? newest!.ToString(3) : null;
+            s.OldVersion = old;
+        }
+
+        // Only PCs the student is using now: a locked or watching PC shows our own window (no program).
+        var inUse = Students.Where(s => s.State == StudentStateKind.Online && !s.SeatStopped && !s.InQuiz && s.AppName is not null).ToList();
+        var top = inUse.GroupBy(s => s.AppName!, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).FirstOrDefault();
+        string? common = inUse.Count >= 3 && top is not null && top.Count() >= CommonAppShare * inUse.Count ? top.Key : null;
+        foreach (var s in Students)
+        {
+            bool odd = common is not null && inUse.Contains(s) && !string.Equals(s.AppName, common, StringComparison.OrdinalIgnoreCase);
+            s.CommonApp = odd ? common : null;
+            s.OddApp = odd;
+        }
+    }
 
     /// <summary>Once per PC: pick the hardware encoder and capture method (a few seconds, in the background).</summary>
     async Task DetectHardwareAsync()
@@ -402,6 +460,7 @@ public sealed class TeacherController : ObservableObject
             else await SendUpgradeAsync(item, upgrade);
         }
         if (RegisterId is not null && _registerTargets.Contains(item)) await SendRegisterAsync(item);
+        _ = PreloadLockImageAsync(item);
 
         // A seat of a multiseat PC that is taking the quiz, seen for the first time (or split from the PC's tile
         // during the quiz): the teacher sent the quiz to that PC, so this seat gets it too.
@@ -410,6 +469,11 @@ public sealed class TeacherController : ObservableObject
             Log.Info($"{item.PcLabel}: new seat of a PC taking the quiz; quiz sent to it too");
             q.Report.Changed(q.AddRow(item));
         }
+
+        // Off the Wi-Fi when the quiz ended: its answers come in first (the PC sends them again on connecting and keeps
+        // them until confirmed), then the quiz closes there too.
+        if (state.QuizId is { } shown && shown != Quiz?.Id && _endedQuizzes.Any(e => e.Id == shown))
+            await Send(item, MsgType.QuizStop, new QuizSubmitPayload { QuizId = shown });
 
         // Rebooted during the quiz: give it back with the answers already given.
         if (Quiz is { } quiz && quiz.RowFor(item) is { Submitted: false } row)
@@ -444,6 +508,7 @@ public sealed class TeacherController : ObservableObject
                 case MsgType.Status:
                     item.ApplyState(env.Data<StudentState>());
                     RefreshStatus();
+                    if (Settings.SortBy == StudentSort.State) Reposition(item);
                     break;
                 case MsgType.HelpRequest:
                     OnHelp(item, env.Data<HelpPayload>().Raised);
@@ -451,8 +516,14 @@ public sealed class TeacherController : ObservableObject
                 case MsgType.Activity:
                     var activity = env.Data<ActivityPayload>();
                     item.IdleSeconds = activity.IdleSeconds;
+                    var app = item.AppName;
                     item.ForegroundApp = activity.ForegroundApp;
                     item.SeatStopped = activity.Disconnected;
+                    if (app != item.AppName)
+                    {
+                        RefreshHighlights();
+                        if (Settings.SortBy == StudentSort.App) Reposition(item);
+                    }
                     break;
                 case MsgType.WifiNetworks:
                     WifiNetworksReceived?.Invoke(item, env.Data<WifiNetworksPayload>().Networks ?? new List<WifiNetwork>());
@@ -490,23 +561,33 @@ public sealed class TeacherController : ObservableObject
                     break;
                 case MsgType.QuizName:
                     var name = env.Data<QuizNamePayload>();
-                    if (Quiz is { } q1 && name.QuizId == q1.Id && q1.RowFor(item) is { } nameRow) nameRow.Name = name.Name.Trim();
+                    AckQuiz(item, name.QuizId, name.Seq);
+                    if (QuizFor(name.QuizId, item, "name") is { } q1 && q1.RowFor(item) is { } nameRow)
+                    {
+                        nameRow.Name = name.Name.Trim();
+                        q1.Report.Changed(nameRow);
+                    }
                     break;
                 case MsgType.QuizAnswer:
                     var answer = env.Data<QuizAnswerPayload>();
-                    if (Quiz is { } q2 && answer.QuizId == q2.Id && q2.RowFor(item) is { } answerRow)
+                    AckQuiz(item, answer.QuizId, answer.Seq);
+                    if (QuizFor(answer.QuizId, item, "answer") is { } q2 && q2.RowFor(item) is { } answerRow && answerRow.IsNewest(answer.QuestionId, answer.Seq))
+                    {
                         q2.Answer(answerRow, answer.QuestionId,
                             answer.AnswerIds ?? (answer.AnswerId.Length > 0 ? new List<string> { answer.AnswerId } : new List<string>()));
+                        q2.Report.Changed(answerRow);
+                    }
                     break;
                 case MsgType.QuizSubmit:
                     var submit = env.Data<QuizSubmitPayload>();
-                    if (Quiz is { } q3 && submit.QuizId == q3.Id && q3.RowFor(item) is { } doneRow)
+                    AckQuiz(item, submit.QuizId, submit.Seq);
+                    if (QuizFor(submit.QuizId, item, "hand-in") is { } q3 && q3.RowFor(item) is { } doneRow)
                     {
                         doneRow.TimedOut = submit.TimeUp;
                         if (!doneRow.Submitted) doneRow.SubmittedAt = DateTime.Now; // not again when resent after a Wi-Fi drop
                         doneRow.Submitted = true;
                         q3.Report.Changed(doneRow);
-                        if (q3.Quiz.ShowScore)
+                        if (q3.Quiz.ShowScore && q3 == Quiz)
                             _ = Send(item, MsgType.QuizScore, new QuizScorePayload
                             {
                                 QuizId = q3.Id, Score = (int)doneRow.Score, Total = (int)doneRow.OutOf, Points = doneRow.Score, OutOf = doneRow.OutOf,
@@ -526,7 +607,7 @@ public sealed class TeacherController : ObservableObject
 
     void Insert(StudentItem item)
     {
-        var order = StudentSort.For(Settings.SortBy);
+        var order = StudentSort.For(Settings.SortBy, Settings.SortDescending);
         int i = 0;
         while (i < Students.Count && order.Compare(Students[i], item) < 0) i++;
         Students.Insert(i, item);
@@ -536,7 +617,7 @@ public sealed class TeacherController : ObservableObject
     /// <summary>Moves (rather than remove + insert) so the tile keeps its selection.</summary>
     void Reposition(StudentItem item)
     {
-        var order = StudentSort.For(Settings.SortBy);
+        var order = StudentSort.For(Settings.SortBy, Settings.SortDescending);
         int from = Students.IndexOf(item), to = 0;
         for (int i = 0; i < Students.Count; i++)
             if (i != from && order.Compare(Students[i], item) < 0) to++;
@@ -545,7 +626,7 @@ public sealed class TeacherController : ObservableObject
 
     void Resort()
     {
-        var sorted = Students.OrderBy(x => x, StudentSort.For(Settings.SortBy)).ToList();
+        var sorted = Students.OrderBy(x => x, StudentSort.For(Settings.SortBy, Settings.SortDescending)).ToList();
         for (int i = 0; i < sorted.Count; i++)
         {
             int from = Students.IndexOf(sorted[i]);
@@ -591,33 +672,60 @@ public sealed class TeacherController : ObservableObject
 
     async Task SendLockAsync(StudentItem item)
     {
-        // The background image is sent once per PC and cached there (keeps the slow Wi-Fi free).
-        if (_lockImageHash is not null && item.LockImageHash != _lockImageHash)
-        {
-            var image = new LockImagePayload { Hash = _lockImageHash, Data = Convert.ToBase64String(_lockImage!) };
-            if (await Send(item, MsgType.LockImage, image))
-                item.LockImageHash = _lockImageHash;
-        }
+        // Locked at once; a PC that does not have the picture yet shows it as soon as it arrives.
         await Send(item, MsgType.Lock, new LockPayload
         {
             Text = Settings.LockText,
             FontSize = Settings.LockFontSize,
             ImageHash = _lockImageHash,
         });
+        await SendLockImageAsync(item);
+    }
+
+    /// <summary>The background picture is sent once per PC and cached there (keeps the slow Wi-Fi free).</summary>
+    async Task SendLockImageAsync(StudentItem item)
+    {
+        if (_lockImageHash is null || item.LockImageHash == _lockImageHash) return;
+        await _lockImageGate.WaitAsync();
+        try
+        {
+            var hash = _lockImageHash;
+            var data = _lockImageData;
+            if (hash is null || data is null || item.LockImageHash == hash || !item.Online) return;
+            if (await Send(item, MsgType.LockImage, new LockImagePayload { Hash = hash, Data = data }))
+                item.LockImageHash = hash;
+        }
+        finally
+        {
+            _lockImageGate.Release();
+        }
+    }
+
+    /// <summary>Sent ahead of the first lock, a while after the PC connected (not in the rush of the class start).</summary>
+    async Task PreloadLockImageAsync(StudentItem item)
+    {
+        if (_lockImageHash is null || item.LockImageHash == _lockImageHash) return;
+        var session = item.Session;
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        if (item.Session != session) return;
+        try { await SendLockImageAsync(item); }
+        catch (Exception ex) { Log.Error($"{item.PcLabel}: lock picture not sent", ex); }
     }
 
     public void LoadLockImage()
     {
         if (File.Exists(TeacherSettings.LockImagePath))
         {
-            _lockImage = File.ReadAllBytes(TeacherSettings.LockImagePath);
-            _lockImageHash = Crypto.Sha256Hex(_lockImage);
+            var bytes = File.ReadAllBytes(TeacherSettings.LockImagePath);
+            _lockImageHash = Crypto.Sha256Hex(bytes);
+            _lockImageData = Convert.ToBase64String(bytes);
         }
         else
         {
-            _lockImage = null;
+            _lockImageData = null;
             _lockImageHash = null;
         }
+        foreach (var s in Students.Where(s => s.Online)) _ = PreloadLockImageAsync(s);
     }
 
     // ---------------------------------------------------------------- screen sharing
@@ -917,9 +1025,11 @@ public sealed class TeacherController : ObservableObject
     {
         RegisterId = Crypto.NewNonce();
         RegisterClass = cls;
+        _registrations[RegisterId] = cls;
         _registerTargets.Clear();
         foreach (var t in targets) _registerTargets.Add(t);
         var online = targets.Where(t => t.Online).ToList();
+        Log.Info($"Registration for {cls.Name} started on {online.Count} of {targets.Count} PCs");
         await Task.WhenAll(online.Select(SendRegisterAsync));
         Activity = $"تسجيل التلاميذ ({cls.Name}) على {online.Count} حاسوب";
         return online.Count;
@@ -945,12 +1055,25 @@ public sealed class TeacherController : ObservableObject
         await Task.WhenAll(Students.Where(s => s.Online).Select(s => Send(s, MsgType.RegisterStop, new RegisterStopPayload { Id = id })));
     }
 
+    /// <summary>
+    /// Registrations of this session (id -> group): names that arrive after the teacher stopped (the "stop" or the
+    /// names were held up by the Wi-Fi) still go to the right group.
+    /// </summary>
+    readonly Dictionary<string, SchoolClass> _registrations = new();
+
     void OnRegisterNames(StudentItem item, RegisterNamesPayload p)
     {
-        if (RegisterClass is not { } cls || p.Id != RegisterId) return;
+        // Always confirmed, even when not saved: the PC sends its names again until the teacher answers (1.3.18+).
+        _ = Send(item, MsgType.RegisterAck, new RegisterStopPayload { Id = p.Id });
+        if (!_registrations.TryGetValue(p.Id, out var cls) || !Settings.Classes.Contains(cls))
+        {
+            Log.Info($"{item.PcLabel}: names for an unknown registration ignored");
+            return;
+        }
         var names = (p.Names ?? new List<string>()).Select(n => n.Trim()).Where(n => n.Length > 0).Take(4).ToList();
         if (names.Count == 0) return;
-        _registerTargets.Remove(item); // answered: not asked again if it reconnects
+        if (p.Id == RegisterId) _registerTargets.Remove(item); // answered: not asked again if it reconnects
+        Log.Info($"{item.PcLabel}: registered {string.Join(" / ", names)} in {cls.Name}{(p.Id == RegisterId ? "" : " (after the registration ended)")}");
         // Students who left this PC for another one (or typed a name differently last time) stay in the group.
         cls.Register(item.SeatKey, names);
         if (CurrentClass != cls) ClassChoice = cls.Id;
@@ -1022,6 +1145,20 @@ public sealed class TeacherController : ObservableObject
     public bool RoomEditing { get => _roomEditing; set => Set(ref _roomEditing, value); }
     bool _roomEditing;
 
+    public bool DetailsView
+    {
+        get => Settings.DetailsView;
+        set
+        {
+            if (value == Settings.DetailsView) return;
+            Settings.DetailsView = value;
+            if (value) Settings.RoomView = false;
+            Settings.Save();
+            ApplyThumbnails();
+            Raise(nameof(DetailsView), nameof(RoomView));
+        }
+    }
+
     public bool RoomView
     {
         get => Settings.RoomView;
@@ -1029,10 +1166,15 @@ public sealed class TeacherController : ObservableObject
         {
             if (value == Settings.RoomView) return;
             Settings.RoomView = value;
+            if (value && Settings.DetailsView)
+            {
+                Settings.DetailsView = false;
+                ApplyThumbnails();
+            }
             if (value && Settings.Room is not null)
                 foreach (var s in Students.Where(s => s.RoomX is null)) AutoPlace(s);
             Settings.Save();
-            Raise(nameof(RoomView));
+            Raise(nameof(RoomView), nameof(DetailsView));
         }
     }
 
@@ -1091,6 +1233,19 @@ public sealed class TeacherController : ObservableObject
             _ => "إيقاف تشغيل",
         };
         Activity = $"{verb} {online.Count} حاسوب";
+    }
+
+    /// <summary>Thaw (frozen=false) or re-freeze (frozen=true) Deep Freeze on the online PCs, then they restart.</summary>
+    public async Task DeepFreezeAsync(IReadOnlyList<StudentItem> targets, bool frozen, string password)
+    {
+        var online = targets.Where(t => t.Online).ToList();
+        foreach (var t in online)
+        {
+            t.DesiredLocked = false; // nothing to re-apply when the PC comes back
+            t.DesiredViewing = false;
+        }
+        await Task.WhenAll(online.Select(t => Send(t, MsgType.DeepFreeze, new DeepFreezePayload { Frozen = frozen, Password = password })));
+        Activity = $"{(frozen ? "إعادة التشغيل مع التجميد" : "إعادة التشغيل بدون تجميد")} {online.Count} حاسوب";
     }
 
     // ---------------------------------------------------------------- files
@@ -1316,17 +1471,19 @@ public sealed class TeacherController : ObservableObject
 
     // ---------------------------------------------------------------- thumbnails
 
+    /// <summary>The details list has no pictures: only the PC under the mouse sends some (big picture on hover).</summary>
     Task<bool> SendThumbStartAsync(StudentItem item) =>
-        Send(item, MsgType.ThumbStart, item == _previewing
-            ? new ThumbStartPayload { Width = 640, IntervalMs = 1000 }
-            : new ThumbStartPayload { Width = ThumbWidth, IntervalMs = Math.Max(1, Settings.ThumbnailSeconds) * 1000 });
+        item == _previewing ? Send(item, MsgType.ThumbStart, new ThumbStartPayload { Width = 640, IntervalMs = 1000 })
+        : Settings.DetailsView ? Send(item, MsgType.ThumbStop)
+        : Send(item, MsgType.ThumbStart, new ThumbStartPayload { Width = ThumbWidth, IntervalMs = Math.Max(1, Settings.ThumbnailSeconds) * 1000 });
 
-    /// <summary>After the setting or the zoom changed: (re)start or stop the pictures on every PC.</summary>
+    /// <summary>After the setting, the zoom or the view changed: (re)start or stop the pictures on every PC.</summary>
     public void ApplyThumbnails()
     {
         foreach (var s in Students.Where(s => s.Online))
             _ = Settings.Thumbnails ? SendThumbStartAsync(s) : Send(s, MsgType.ThumbStop);
-        if (!Settings.Thumbnails)
+        // An old picture would show on hover before the fresh one comes.
+        if (!Settings.Thumbnails || Settings.DetailsView)
             foreach (var s in Students) s.Thumbnail = null;
     }
 
@@ -1336,6 +1493,9 @@ public sealed class TeacherController : ObservableObject
             BlockCtrlAltDel = Settings.BlockCtrlAltDel,
             DisableTaskManager = Settings.DisableTaskManager,
             HideNetworkIcon = Settings.HideNetworkIcon,
+            KeepAwake = Settings.KeepAwake,
+            KeyboardsFrArOnly = Settings.KeyboardsFrArOnly,
+            KeyboardsAddFrAr = Settings.KeyboardsAddFrAr,
             AllowedSsids = Settings.AllowedSsids.ToList(),
             WifiWarning = Settings.WifiWarning,
             WifiReturnSeconds = Settings.WifiReturnSeconds,
@@ -1530,12 +1690,36 @@ public sealed class TeacherController : ObservableObject
         Activity = $"تمت إضافة {minutes} دقيقة للاختبار";
     }
 
+    /// <summary>
+    /// Quizzes ended in the last 2 hours: a PC that was off the Wi-Fi at the end still hands in what the student did
+    /// meanwhile (added to the results and the saved report).
+    /// </summary>
+    readonly List<QuizSession> _endedQuizzes = new();
+    static readonly TimeSpan LateQuizAnswers = TimeSpan.FromHours(2);
+
+    QuizSession? QuizFor(string quizId, StudentItem item, string what)
+    {
+        if (Quiz is { } q && q.Id == quizId) return q;
+        var ended = _endedQuizzes.FirstOrDefault(e => e.Id == quizId && DateTime.Now - e.EndedAt < LateQuizAnswers);
+        if (ended is not null) Log.Info($"{item.PcLabel}: late quiz {what} added to '{ended.Quiz.Title}'");
+        return ended;
+    }
+
+    /// <summary>The PC stops sending it again (agents from 1.3.18 number their quiz messages; 0 = older agent).</summary>
+    static void AckQuiz(StudentItem item, string quizId, long seq)
+    {
+        if (seq > 0) _ = Send(item, MsgType.QuizAck, new QuizAckPayload { QuizId = quizId, Seq = seq });
+    }
+
     public async Task StopQuizAsync()
     {
         var session = Quiz;
         if (session is null) return;
         Quiz = null;
         Raise(nameof(Quiz));
+        session.EndedAt = DateTime.Now;
+        _endedQuizzes.RemoveAll(e => DateTime.Now - e.EndedAt > LateQuizAnswers);
+        _endedQuizzes.Add(session);
         session.Report.SaveNow();
         await Task.WhenAll(session.Rows.Where(r => r.Pc.Online)
             .Select(r => Send(r.Pc, MsgType.QuizStop, new QuizSubmitPayload { QuizId = session.Id })));

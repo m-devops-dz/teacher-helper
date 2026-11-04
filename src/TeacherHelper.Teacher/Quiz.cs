@@ -310,6 +310,20 @@ public sealed class QuizRow : ObservableObject
         : $"يجيب ({Answers.Count}/{Cells.Count})";
 
     internal void Refresh() => Raise(nameof(Status));
+
+    readonly Dictionary<string, long> _answerSeq = new();
+
+    /// <summary>
+    /// False for an answer older than one already applied (a copy sent again after a Wi-Fi drop that arrives late).
+    /// 0 = agent older than 1.3.18: always applied, as before.
+    /// </summary>
+    internal bool IsNewest(string questionId, long seq)
+    {
+        if (seq <= 0) return true;
+        if (_answerSeq.TryGetValue(questionId, out var last) && seq < last) return false;
+        _answerSeq[questionId] = seq;
+        return true;
+    }
 }
 
 public sealed class QuizSession
@@ -327,6 +341,9 @@ public sealed class QuizSession
     }
 
     public Quiz Quiz { get; }
+
+    /// <summary>When the teacher ended it (late answers are still taken for a while).</summary>
+    public DateTime EndedAt { get; set; }
 
     /// <summary>Kind, class and group; the text size can change during the quiz.</summary>
     public QuizSetup Setup { get; }
@@ -373,6 +390,7 @@ public sealed class QuizSession
         p.Kind = Setup.Kind;
         p.ClassName = Setup.ClassName;
         p.Group = Setup.Group;
+        p.Acks = true;
         p.FontPercent = Setup.FontPercent;
         p.Name = row.Name ?? row.Pc.StudentNames; // the group's registered names, still to confirm
         p.SecondsLeft = SecondsLeft;

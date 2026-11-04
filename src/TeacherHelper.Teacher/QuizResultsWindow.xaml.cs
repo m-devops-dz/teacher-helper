@@ -178,7 +178,9 @@ public partial class QuizResultsWindow : Window
     async void Stop_Click(object sender, RoutedEventArgs e)
     {
         if (_stopped) return;
-        if (!Dialogs.Confirm("إنهاء الاختبار وإغلاقه عند كل التلاميذ؟\n(يمكنك حفظ النتائج بعد ذلك)")) return;
+        var offline = _session.Rows.Count(r => !r.Submitted && !r.Pc.Online);
+        var note = offline == 0 ? "" : $"\n\n{offline} حاسوب غير متصل الآن: ما أجاب عنه التلميذ يُضاف إلى النتائج والتقرير عند عودة الاتصال (خلال ساعتين).";
+        if (!Dialogs.Confirm("إنهاء الاختبار وإغلاقه عند كل التلاميذ؟\n(يمكنك حفظ النتائج بعد ذلك)" + note)) return;
         await StopAsync();
     }
 

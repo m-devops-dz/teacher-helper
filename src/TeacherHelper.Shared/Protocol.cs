@@ -65,6 +65,9 @@ public static class MsgType
     public const string Clean = "clean";
     public const string Run = "run";
     public const string Power = "power";
+
+    /// <summary>Thaw / freeze Deep Freeze (the teacher knows its password) and restart. Driven as SYSTEM, see DeepFreeze.</summary>
+    public const string DeepFreeze = "deepFreeze";
     public const string FileOffer = "fileOffer";
     public const string ThumbStart = "thumbStart";
     public const string ThumbStop = "thumbStop";
@@ -73,6 +76,9 @@ public static class MsgType
     public const string QuizScore = "quizScore";
     public const string QuizTime = "quizTime";
     public const string QuizFont = "quizFont";
+
+    /// <summary>The teacher got the name, answer or hand-in numbered <see cref="QuizAckPayload.Seq"/> (1.3.18+).</summary>
+    public const string QuizAck = "quizAck";
     public const string Restrictions = "restrictions";
     public const string WifiScan = "wifiScan";
     public const string ViewStart = "viewStart";
@@ -85,6 +91,9 @@ public static class MsgType
     /// <summary>Ask the students at this PC to type their names (a class is being registered), and close that page.</summary>
     public const string RegisterStart = "registerStart";
     public const string RegisterStop = "registerStop";
+
+    /// <summary>The teacher saved the names sent (<see cref="RegisterStopPayload"/>): the PC stops sending them again.</summary>
+    public const string RegisterAck = "registerAck";
 
     // Student -> teacher
     public const string Status = "status";
@@ -140,6 +149,9 @@ public sealed class StudentState
 
     /// <summary>The student asked for help and the teacher has not answered yet.</summary>
     public bool HelpRaised { get; set; }
+
+    /// <summary>Deep Freeze state of this PC: "frozen", "thawed", or null when Deep Freeze is not installed.</summary>
+    public string? DeepFreeze { get; set; }
 
     /// <summary>Primary screen in pixels (the teacher's viewer sizes its picture with it).</summary>
     public int ScreenWidth { get; set; }
@@ -264,6 +276,15 @@ public sealed class PowerPayload
     public string Action { get; set; } = PowerAction.Shutdown;
 }
 
+public sealed class DeepFreezePayload
+{
+    /// <summary>true: restart Frozen (protected again). false: restart Thawed (changes kept until re-frozen).</summary>
+    public bool Frozen { get; set; }
+
+    /// <summary>The Deep Freeze password. Sent over the encrypted channel; never logged or written in the clear.</summary>
+    public string Password { get; set; } = "";
+}
+
 /// <summary>Where received files go on the student PC.</summary>
 public static class FileDestination
 {
@@ -331,6 +352,18 @@ public sealed class RestrictionsPayload
 
     /// <summary>No network icon in the notification area (Windows 7–10; Windows 11 keeps it in Quick Settings).</summary>
     public bool HideNetworkIcon { get; set; }
+
+    /// <summary>
+    /// No sleep, screen saver or monitor off while the agent runs, and no power saving on the network adapters (Wi-Fi
+    /// in power save misses the teacher's beacons). On when a teacher older than 1.3.18 does not send it.
+    /// </summary>
+    public bool KeepAwake { get; set; } = true;
+
+    /// <summary>Every keyboard layout that is not French or Arabic is removed from the student's account (1.3.19+).</summary>
+    public bool KeyboardsFrArOnly { get; set; }
+
+    /// <summary>French (AZERTY) and Arabic keyboards are added to the student's account when missing (1.3.19+).</summary>
+    public bool KeyboardsAddFrAr { get; set; }
 
     /// <summary>Wi-Fi networks the PC may use; empty = no check. Another network: warning, then back to one of these.</summary>
     public List<string> AllowedSsids { get; set; } = new();
@@ -491,6 +524,9 @@ public sealed class QuizStartPayload
     public string ClassName { get; set; } = "";
     public string Group { get; set; } = "";
 
+    /// <summary>The teacher confirms each name, answer and hand-in (<see cref="MsgType.QuizAck"/>), 1.3.18+.</summary>
+    public bool Acks { get; set; }
+
     /// <summary>Text size in percent of the normal size: smaller makes it harder to read the neighbour's screen.</summary>
     public int FontPercent { get; set; } = 100;
 
@@ -511,6 +547,9 @@ public sealed class QuizNamePayload
 {
     public string QuizId { get; set; } = "";
     public string Name { get; set; } = "";
+
+    /// <summary>Numbers the student's quiz messages for <see cref="MsgType.QuizAck"/>; 0 from agents older than 1.3.18.</summary>
+    public long Seq { get; set; }
 }
 
 public sealed class QuizAnswerPayload
@@ -523,6 +562,8 @@ public sealed class QuizAnswerPayload
 
     /// <summary>Every answer ticked now (empty: the student unticked them all); null from agents older than 1.3.0.</summary>
     public List<string>? AnswerIds { get; set; }
+
+    public long Seq { get; set; }
 }
 
 public sealed class QuizSubmitPayload
@@ -531,6 +572,15 @@ public sealed class QuizSubmitPayload
 
     /// <summary>Sent by the PC itself when the time ran out (not by the student).</summary>
     public bool TimeUp { get; set; }
+
+    public long Seq { get; set; }
+}
+
+/// <summary>Teacher -> student: that quiz message arrived (it is no longer sent again).</summary>
+public sealed class QuizAckPayload
+{
+    public string QuizId { get; set; } = "";
+    public long Seq { get; set; }
 }
 
 /// <summary>The teacher added time (or set a limit during the quiz).</summary>
