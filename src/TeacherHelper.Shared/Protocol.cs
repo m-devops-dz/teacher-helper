@@ -20,7 +20,10 @@ public static class Ports
     /// <summary>TCP: network test, one student at a time (speed both ways, response time).</summary>
     public const int NetTest = 47705;
 
-    /// <summary>TCP: experimental screen sharing through the Windows Desktop Sharing API (RDP), see RdpSharer.</summary>
+    /// <summary>
+    /// TCP: experimental screen sharing through the Windows Desktop Sharing API (RDP), see RdpSharer: the teacher's
+    /// pacing relay listens here; RDP itself listens on the next port (47707).
+    /// </summary>
     public const int RdpShare = 47706;
 
     /// <summary>UDP multicast: one copy of the screen stream for the whole class.</summary>

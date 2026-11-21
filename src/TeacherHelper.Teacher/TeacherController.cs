@@ -917,7 +917,7 @@ public sealed class TeacherController : ObservableObject
         _cursorPeers.Clear();
         try
         {
-            _rdp.Start();
+            _rdp.Start(Settings.StreamSettings.BitrateKbps);
         }
         catch (Exception ex)
         {

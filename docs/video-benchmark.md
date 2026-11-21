@@ -119,3 +119,31 @@ RDP 1.3–2.4 s (≈2.0 s), video 1.9–3.0 s (≈2.65 s).
 - Still screens (slides, Word, code: most of a lesson) cost almost nothing, against ~0.77 Mbps per PC for H.264.
   For 15 PCs that is ~11.5 Mbps saved on the shared Wi-Fi.
 - Not measured yet: 15 real PCs at once on the real DIR-615, a weak (i3) teacher PC, video playback quality.
+
+### 4b. Capping RDP per student
+
+RDP's own `FrameCaptureIntervalInMs` property changed nothing (LAN, motion: 13–19 Mbps per PC at 15, 5 and 2
+captures/s). Policy-based QoS (Windows throttle on the port) needs administrator rights. So RDP now listens on
+47707 and the students go through a relay in the teacher program (47706). The relay passes RDP's bytes unchanged
+and paces what goes to each PC to the quality preset's bitrate (low 0.8, medium 1.5, high 3 Mbps). It keeps small
+socket buffers (8 KB from RDP, 16 KB to the student, 0.1 s burst), so RDP feels the limit at once.
+
+LAN, medium (1.5 Mbps cap):
+
+| Scene | RDP per PC | Teacher CPU |
+|---|---|---|
+| still text | 9–11 kbps | 0.9 % |
+| scrolling | 1.58 Mbps | 13 % (uncapped: 39 %) |
+| motion | 1.58 Mbps | 9 % (uncapped: 93–107 %) |
+
+Delay, by the clock drawn on the teacher screen:
+
+| Case | RDP | Video |
+|---|---|---|
+| Whole page changes (next slide) | 0.4–0.8 s | 0.4–0.8 s |
+| Continuous scrolling, LAN, 1.5 Mbps cap | 1.0–2.4 s | ≈0.3 s |
+| Continuous scrolling, LAN, 3 Mbps cap | 1.5–2.7 s | — |
+
+With larger relay buffers (64 KB+, 0.25 s burst) the Win7 student was 4.7–6.4 s behind. The scrolling delay does
+not come from the cap: it is the same at 3 Mbps and under the DIR-615 simulation (≈2 s).
+Worst case for 15 PCs all moving: 15 × 1.5 = 22.5 Mbps (fine on a 100 Mbps cable network); still screens ≈0.
