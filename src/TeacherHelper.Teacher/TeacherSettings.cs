@@ -94,6 +94,15 @@ public sealed class TeacherSettings
     /// </summary>
     public bool Multicast { get; set; }
 
+    public const string ShareVideo = "video";
+    public const string ShareRdp = "rdp";
+
+    /// <summary>
+    /// How the teacher's screen reaches the students: "video" (FFmpeg + H.264, default) or "rdp" (experimental:
+    /// Windows Desktop Sharing API, only the changed parts of the screen are sent).
+    /// </summary>
+    public string ShareMethod { get; set; } = ShareVideo;
+
     /// <summary>Set once <see cref="Multicast"/> follows the new default (off); before 1.3.2 it was on by default.</summary>
     public bool MulticastReviewed { get; set; }
 

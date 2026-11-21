@@ -20,6 +20,9 @@ if (-not $NoBump) {
     Write-Host "Version $next"
 }
 
+# Experimental RDP share: interop types for the Windows Desktop Sharing API, made from this PC's rdpencom.dll.
+& "$PSScriptRoot\tools\rdp-interop\make-interop.ps1"
+
 foreach ($name in 'Student', 'Teacher') {
     dotnet build "src\TeacherHelper.$name\TeacherHelper.$name.csproj" -c Release -nologo -v q -p:DebugType=none `
         -o "publish\$($name.ToLower())"

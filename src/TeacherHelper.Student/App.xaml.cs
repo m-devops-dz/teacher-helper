@@ -22,6 +22,9 @@ public partial class App : Application
     TeacherLink _link = null!;
     LockScreen _lockScreen = null!;
     ViewerController _viewer = null!;
+    /// <summary>Experimental: the teacher's screen through RDP (exp/rdp-sharing).</summary>
+    readonly RdpView _rdp = new();
+    bool ViewingAny => _viewer.IsViewing || _rdp.IsViewing;
     StreamReceiver _receiver = null!;
     TrayIcon _tray = null!;
     FileReceiver _files = null!;
@@ -281,6 +284,7 @@ public partial class App : Application
         PowerKeeper.Release();
         _receiver?.Stop();
         _viewer?.Stop();
+        _rdp.Stop();
         _tray?.Dispose();
         if (_tray is not null) Log.Info("Student agent stopped");
         base.OnExit(e);
@@ -291,8 +295,8 @@ public partial class App : Application
     StudentState CurrentState() => new()
     {
         Locked = _locked,
-        Viewing = _viewer.IsViewing,
-        Transport = _viewer.IsViewing ? _receiver.Transport : null,
+        Viewing = ViewingAny,
+        Transport = _rdp.IsViewing ? Transport.Rdp : _viewer.IsViewing ? _receiver.Transport : null,
         LockImageHash = File.Exists(LocalState.LockImagePath) ? _state.LockImageHash : null,
         QuizId = _quiz?.QuizId,
         QuizSecondsLeft = _quiz is null ? null : _quiz.SecondsLeft ?? -1,
@@ -347,6 +351,7 @@ public partial class App : Application
                 case MsgType.ShareStop:
                     _receiver.Stop();
                     _viewer.Stop();
+                    _rdp.Stop();
                     break;
 
                 case MsgType.ShareCursorShape:
@@ -563,6 +568,24 @@ public partial class App : Application
 
     void StartViewing(SharePayload share)
     {
+        if (!string.IsNullOrEmpty(share.RdpInvitation))
+        {
+            // Experimental: the picture through RDP; the H.264 player must not run at the same time.
+            _receiver.Stop();
+            _viewer.Stop();
+            try
+            {
+                _rdp.Start(share);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("RDP view could not start", ex);
+                _rdp.Stop();
+                Reply(MsgType.ShareStart, false, "تعذر عرض شاشة الأستاذ عبر RDP: " + ex.Message);
+            }
+            return;
+        }
+        _rdp.Stop();
         if (!_viewer.Start(share))
         {
             Reply(MsgType.ShareStart, false, "ffplay.exe غير موجود — أعد تثبيت برنامج التلميذ");
@@ -771,7 +794,7 @@ public partial class App : Application
     /// </summary>
     void ApplyState()
     {
-        bool viewing = _viewer.IsViewing;
+        bool viewing = ViewingAny;
         _viewingNow = viewing;
         if (_locked && !viewing && _quiz is null)
             _lockScreen.Show(_lockInfo, ImageFor(_lockInfo));
@@ -1001,7 +1024,7 @@ public partial class App : Application
     void CheckAutoUnlock()
     {
         if (_disconnectedSince is null || _config.AutoUnlockMinutes <= 0) return;
-        if (!_locked && !_viewer.IsViewing && _quiz is null) return;
+        if (!_locked && !ViewingAny && _quiz is null) return;
         if (DateTime.Now - _disconnectedSince < TimeSpan.FromMinutes(_config.AutoUnlockMinutes)) return;
 
         Log.Info("Teacher unreachable for too long: unlocking");
@@ -1009,6 +1032,7 @@ public partial class App : Application
         CloseQuiz();
         _receiver.Stop();
         _viewer.Stop();
+        _rdp.Stop();
         ApplyState();
     }
 

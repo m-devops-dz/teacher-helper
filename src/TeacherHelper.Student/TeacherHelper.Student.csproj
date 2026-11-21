@@ -17,4 +17,13 @@
     <Reference Include="System.Management" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Experimental RDP share (exp/rdp-sharing): Windows Desktop Sharing API types, embedded (nothing extra ships).
+         The DLL is made from rdpencom.dll by tools\rdp-interop\make-interop.ps1 (build.ps1 runs it). -->
+    <Reference Include="Interop.RDPCOMAPILib">
+      <HintPath>..\..\tools\rdp-interop\Interop.RDPCOMAPILib.dll</HintPath>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+    </Reference>
+  </ItemGroup>
+
 </Project>

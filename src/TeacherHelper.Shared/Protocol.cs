@@ -20,6 +20,9 @@ public static class Ports
     /// <summary>TCP: network test, one student at a time (speed both ways, response time).</summary>
     public const int NetTest = 47705;
 
+    /// <summary>TCP: experimental screen sharing through the Windows Desktop Sharing API (RDP), see RdpSharer.</summary>
+    public const int RdpShare = 47706;
+
     /// <summary>UDP multicast: one copy of the screen stream for the whole class.</summary>
     public const int Multicast = 47710;
 
@@ -144,6 +147,8 @@ public static class Transport
 {
     public const string Multicast = "multicast";
     public const string Unicast = "unicast";
+    /// <summary>Experimental: the teacher's screen through the Windows Desktop Sharing API (RDP).</summary>
+    public const string Rdp = "rdp";
 }
 
 // Payloads are plain classes (settable properties, parameterless constructor) for JavaScriptSerializer.
@@ -314,6 +319,13 @@ public sealed class SharePayload
     /// <summary>Size of the teacher's screen in pixels: the student scales the pointer like the picture.</summary>
     public int ScreenWidth { get; set; }
     public int ScreenHeight { get; set; }
+
+    /// <summary>
+    /// Experimental (exp/rdp-sharing): when set, the picture comes from the Windows Desktop Sharing API (RDP) instead
+    /// of the H.264 stream: the student connects with this invitation and the per-share password, view only.
+    /// </summary>
+    public string? RdpInvitation { get; set; }
+    public string? RdpPassword { get; set; }
 }
 
 /// <summary>Position as a fraction of the teacher's screen (0..1); <see cref="Shape"/>: id of a <see cref="CursorShapePayload"/>.</summary>

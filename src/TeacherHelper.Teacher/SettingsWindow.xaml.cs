@@ -33,6 +33,7 @@ public partial class SettingsWindow : Window
         Fps.ItemsSource = new object[] { "حسب الجودة" }.Concat(TeacherSettings.FpsChoices.Cast<object>()).ToList();
         Fps.SelectedItem = _s.Fps is int fps && TeacherSettings.FpsChoices.Contains(fps) ? fps : "حسب الجودة";
         Multicast.IsChecked = _s.Multicast;
+        ShareRdp.IsChecked = _s.ShareMethod == TeacherSettings.ShareRdp;
         SeparateCursor.IsChecked = _s.SeparateCursor;
         Multicast.Checked += Multicast_Checked;
         Thumbnails.IsChecked = _s.Thumbnails;
@@ -176,6 +177,7 @@ public partial class SettingsWindow : Window
         _s.StreamQuality = (Quality.SelectedItem as StreamPreset)?.Key ?? "medium";
         _s.Fps = Fps.SelectedItem as int?;
         _s.Multicast = Multicast.IsChecked == true;
+        _s.ShareMethod = ShareRdp.IsChecked == true ? TeacherSettings.ShareRdp : TeacherSettings.ShareVideo;
         _s.SeparateCursor = SeparateCursor.IsChecked == true;
         bool thumbsChanged = _s.Thumbnails != (Thumbnails.IsChecked == true) || _s.ThumbnailSeconds != (int)ThumbSeconds.SelectedItem;
         _s.Thumbnails = Thumbnails.IsChecked == true;

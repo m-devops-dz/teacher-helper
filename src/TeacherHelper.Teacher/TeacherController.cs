@@ -13,6 +13,8 @@ public sealed class TeacherController : ObservableObject
     readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     readonly DispatcherTimer _thumbTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly ScreenCaster _caster = new();
+    /// <summary>Experimental: the screen through RDP instead of FFmpeg when <see cref="TeacherSettings.ShareMethod"/> is "rdp".</summary>
+    readonly RdpSharer _rdp = new();
     readonly CursorCaster _cursor = new();
     /// <summary>Per viewing PC: pointer shapes it already has, last position sent.</summary>
     readonly Dictionary<StudentItem, CursorPeer> _cursorPeers = new();
@@ -239,6 +241,7 @@ public sealed class TeacherController : ObservableObject
     {
         _cursor.Stop();
         _caster.Stop();
+        _rdp.Stop();
         _viewer.Stop();
     }
 
@@ -884,6 +887,7 @@ public sealed class TeacherController : ObservableObject
     /// <summary>Returns an error message, or null when sharing started.</summary>
     public async Task<string?> StartShareAsync(IReadOnlyList<StudentItem> targets)
     {
+        if (Settings.ShareMethod == TeacherSettings.ShareRdp) return await StartRdpShareAsync(targets);
         if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود بجانب برنامج الأستاذ — أعد التثبيت.";
         _separateCursor = Settings.SeparateCursor && targets.Where(t => t.Online).All(CanDrawCursor);
         _cursorPeers.Clear();
@@ -902,6 +906,30 @@ public sealed class TeacherController : ObservableObject
         var online = targets.Where(t => t.Online).ToList();
         await Task.WhenAll(online.Select(SendShareAsync));
         Activity = $"شاشتك معروضة على {online.Count} حاسوب";
+        return null;
+    }
+
+    /// <summary>Experimental: the same share through the Windows Desktop Sharing API (RDP), see <see cref="RdpSharer"/>.</summary>
+    async Task<string?> StartRdpShareAsync(IReadOnlyList<StudentItem> targets)
+    {
+        _separateCursor = false; // RDP draws the teacher's pointer itself
+        _cursor.Stop();
+        _cursorPeers.Clear();
+        try
+        {
+            _rdp.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("RDP share could not start", ex);
+            return "تعذر بدء العرض عبر RDP: " + ex.Message;
+        }
+
+        IsSharing = true;
+        foreach (var t in targets) t.DesiredViewing = true;
+        var online = targets.Where(t => t.Online).ToList();
+        await Task.WhenAll(online.Select(SendShareAsync));
+        Activity = $"شاشتك معروضة على {online.Count} حاسوب (RDP تجريبي)";
         return null;
     }
 
@@ -953,6 +981,8 @@ public sealed class TeacherController : ObservableObject
             SeparateCursor = _separateCursor,
             ScreenWidth = _exhibit?.ScreenWidth ?? screen.Width,
             ScreenHeight = _exhibit?.ScreenHeight ?? screen.Height,
+            RdpInvitation = _rdp.IsRunning ? _rdp.Invitation : null,
+            RdpPassword = _rdp.IsRunning ? _rdp.Password : null,
         });
     }
 
@@ -977,7 +1007,7 @@ public sealed class TeacherController : ObservableObject
     {
         Settings.SeparateCursor = on;
         Settings.Save();
-        if (!IsSharing || _exhibit is not null) return null;
+        if (!IsSharing || _exhibit is not null || _rdp.IsRunning) return null;
 
         var viewers = Students.Where(s => s.DesiredViewing && s.Online).ToList();
         bool wanted = on && viewers.All(CanDrawCursor);
@@ -1100,6 +1130,7 @@ public sealed class TeacherController : ObservableObject
         _cursor.Stop();
         _cursorPeers.Clear();
         _caster.Stop();
+        _rdp.Stop();
         Activity = "توقف عرض الشاشة";
         // Still watching that PC: back to the sharper viewer stream.
         if (exhibit is not null && _viewWindow?.Item == exhibit && exhibit.Online) await WatchAsync(exhibit);
