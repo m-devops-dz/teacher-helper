@@ -91,3 +91,31 @@ plus native resolution up to the preset height (1080 for "medium"), cropped to e
 End-to-end check (VirtualBox, teacher Win10 958×957 → student Win7 via multicast): the student's screen matches
 the teacher's at SSIM 0.95, with text visually identical. The remaining difference is a 1-pixel shift from the
 odd height.
+
+## 4. Experimental: Windows Desktop Sharing API (RDP) instead of H.264 (November 2026, branch exp/rdp-sharing)
+
+Teacher = RYZEN-PC (local harness, 1.3.47), students = Client2 (Win10 VM) and W7-NOT-LITE-32 (Win7 32-bit VM), unicast.
+A test window on the teacher showed a still text page, the same page scrolling at 60 px/s, then moving shapes on a
+gradient (like a video). Data = bytes received by each VM's network card over 30 s; teacher CPU = harness + ffmpeg
+processes, % of one core (Ryzen 5 5600G). "dir615" = clumsy limiting both VMs together to 500 KB/s (≈2 Mbps each),
+20 ms delay, 1 % loss, 8 % short stalls.
+
+| Network | Scene | RDP per PC | Video per PC | Teacher CPU RDP / video |
+|---|---|---|---|---|
+| LAN | still text | **6–9 kbps** | 761 kbps | 0.9 % / 22 % |
+| LAN | scrolling | 4.0–12.4 Mbps | 1.65 Mbps | 39 % / 23 % |
+| LAN | motion | 14–15 Mbps | 1.65 Mbps | 107 % / 29 % |
+| dir615 | still text | **1 kbps** | 770 kbps | 0.8 % / 20 % |
+| dir615 | scrolling | 1.3–1.5 Mbps | 1.2–1.35 Mbps | 13 % / 21 % |
+| dir615 | motion | 1.3–1.4 Mbps | 1.4–1.45 Mbps | 5 % / 27 % |
+
+Delay while scrolling under dir615 (clock drawn on the teacher screen vs time of the VM screenshot):
+RDP 1.3–2.4 s (≈2.0 s), video 1.9–3.0 s (≈2.65 s).
+
+- Text stays sharp with RDP on both students, including Windows 7 32-bit (16-bit colour gives a slight tint to light grey).
+- RDP has no cap of its own: on a fast LAN it uses whatever is free while things move (up to 15 Mbps per PC and a
+  whole core on the teacher for full-screen motion). On a limited link it adapts by itself (fewer updates), and the
+  teacher CPU drops.
+- Still screens (slides, Word, code: most of a lesson) cost almost nothing, against ~0.77 Mbps per PC for H.264.
+  For 15 PCs that is ~11.5 Mbps saved on the shared Wi-Fi.
+- Not measured yet: 15 real PCs at once on the real DIR-615, a weak (i3) teacher PC, video playback quality.
