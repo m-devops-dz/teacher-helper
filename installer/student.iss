@@ -6,15 +6,15 @@
 ; then on each PC: double-click -> "Yes" on the Windows prompt -> done. No page, no question.
 ; password.txt (the class password alone, written in Notepad) can be used instead of class.json, or with it: it wins.
 ; Without either, a single page asks for the class password.
-; Windows 7 without .NET 4.5+: use TeacherHelper-Student-Setup-Win7.exe (build.ps1, /DWin7) with
+; Windows 7 without .NET 4.5+: use MyClassRoom-Student-Setup-Win7.exe (build.ps1, /DWin7) with
 ; ndp48-x86-x64-allos-enu.exe next to it; it also adds the Microsoft roots the .NET installer needs offline.
-; Fully silent alternative: TeacherHelper-Student-Setup.exe /VERYSILENT /password=CLASS_PASSWORD [/teacher=IP]
+; Fully silent alternative: MyClassRoom-Student-Setup.exe /VERYSILENT /password=CLASS_PASSWORD [/teacher=IP]
 ;
 ; Later versions are installed from the teacher app ("update the student program"). The agent runs as administrator
 ; for students whose account is an administrator (see StudentTask), which updates and full remote control need.
 ;
 ; Uninstalling asks for the class password (students must not remove the agent). With the original setup:
-; TeacherHelper-Student-Setup.exe /uninstall takes it from password.txt or class.json next to the setup (or /password=...).
+; MyClassRoom-Student-Setup.exe /uninstall takes it from password.txt or class.json next to the setup (or /password=...).
 ; That is why the installers recommend a short class password (3 characters, like the default "tp").
 ;
 ; Never on the teacher's PC: this setup refuses to run there, and the teacher setup removes an agent installed by
@@ -24,10 +24,10 @@
 
 [Setup]
 AppId={{6C1E2F4A-5B7D-4E8F-9A21-7D3C5B8E4F10}
-AppName=مساعد الأستاذ - التلميذ
+AppName=قاعتي - التلميذ
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
-AppPublisher=Teacher Helper
+AppPublisher=MyClassRoom
 DefaultDirName={autopf}\TeacherHelper\Student
 DisableWelcomePage=yes
 DisableDirPage=yes
@@ -40,12 +40,12 @@ ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=6.1sp1
 OutputDir=..\dist
-OutputBaseFilename=TeacherHelper-Student-Setup{#SetupSuffix}
+OutputBaseFilename=MyClassRoom-Student-Setup{#SetupSuffix}
 ; The teacher app checks this before sending a setup to the students.
-VersionInfoOriginalFileName=TeacherHelper-Student-Setup.exe
+VersionInfoOriginalFileName=MyClassRoom-Student-Setup.exe
 SetupIconFile=..\assets\student.ico
 UninstallDisplayIcon={app}\TeacherHelper.Student.exe
-UninstallDisplayName=مساعد الأستاذ - التلميذ
+UninstallDisplayName=قاعتي - التلميذ
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -85,7 +85,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Student"""; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""TeacherHelper Student"" dir=in action=allow program=""{app}\TeacherHelper.Student.exe"" enable=yes"; Flags: runhidden
 ; The agent registers its own scheduled task (Task Scheduler API): stripped-down Windows 7 builds have no PowerShell.
-Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--register-task"; StatusMsg: "تسجيل التشغيل التلقائي..."; Flags: waituntilterminated
+Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--register-task{code:AdminKeyArg}"; StatusMsg: "تسجيل التشغيل التلقائي..."; Flags: waituntilterminated
 ; Disabled during an upgrade (PrepareToInstall); re-registering enables it, this covers a failed registration.
 Filename: "{sys}\schtasks.exe"; Parameters: "/Change /TN ""TeacherHelper Student"" /ENABLE"; Flags: runhidden
 ; Start the agent right away (no "Finish" page to click), in the session that runs this setup: the administrator seat for
@@ -98,6 +98,8 @@ Filename: "{app}\TeacherHelper.Student.exe"; Flags: nowait runasoriginaluser
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Student"" /F"; Flags: runhidden; RunOnceId: "DeleteTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Policies"" /F"; Flags: runhidden; RunOnceId: "DeletePolicyTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper DeepFreeze"" /F"; Flags: runhidden; RunOnceId: "DeleteDeepFreezeTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Admin"" /F"; Flags: runhidden; RunOnceId: "DeleteAdminTask"
 ; Versions 1.3.5-1.3.7 only (removed on install since); kept for PCs uninstalled straight from those versions.
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Sessions"" /F"; Flags: runhidden; RunOnceId: "DeleteSessionsTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""TeacherHelper Upgrade"" /F"; Flags: runhidden; RunOnceId: "DeleteUpgradeTask"
@@ -112,6 +114,8 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 [UninstallDelete]
 ; Setups copied by the "TeacherHelper Upgrade" task
 Type: filesandordirs; Name: "{commonappdata}\TeacherHelper\upgrade-*"
+; Setups copied by the "TeacherHelper Admin" task (updates on standard accounts)
+Type: filesandordirs; Name: "{app}\upgrade"
 
 [Code]
 var
@@ -120,6 +124,17 @@ var
 
 { Password from the command line, else password.txt next to the setup, else class.json next to the setup, else the
   one already installed (upgrade). The teacher's IP, if any, still comes from class.json. }
+{ [Run] "--register-task": the teacher's public key from the class.json next to the setup, stored on this PC by the
+  agent (HKLM). No class.json there (password.txt only, or an update sent by the teacher): the key installed before
+  stays. }
+function AdminKeyArg(Param: String): String;
+var
+  Key: String;
+begin
+  Key := ReadClassAdminKey(SetupFolderClassFile);
+  if Key = '' then Result := '' else Result := ' --admin-key=' + Key;
+end;
+
 procedure FindClassSettings;
 var
   FilePassword, Ignored: String;

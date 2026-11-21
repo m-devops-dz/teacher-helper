@@ -14,6 +14,7 @@ sealed class QuizStartDialog : Window
     readonly ComboBox _class = new() { IsEditable = true, FontSize = 15, Padding = new Thickness(4, 3, 4, 3) };
     readonly ComboBox _group = new() { IsEditable = true, FontSize = 15, Padding = new Thickness(4, 3, 4, 3) };
     readonly ComboBox _font = new() { FontSize = 14 };
+    readonly CheckBox _wait = new() { Margin = new Thickness(0, 14, 0, 0), FontSize = 14 };
 
     QuizStartDialog(Window owner, Quiz quiz, string targets, TeacherSettings settings)
     {
@@ -80,6 +81,14 @@ sealed class QuizStartDialog : Window
             Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
         });
 
+        _wait.IsChecked = last.WaitForStart;
+        _wait.Content = new TextBlock
+        {
+            Text = "انتظار التلاميذ حتى يكتبوا أسماءهم، ثم أبدأ الاختبار بنفسي (يبدأ الوقت عند الضغط على «ابدأ» في نافذة النتائج)",
+            TextWrapping = TextWrapping.Wrap,
+        };
+        panel.Children.Add(_wait);
+
         panel.Children.Add(new TextBlock { Text = "سيُرسل إلى: " + targets, Margin = new Thickness(0, 14, 0, 0), TextWrapping = TextWrapping.Wrap });
 
         var ok = new Button
@@ -120,6 +129,7 @@ sealed class QuizStartDialog : Window
             ClassName = className,
             Group = _group.Text.Trim(),
             FontPercent = (_font.SelectedItem as ComboBoxItem)?.Tag is int p ? p : 100,
+            WaitForStart = _wait.IsChecked == true,
         };
         _settings.LastQuizSetup = Result;
         _settings.RecentQuizClasses.RemoveAll(c => c == className);
@@ -164,7 +174,7 @@ sealed class QuestionPicker : Window
             var text = q.Text.Replace('\n', ' ').Replace('\r', ' ').Trim();
             if (text.Length == 0) text = q.Image is not null ? "(صورة)" : "(فارغ)";
             if (text.Length > 90) text = text.Substring(0, 90) + "…";
-            var details = QuizText.Number(q.Points) + " ن" + (q.Multiple ? " — عدة إجابات صحيحة" : "") + (q.Image is not null && q.Text.Trim().Length > 0 ? " — صورة" : "");
+            var details = QuizText.Number(q.Points) + " ن" + QuizText.KindNote(q) + (q.Image is not null && q.Text.Trim().Length > 0 ? " — صورة" : "");
             var box = new CheckBox
             {
                 Margin = new Thickness(0, 3, 0, 3), Tag = q, VerticalContentAlignment = VerticalAlignment.Top,

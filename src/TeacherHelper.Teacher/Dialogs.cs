@@ -1,11 +1,12 @@
 using System.Windows;
 using System.Windows.Controls;
+using TeacherHelper.Shared;
 
 namespace TeacherHelper.Teacher;
 
 static class Dialogs
 {
-    const string Caption = "مساعد الأستاذ";
+    const string Caption = AppInfo.Name;
     const MessageBoxOptions Rtl = MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign;
 
     public static void Info(string text) => Show(text, MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK);
@@ -61,6 +62,43 @@ static class Dialogs
         ok.Click += (_, _) => win.DialogResult = true;
         win.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
         return win.ShowDialog() == true ? box.Text : null;
+    }
+
+    /// <summary>One button per choice, one under the other. Returns the index chosen, -1 when the window is closed.</summary>
+    public static int Choose(Window? owner, string title, string text, IReadOnlyList<string> options)
+    {
+        int chosen = -1;
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = text, FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
+        var win = new Window
+        {
+            Title = title,
+            Content = panel,
+            Width = 440,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
+            FlowDirection = FlowDirection.RightToLeft,
+            ShowInTaskbar = owner is null,
+        };
+        if (owner is not null) win.Owner = owner;
+        for (int i = 0; i < options.Count; i++)
+        {
+            int index = i;
+            var button = new Button
+            {
+                Content = new TextBlock { Text = options[i], TextWrapping = TextWrapping.Wrap },
+                HorizontalContentAlignment = HorizontalAlignment.Right,
+                Padding = new Thickness(10, 6, 10, 6),
+                Margin = new Thickness(0, 0, 0, 6),
+                FontSize = 14,
+                IsDefault = i == 0,
+            };
+            button.Click += (_, _) => { chosen = index; win.DialogResult = true; };
+            panel.Children.Add(button);
+        }
+        win.ShowDialog();
+        return chosen;
     }
 
     /// <summary>Like <see cref="Ask"/>, but the text is masked (for a password).</summary>

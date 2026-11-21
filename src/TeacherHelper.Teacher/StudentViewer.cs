@@ -34,6 +34,12 @@ sealed class StudentViewer
     /// <summary>Pictures shown since <see cref="Start"/> (diagnostics).</summary>
     public int FramesShown { get; private set; }
 
+    /// <summary>
+    /// Every byte of the student's stream as it arrives (worker thread; arguments: the connection, buffer, count):
+    /// lets the teacher show this screen to the class without compressing it again.
+    /// </summary>
+    public Action<object, byte[], int>? Tap { get; set; }
+
     /// <summary>First picture arrived (UI thread).</summary>
     public event Action? FirstFrame;
 
@@ -181,6 +187,7 @@ sealed class StudentViewer
             int n;
             while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
             {
+                Tap?.Invoke(stream, buffer, n);
                 input.Write(buffer, 0, n);
                 input.Flush();
             }

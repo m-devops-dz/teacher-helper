@@ -7,6 +7,24 @@ namespace TeacherHelper.Shared;
 /// <summary>Version and build date shown when hovering the tray icon.</summary>
 public static class AppInfo
 {
+    /// <summary>Name shown to people (English: MyClassRoom). Files, folders, registry keys and tasks keep
+    /// "TeacherHelper" so installed PCs still take updates.</summary>
+    public const string Name = "قاعتي";
+
+    /// <summary>Documents\قاعتي (quiz reports, attendance). Up to 1.3.27 it was Documents\مساعد الأستاذ: moved once.</summary>
+    public static string DocumentsDir
+    {
+        get
+        {
+            var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            var dir = Path.Combine(docs, Name);
+            var old = Path.Combine(docs, "مساعد الأستاذ");
+            try { if (!Directory.Exists(dir) && Directory.Exists(old)) Directory.Move(old, dir); }
+            catch { return old; }
+            return dir;
+        }
+    }
+
     public static string Version =>
         Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "?";
 

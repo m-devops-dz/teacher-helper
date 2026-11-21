@@ -113,10 +113,56 @@ public static class Crypto
 
     public static string FileSha256(string path)
     {
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+        // ReadWrite: a file open in Excel or Word can still be read.
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan);
         using var sha = SHA256.Create();
         return Hex(sha.ComputeHash(file));
     }
+
+    // ---- teacher key: the teacher PC signs, the student PCs only hold the public half (see AdminRequest)
+
+    /// <summary>New RSA-2048 pair, both as base64: the private one stays on the teacher PC.</summary>
+    public static string NewKeyPair(out string publicKey)
+    {
+        using var rsa = new RSACryptoServiceProvider(2048) { PersistKeyInCsp = false };
+        publicKey = Convert.ToBase64String(rsa.ExportCspBlob(false));
+        return Convert.ToBase64String(rsa.ExportCspBlob(true));
+    }
+
+    public static string PublicKeyOf(string privateKey)
+    {
+        using var rsa = new RSACryptoServiceProvider { PersistKeyInCsp = false };
+        rsa.ImportCspBlob(Convert.FromBase64String(privateKey));
+        return Convert.ToBase64String(rsa.ExportCspBlob(false));
+    }
+
+    public static string Sign(string privateKey, string data)
+    {
+        using var rsa = new RSACryptoServiceProvider { PersistKeyInCsp = false };
+        rsa.ImportCspBlob(Convert.FromBase64String(privateKey));
+        using var sha = new SHA256CryptoServiceProvider();
+        return Convert.ToBase64String(rsa.SignData(Encoding.UTF8.GetBytes(data), sha));
+    }
+
+    /// <summary>False for a wrong signature and for anything that is not a key or a signature at all.</summary>
+    public static bool Verify(string? publicKey, string data, string? signature)
+    {
+        if (string.IsNullOrEmpty(publicKey) || string.IsNullOrEmpty(signature)) return false;
+        try
+        {
+            using var rsa = new RSACryptoServiceProvider { PersistKeyInCsp = false };
+            rsa.ImportCspBlob(Convert.FromBase64String(publicKey));
+            using var sha = new SHA256CryptoServiceProvider();
+            return rsa.VerifyData(Encoding.UTF8.GetBytes(data), sha, Convert.FromBase64String(signature));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Short form of a public key, to compare the teacher's with the one a PC holds.</summary>
+    public static string KeyId(string publicKey) => Sha256Hex(Encoding.UTF8.GetBytes(publicKey)).Substring(0, 12);
 
     static string Hex(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "");
 }

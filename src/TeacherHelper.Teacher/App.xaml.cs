@@ -33,6 +33,14 @@ public partial class App : Application
             return;
         }
 
+        // Installer helper (no window): the teacher's public key into the class.json written next to the setup.
+        if (e.Args.Length >= 2 && e.Args[0] == "--write-class-key")
+        {
+            TeacherKey.AddToClassFiles(e.Args[1]);
+            Shutdown();
+            return;
+        }
+
         bool restarted = e.Args.Contains(RestartArg);
         if (!TakeInstance(waitForOld: restarted))
         {
@@ -66,7 +74,9 @@ public partial class App : Application
         _tray = new TeacherTray();
         _tray.OpenRequested += window.ShowDashboard;
         _tray.ExitRequested += () => window.RequestExit();
-        _tray.RestartRequested += () => window.RequestExit(restart: true);
+        _tray.ShareToggled += window.ToggleShareFromTray;
+        _tray.IsSharing = () => window.IsSharing;
+        _tray.RestartRequested +=() => window.RequestExit(restart: true);
         window.HiddenToTray += _tray.ShowHiddenHint;
         window.Closed += (_, _) =>
         {

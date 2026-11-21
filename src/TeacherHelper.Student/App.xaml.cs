@@ -48,6 +48,7 @@ public partial class App : Application
         public DateTime Since, Sent;
     }
     RegisterWindow? _register;
+    TodoWindow? _todo;
 
     /// <summary>
     /// Names sent last and when: sent again every few seconds and after a Wi-Fi drop until the teacher confirms
@@ -91,6 +92,17 @@ public partial class App : Application
         if (e.Args.Length > 0 && e.Args[0] == "--register-task")
         {
             Log.Init(Path.Combine(AppPaths.MachineDir, "install.log"));
+            // The teacher's public key, from the class.json next to the setup (none: the one installed before stays).
+            const string keyArg = "--admin-key=";
+            var adminKey = e.Args.FirstOrDefault(a => a.StartsWith(keyArg))?.Substring(keyArg.Length);
+            try
+            {
+                if (!string.IsNullOrEmpty(adminKey)) AdminTask.InstallKey(adminKey!);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Installing the teacher key failed", ex);
+            }
             Shutdown(StudentTask.Register(Assembly.GetExecutingAssembly().Location));
             return;
         }
@@ -116,6 +128,22 @@ public partial class App : Application
         {
             Log.Init(Path.Combine(AppPaths.MachineDir, "deepfreeze.log"));
             Shutdown(DeepFreeze.Apply());
+            return;
+        }
+
+        // "TeacherHelper Admin" task (no window, SYSTEM): run what the teacher signed with its key.
+        if (e.Args.Length > 0 && e.Args[0] == "--admin-task")
+        {
+            Log.Init(Path.Combine(AppPaths.MachineDir, "admin.log"));
+            Shutdown(AdminTask.Apply());
+            return;
+        }
+
+        // A setup started by that task ends by starting the agent, as SYSTEM and on no desktop: the students' own
+        // agents come back through the "TeacherHelper Student" task within a minute.
+        if (System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem)
+        {
+            Shutdown();
             return;
         }
 
@@ -204,6 +232,7 @@ public partial class App : Application
             ResyncQuiz();
             RetryQuiz(skipQuiz: _quiz?.QuizId);
             ResendNames();
+            SendTodoProgress();
             FlushWifiEvents();
             _activity.SendNow();
         };
@@ -266,11 +295,16 @@ public partial class App : Application
         Transport = _viewer.IsViewing ? _receiver.Transport : null,
         LockImageHash = File.Exists(LocalState.LockImagePath) ? _state.LockImageHash : null,
         QuizId = _quiz?.QuizId,
+        QuizSecondsLeft = _quiz is null ? null : _quiz.SecondsLeft ?? -1,
+        QuizTimedOut = _quiz?.TimedOut ?? false,
+        QuizWaiting = _quiz?.Waiting ?? false,
+        QuizName = _quiz?.StudentName,
         Ssid = _wifi?.Ssid,
         HelpRaised = _helpRaised,
         DeepFreeze = DeepFreeze.ReadStatus(),
         ScreenWidth = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
         ScreenHeight = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height,
+        TodoId = _todo?.Id,
     };
 
     HelloPayload BuildHello(string ip, string mac) => new()
@@ -283,6 +317,8 @@ public partial class App : Application
         Mac = mac,
         Version = Version,
         State = CurrentState(),
+        Admin = ShellLauncher.IsElevated ? AdminMode.Elevated : AdminTask.InstalledKey() is null ? AdminMode.None : AdminMode.Key,
+        AdminKeyId = AdminTask.InstalledKey() is { } adminKey ? Crypto.KeyId(adminKey) : null,
     };
 
     async void OnCommand(Envelope env)
@@ -359,6 +395,10 @@ public partial class App : Application
                     StartUpgrade(env.Data<UpgradePayload>());
                     return;
 
+                case MsgType.AdminRun:
+                    Reply(MsgType.AdminRun, true, RunAsAdmin(env.Data<AdminRunPayload>()));
+                    return;
+
                 case MsgType.ThumbStart:
                     _thumbs.Start(env.Data<ThumbStartPayload>());
                     return;
@@ -370,10 +410,42 @@ public partial class App : Application
                 case MsgType.QuizStart:
                     var start = env.Data<QuizStartPayload>();
                     if (start.Acks) _ackedQuizzes.Add(start.QuizId);
-                    // Sent again by the teacher (reset, more time): its copy of the answers is the one shown now.
+                    // Sent again by the teacher (more time, a copy after a slow Wi-Fi...): what the student entered and
+                    // the teacher did not have yet when sending it is kept, and sent to the teacher again.
+                    // "Start over" (Reset) drops it.
+                    bool again = _quiz is { } shown && shown.QuizId == start.QuizId && !start.Reset;
+                    bool nameDone = false;
+                    if (again)
+                    {
+                        var old = _quiz!;
+                        if (old.StudentName is { } typed)
+                        {
+                            nameDone = true;
+                            if (string.IsNullOrWhiteSpace(start.Name)) start.Name = typed;
+                        }
+                        start.Selections ??= new Dictionary<string, List<string>>();
+                        foreach (var a in old.Answers.Where(a => !start.Selections.ContainsKey(a.Key)))
+                            start.Selections[a.Key] = new List<string>(a.Value);
+                        // A copy of a quiz started meanwhile, made while it was waiting: the start is not undone.
+                        if (!old.Waiting) start.Waiting = false;
+                    }
                     foreach (var key in _quizPending.Where(p => p.Value.QuizId == start.QuizId).Select(p => p.Key).ToList())
                         _quizPending.Remove(key);
-                    StartQuiz(start);
+                    StartQuiz(start, nameDone);
+                    if (again)
+                    {
+                        Log.Info("Quiz sent again by the teacher: the name and answers already entered are kept");
+                        ResyncQuiz();
+                    }
+                    break;
+
+                case MsgType.QuizBegin:
+                    var begin = env.Data<QuizTimePayload>();
+                    if (_quiz?.QuizId == begin.QuizId && _quiz.Waiting)
+                    {
+                        _quiz.Begin(begin.SecondsLeft);
+                        Log.Info("Quiz started by the teacher");
+                    }
                     break;
 
                 case MsgType.QuizStop:
@@ -465,6 +537,15 @@ public partial class App : Application
                     var registerStop = env.Data<RegisterStopPayload>();
                     if (_register is not null && (registerStop.Id == "" || registerStop.Id == _register.RequestId)) CloseRegister();
                     return;
+
+                case MsgType.TodoStart:
+                    ShowTodo(env.Data<TodoStartPayload>());
+                    break;
+
+                case MsgType.TodoStop:
+                    var todoStop = env.Data<TodoStopPayload>();
+                    if (_todo is not null && (todoStop.Id == "" || todoStop.Id == _todo.Id)) CloseTodo();
+                    break;
 
                 default:
                     Log.Info($"Ignoring unknown command '{env.T}'");
@@ -607,10 +688,22 @@ public partial class App : Application
     /// </summary>
     void StartUpgrade(UpgradePayload p)
     {
-        if (!ShellLauncher.IsElevated)
+        // A standard account: through the SYSTEM task, which only takes what the teacher's key signed.
+        bool byTask = !ShellLauncher.IsElevated;
+        if (byTask)
         {
-            Reply(MsgType.Upgrade, false, "لا يمكن التحديث عن بعد: حساب التلميذ ليس حساب مسؤول");
-            return;
+            var key = AdminTask.InstalledKey();
+            if (key is null)
+            {
+                Reply(MsgType.Upgrade, false, "لا يمكن التحديث عن بعد: حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ " +
+                                              "(ثبّت برنامج التلميذ عليه مرة واحدة مع ملف class.json الجديد)");
+                return;
+            }
+            if (p.Request is null || !Crypto.Verify(key, p.Request.SignedText(), p.Request.Signature))
+            {
+                Reply(MsgType.Upgrade, false, "لا يمكن التحديث عن بعد: مفتاح الأستاذ على هذا الحاسوب ليس مفتاح هذا الأستاذ");
+                return;
+            }
         }
         // Never where the teacher says: the setup goes to this user's own folder.
         p.Offer.Destination = Path.Combine(AppPaths.LocalDir, "upgrade");
@@ -622,6 +715,13 @@ public partial class App : Application
                 var setup = saved[0];
                 if (!Crypto.SameText(Crypto.FileSha256(setup), p.Sha256.ToUpperInvariant()))
                     throw new InvalidDataException("الملف تلف أثناء النقل");
+                if (byTask)
+                {
+                    AdminTask.Send(p.Request!, setup);
+                    Log.Info($"Upgrade to {p.Version ?? "?"}: handed to the SYSTEM task");
+                    Reply(MsgType.Upgrade, true, null);
+                    return;
+                }
                 var log = Path.Combine(AppPaths.LocalDir, "upgrade-setup.log");
                 Process.Start(new ProcessStartInfo(setup, $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=\"{log}\"") { UseShellExecute = false })?.Dispose();
                 Log.Info($"Upgrade to {p.Version ?? "?"}: started {setup}");
@@ -633,6 +733,34 @@ public partial class App : Application
                 Reply(MsgType.Upgrade, false, "تعذر بدء التحديث: " + ex.Message);
             }
         });
+    }
+
+    /// <summary>
+    /// A command with administrator rights: by the agent itself on an administrator account, else through the SYSTEM
+    /// task (teacher key), else with the administrator name and password the teacher typed. Returns a note for the
+    /// teacher; throws when none of the three is possible.
+    /// </summary>
+    string? RunAsAdmin(AdminRunPayload p)
+    {
+        if (ShellLauncher.IsElevated)
+        {
+            StudentActions.Run(new RunPayload { Kind = RunKind.Command, Target = p.Command });
+            return null;
+        }
+        var key = AdminTask.InstalledKey();
+        if (key is not null && p.Request is not null && Crypto.Verify(key, p.Request.SignedText(), p.Request.Signature))
+        {
+            AdminTask.Send(p.Request, null);
+            return null;
+        }
+        if (!string.IsNullOrEmpty(p.User))
+        {
+            StudentActions.RunAs(p.Command, p.User!, p.Password ?? "");
+            return "شُغِّل بحساب " + p.User;
+        }
+        throw new InvalidOperationException(key is null
+            ? "حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ: ثبّت برنامج التلميذ عليه مع ملف class.json الجديد، أو اكتب اسم وكلمة سر حساب مسؤول"
+            : "مفتاح الأستاذ على هذا الحاسوب ليس مفتاح هذا الأستاذ: أعد تثبيت برنامج التلميذ عليه مع ملف class.json الجديد، أو اكتب اسم وكلمة سر حساب مسؤول");
     }
 
     void Reply(string command, bool ok, string? message) =>
@@ -652,6 +780,8 @@ public partial class App : Application
         Restrictions.Apply(_state.Restrictions, locked: _lockScreen.IsShown, _classKey);
 
         if (_quiz is not null) _quiz.Visibility = viewing ? Visibility.Hidden : Visibility.Visible;
+        // Not over the teacher's screen, a quiz or the lock screen (it would cover them, or be the only thing usable).
+        if (_todo is not null) _todo.Visibility = viewing || _quiz is not null || _lockScreen.IsShown ? Visibility.Hidden : Visibility.Visible;
         InputBlocker.Active = viewing || (_locked && _quiz is null);
         InputBlocker.QuizMode = _quiz is not null && !viewing;
         _link.Send(MsgType.Status, CurrentState());
@@ -659,13 +789,19 @@ public partial class App : Application
 
     // ---------------------------------------------------------------- quiz
 
-    void StartQuiz(QuizStartPayload quiz)
+    void StartQuiz(QuizStartPayload quiz, bool nameDone = false)
     {
         CloseQuiz();
-        var w = new QuizWindow(quiz);
-        w.NameEntered += name => SendQuiz(quiz.QuizId, "name", MsgType.QuizName, new QuizNamePayload { QuizId = quiz.QuizId, Name = name });
+        var w = new QuizWindow(quiz, nameDone);
+        w.NameEntered += name =>
+        {
+            SendQuiz(quiz.QuizId, "name", MsgType.QuizName, new QuizNamePayload { QuizId = quiz.QuizId, Name = name });
+            _link.Send(MsgType.Status, CurrentState()); // the name in the state too: a second way to the teacher
+            Log.Info("Quiz: name typed and sent");
+        };
         w.Answered += (question, answers) => SendQuiz(quiz.QuizId, "answer:" + question, MsgType.QuizAnswer, AnswerPayload(quiz.QuizId, question, answers));
         w.Submitted += timeUp => SendQuiz(quiz.QuizId, "submit", MsgType.QuizSubmit, new QuizSubmitPayload { QuizId = quiz.QuizId, TimeUp = timeUp });
+        w.Viewing += question => _link.Send(MsgType.QuizAt, new QuizAtPayload { QuizId = quiz.QuizId, QuestionId = question });
         w.Closed += (_, _) =>
         {
             if (_quiz != w) return;
@@ -676,6 +812,46 @@ public partial class App : Application
         w.Show();
         Native.ForceForeground(new System.Windows.Interop.WindowInteropHelper(w).Handle);
         Log.Info($"Quiz '{quiz.Title}' started ({quiz.Questions.Count} questions)");
+    }
+
+    // ---------------------------------------------------------------- to-do list
+
+    /// <summary>A new list, or the one shown edited by the teacher (same id: the ticks stay).</summary>
+    void ShowTodo(TodoStartPayload list)
+    {
+        if (_todo is not null && _todo.Id == list.Id)
+        {
+            _todo.Update(list);
+            Log.Info($"To-do list '{list.Title}' updated ({list.Tasks.Count} tasks)");
+            SendTodoProgress();
+            return;
+        }
+        CloseTodo();
+        var w = new TodoWindow(list);
+        w.Changed += _ => SendTodoProgress();
+        w.Closed += (_, _) =>
+        {
+            if (_todo == w) _todo = null;
+        };
+        _todo = w;
+        w.Show();
+        Log.Info($"To-do list '{list.Title}' shown ({list.Tasks.Count} tasks, {list.Done.Count} already done)");
+        SendTodoProgress();
+    }
+
+    void SendTodoProgress()
+    {
+        if (_todo is { } w) _link.Send(MsgType.TodoProgress, new TodoProgressPayload { Id = w.Id, Done = w.Done });
+    }
+
+    void CloseTodo()
+    {
+        var w = _todo;
+        if (w is null) return;
+        _todo = null;
+        w.AllowClose = true;
+        w.Close();
+        Log.Info("To-do list closed by the teacher");
     }
 
     // ---------------------------------------------------------------- class registration
@@ -738,6 +914,7 @@ public partial class App : Application
     {
         var w = _quiz;
         if (w is null) return;
+        _link.Send(MsgType.QuizAt, new QuizAtPayload { QuizId = w.QuizId, QuestionId = w.CurrentQuestionId });
         if (w.StudentName is not null)
             SendQuiz(w.QuizId, "name", MsgType.QuizName, new QuizNamePayload { QuizId = w.QuizId, Name = w.StudentName });
         foreach (var a in w.Answers)
@@ -849,7 +1026,7 @@ public partial class App : Application
         var matches = _link.MatchesTeacher(password!);
         if (matches == false)
         {
-            MessageBox.Show("هذه ليست كلمة سر الأستاذ.", "مساعد الأستاذ", MessageBoxButton.OK, MessageBoxImage.Warning,
+            MessageBox.Show("هذه ليست كلمة سر الأستاذ.", AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning,
                 MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
             return;
         }
@@ -863,7 +1040,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Error("Saving the class password failed", ex);
-            MessageBox.Show("تعذر حفظ كلمة السر: " + ex.Message, "مساعد الأستاذ", MessageBoxButton.OK, MessageBoxImage.Error,
+            MessageBox.Show("تعذر حفظ كلمة السر: " + ex.Message, AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Error,
                 MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
             return;
         }
@@ -881,7 +1058,7 @@ public partial class App : Application
         if (password is null) return;
         if (password != _class.ClassPassword)
         {
-            MessageBox.Show("كلمة السر غير صحيحة.", "مساعد الأستاذ", MessageBoxButton.OK, MessageBoxImage.Warning,
+            MessageBox.Show("كلمة السر غير صحيحة.", AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning,
                 MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
             return;
         }

@@ -7,7 +7,8 @@
     <Window.Resources>
         <!-- One small square per question: ✓ green, ½ orange (several correct answers, half the points), ✗ red, empty grey -->
         <DataTemplate x:Key="CellTemplate" DataType="{x:Type local:QuizCell}">
-            <Border x:Name="Box" Width="26" Height="26" Margin="2" CornerRadius="3" Background="#E9E9E9">
+            <Border x:Name="Box" Width="26" Height="26" Margin="2" CornerRadius="3" Background="#E9E9E9" Cursor="Hand"
+                    BorderBrush="Transparent" BorderThickness="3" MouseLeftButtonUp="Cell_Click" ToolTip="اضغط لعرض السؤال وإجابة التلميذ">
                 <Grid>
                     <local:IconView x:Name="Mark" Margin="5" Visibility="Collapsed" Brush="White" />
                     <TextBlock x:Name="Half" Text="½" FontWeight="Bold" FontSize="15" Foreground="White" HorizontalAlignment="Center"
@@ -29,6 +30,17 @@
                     <Setter TargetName="Box" Property="Background" Value="#F0AD4E" />
                     <Setter TargetName="Half" Property="Visibility" Value="Visible" />
                 </DataTrigger>
+                <!-- Where the student is now: blue frame (answered squares keep their colour), solid blue while not answered -->
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter TargetName="Box" Property="BorderBrush" Value="#1E88E5" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsCurrent}" Value="True" />
+                        <Condition Binding="{Binding Mark}" Value="None" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Box" Property="Background" Value="#64B5F6" />
+                </MultiDataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
         <ItemsPanelTemplate x:Key="Horizontal">
@@ -42,6 +54,10 @@
                 <DockPanel>
                     <Button x:Name="StopButton" DockPanel.Dock="Right" Content="إنهاء الاختبار" Padding="12,5" VerticalAlignment="Center"
                             Background="#D9534F" Foreground="White" Click="Stop_Click" />
+                    <!-- While the students type their names: the questions and the clock start here -->
+                    <Button x:Name="BeginButton" DockPanel.Dock="Right" Content="ابدأ الاختبار" Padding="16,5" Margin="0,0,8,0" VerticalAlignment="Center"
+                            Background="#2E9E62" Foreground="White" FontWeight="SemiBold" Click="Begin_Click" Visibility="Collapsed"
+                            ToolTip="يظهر السؤال الأول عند كل التلاميذ ويبدأ الوقت" />
                     <StackPanel>
                         <TextBlock x:Name="QuizTitle" FontSize="17" FontWeight="Bold" Foreground="#1E5AA8" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="Summary" Foreground="#666" TextTrimming="CharacterEllipsis" />
@@ -64,7 +80,9 @@
                             ToolTip="تكبير الخط" />
                     <Button Content="فتح التقرير" Padding="12,5" Margin="0,0,4,0" Click="Report_Click"
                             ToolTip="يُحفظ تلقائياً في «المستندات»: صورة لكل تلميذ (إجاباته ونقاطه)، صورة القسم، ملف Excel" />
-                    <Button Content="حفظ النتائج (Excel)..." Padding="12,5" Click="Export_Click" />
+                    <Button Content="حفظ النتائج (Excel)..." Padding="12,5" Margin="0,0,4,0" Click="Export_Click" />
+                    <Button x:Name="RemoveOfflineButton" Content="حذف غير المتصلين" Padding="12,5" Click="RemoveOffline_Click"
+                            ToolTip="حذف كل الحواسيب غير المتصلة من الاختبار والتقرير" />
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -72,9 +90,12 @@
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="10">
             <StackPanel>
                 <!-- Header row -->
+                <!-- Header row: computer, name and score sort the rows (click again: the other way) -->
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4" TextElement.FontWeight="SemiBold">
-                    <TextBlock Text="الحاسوب" Width="130" />
-                    <TextBlock Text="اسم التلميذ" Width="180" />
+                    <TextBlock x:Name="PcHeader" Text="الحاسوب" Width="130" Tag="pc" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                               ToolTip="ترتيب حسب اسم الحاسوب" Foreground="#1E5AA8" />
+                    <TextBlock x:Name="NameHeader" Text="اسم التلميذ" Width="180" Tag="name" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                               ToolTip="ترتيب حسب اسم التلميذ" Foreground="#1E5AA8" />
                     <ItemsControl x:Name="QuestionNumbers" ItemsPanel="{StaticResource Horizontal}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -82,7 +103,8 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="النتيجة" Width="80" Margin="10,0,0,0" />
+                    <TextBlock x:Name="ScoreHeader" Text="النتيجة" Width="80" Margin="10,0,0,0" Tag="score" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                               ToolTip="ترتيب حسب النتيجة" Foreground="#1E5AA8" />
                     <TextBlock Text="الحالة" Width="120" />
                 </StackPanel>
 
@@ -91,7 +113,7 @@
                         <DataTemplate DataType="{x:Type local:QuizRow}">
                             <Border Background="White" BorderBrush="#E0E0E0" BorderThickness="0,0,0,1" Padding="0,3">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding Pc.DisplayName}" Width="130" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Pc.PcLabel}" Width="130" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Text="{Binding Name}" Width="180" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <ItemsControl ItemsSource="{Binding Cells}" ItemsPanel="{StaticResource Horizontal}" ItemTemplate="{StaticResource CellTemplate}" />
                                     <TextBlock Text="{Binding ScoreText}" Width="80" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="Bold"
@@ -101,6 +123,19 @@
                                             ToolTip="يرسل الاختبار مجدداً مع الإجابات السابقة (بعد إعادة التشغيل، أو لتصحيح الاسم)" />
                                     <Button Content="من البداية" Padding="8,2" Tag="{Binding}" Click="Reset_Click"
                                             ToolTip="يمسح الاسم والإجابات ويعيد الاختبار من البداية" />
+                                    <Button Content="حذف" Padding="8,2" Margin="6,0,0,0" Tag="{Binding}" Click="Remove_Click"
+                                            Foreground="#D9534F" ToolTip="حذف هذا الحاسوب غير المتصل من الاختبار والتقرير">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CanRemove}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
                                 </StackPanel>
                             </Border>
                         </DataTemplate>

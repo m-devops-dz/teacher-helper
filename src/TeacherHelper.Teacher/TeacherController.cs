@@ -19,6 +19,8 @@ public sealed class TeacherController : ObservableObject
     int _cursorQueued;
     /// <summary>The running share sends the mouse pointer apart from the video.</summary>
     bool _separateCursor;
+    /// <summary>The running share shows this student's screen (relayed from the viewer) instead of the teacher's.</summary>
+    StudentItem? _exhibit;
     readonly FileServer _files = new();
     readonly StudentViewer _viewer;
     StudentViewWindow? _viewWindow;
@@ -42,7 +44,9 @@ public sealed class TeacherController : ObservableObject
         _viewer.Ended += message =>
         {
             if (message is not null) _viewWindow?.OnEnded(message);
+            if (_exhibit is not null) _ = StopShareAsync();
         };
+        _viewer.Tap = (source, data, count) => _caster.Push(source, data, count);
         LoadLockImage();
         foreach (var known in Settings.Students)
         {
@@ -53,11 +57,14 @@ public sealed class TeacherController : ObservableObject
             });
         }
         _thumbWidth = ThumbWidth;
+        LoadTodo();
         UpdateCurrentClass();
         _statusTimer.Tick += (_, _) =>
         {
             ExpireWrongPasswords();
+            RefreshTodo();
             UpdateCurrentClass();
+            CheckQuizSync();
             RefreshStatus();
         };
         // Zooming changes the tile size: ask for sharper / smaller thumbnails once the zoom settles.
@@ -133,6 +140,9 @@ public sealed class TeacherController : ObservableObject
 
     public bool IsSharing { get => _isSharing; private set => Set(ref _isSharing, value); }
 
+    /// <summary>The student whose screen the class is seeing, or null (nothing shown, or the teacher's screen).</summary>
+    public StudentItem? Exhibited { get => _exhibit; private set => Set(ref _exhibit, value); }
+
     /// <summary>Progress / result of the last action, shown in the status bar.</summary>
     public string Activity { get => _activity; set => Set(ref _activity, value); }
 
@@ -156,7 +166,7 @@ public sealed class TeacherController : ObservableObject
 
     const string WrongPasswordNote =
         "كلمة سر القسم على هذا الحاسوب تختلف عن كلمة سرك (ليست مشكلة جدار حماية). "
-        + "على حاسوب التلميذ: انقر بالزر الأيمن على أيقونة مساعد الأستاذ قرب الساعة ← «إدخال كلمة سر القسم الصحيحة» واكتب كلمة سرك، "
+        + "على حاسوب التلميذ: انقر بالزر الأيمن على أيقونة قاعتي قرب الساعة ← «إدخال كلمة سر القسم الصحيحة» واكتب كلمة سرك، "
         + "أو أعد تثبيت برنامج التلميذ بكلمة السر الصحيحة.";
 
     /// <summary>The student retries every 30 s while turned away; without a new try for this long the tile is just offline.</summary>
@@ -201,6 +211,28 @@ public sealed class TeacherController : ObservableObject
         _server.WrongPassword += OnWrongPassword;
         _server.MessageReceived += OnMessage;
         _server.Start(portWait);
+        if (Settings.WakeOnStart) _ = WakeAsync(Students.ToList(), quiet: true);
+    }
+
+    /// <summary>Wake-on-LAN to the PCs that are not connected (one packet set per MAC: seats share the PC).</summary>
+    public async Task WakeAsync(IReadOnlyList<StudentItem> targets, bool quiet = false)
+    {
+        var macs = targets.Where(t => !t.Online && t.Mac is not null).Select(t => t.Mac).Distinct().ToList();
+        if (macs.Count == 0)
+        {
+            if (!quiet) Activity = "لا يوجد حاسوب مطفأ معروف العنوان (MAC) لتشغيله";
+            return;
+        }
+        try
+        {
+            int sent = await WakeOnLan.WakeAsync(macs);
+            Activity = $"أُرسل أمر التشغيل (Wake-on-LAN) إلى {sent} حاسوب";
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Wake-on-LAN failed", ex);
+            if (!quiet) Activity = "تعذر إرسال أمر التشغيل: " + ex.Message;
+        }
     }
 
     public void Shutdown()
@@ -271,7 +303,8 @@ public sealed class TeacherController : ObservableObject
     {
         var hello = s.Hello;
         var mac = NormalizeMac(hello.Mac);
-        var item = FindSeat(mac, hello.PcName, hello.User, out var seat);
+        var candidates = new List<StudentItem>();
+        var item = FindSeat(mac, hello.PcName, hello.User, out var seat, candidates);
         if (item?.Session is { Closed: false } live && live != s && OtherSession(live.Hello, hello))
         {
             // Two seats of a multiseat PC signed in with the same Windows account: both would claim this tile and
@@ -301,10 +334,14 @@ public sealed class TeacherController : ObservableObject
             Log.Info($"{item.PcLabel}: new connection from {hello.User} replaces the one from {old.Hello.User}");
             old.Close();
         }
+        if (candidates.Count > 0 && !string.IsNullOrWhiteSpace(hello.User))
+            SeatQuestionAsked?.Invoke(new SeatQuestion(s, item, hello.User.Trim(), item.User, item.LastSeen, candidates));
         item.Session = s;
         item.Ip = s.RemoteIp.ToString();
         item.User = hello.User;
         item.Version = hello.Version;
+        item.Admin = hello.Admin;
+        item.AdminKeyId = hello.AdminKeyId;
         item.Note = null;
         item.WrongPasswordAt = null;
         item.SeatStopped = false; // the agent reports it within 10 s (activity)
@@ -367,17 +404,39 @@ public sealed class TeacherController : ObservableObject
     /// Like <see cref="Find"/>, but a multiseat PC (one computer, several screens and keyboards, one Windows user per
     /// seat, all with the same MAC) gets one tile per seat. A PC becomes multiseat when a second user connects while
     /// the first one is still connected; from then on each user of that MAC is a seat of its own.
+    /// A seat tile stands for a screen, not for a user: another user signing in on a seat takes a seat tile of that PC
+    /// that is offline (its user signed out) and keeps its name, group students and place on the room plan. Only when
+    /// every seat tile is in use does a new one appear, so a PC has as many tiles as seats used at the same time.
     /// Returns null when a new tile is needed, with <paramref name="seat"/> the seat to give it.
     /// </summary>
-    StudentItem? FindSeat(string? mac, string pcName, string? user, out string? seat)
+    StudentItem? FindSeat(string? mac, string pcName, string? user, out string? seat, List<StudentItem> candidates)
     {
         seat = null;
         user = string.IsNullOrWhiteSpace(user) ? null : user!.Trim();
         var same = mac is null || user is null ? new List<StudentItem>() : Students.Where(x => x.Mac == mac).ToList();
         if (same.Count == 0) return Find(mac, pcName);
 
-        var mine = same.FirstOrDefault(x => SameUser(x.Seat, user));
+        // A seat tile now used by someone else is not this user's any more (they sit at another screen now).
+        var free = same.Where(x => !x.Online || SameUser(x.User, user)).ToList();
+        var mine = free.FirstOrDefault(x => SameUser(x.Seat, user))
+                   ?? free.FirstOrDefault(x => x.Seat is not null && SameUser(x.User, user));
         if (mine is not null) return mine;
+
+        // The teacher said which screen this user is on (the connection was moved there).
+        if (_seatPins.TryGetValue(PinKey(mac!, user!), out var pin))
+        {
+            _seatPins.Remove(PinKey(mac!, user!));
+            if (pin is null)
+            {
+                seat = NewSeatName(same, user!);
+                return null;
+            }
+            if (Students.Contains(pin) && !pin.Online)
+            {
+                if (pin.Seat is null) MakeSeat(pin, string.IsNullOrWhiteSpace(pin.User) ? user! : pin.User!.Trim());
+                return pin;
+            }
+        }
 
         var whole = same.FirstOrDefault(x => x.Seat is null);
         if (whole is not null)
@@ -389,12 +448,70 @@ public sealed class TeacherController : ObservableObject
             }
             else
             {
-                if (same.Any(x => x.Seat is not null)) MakeSeat(whole, user!);
+                if (same.Any(x => x.Seat is not null))
+                {
+                    // Multiseat PC: a guess, the teacher is asked. The tile is named after the user last seen on it.
+                    candidates.Add(whole);
+                    candidates.AddRange(Spares(same));
+                    MakeSeat(whole, string.IsNullOrWhiteSpace(whole.User) ? user! : whole.User!.Trim());
+                }
                 return whole;
             }
         }
-        seat = user;
+
+        // Another user on a seat whose user signed out: that seat's tile (the one seen last, usually the screen just
+        // signed out of). It may be another screen, though: the teacher is asked.
+        var spares = Spares(same);
+        if (spares.Count > 0)
+        {
+            Log.Info($"{spares[0].PcLabel}: {user} signed in on a free seat (last user {spares[0].User}), asking the teacher");
+            candidates.AddRange(spares);
+            return spares[0];
+        }
+
+        // Every seat is in use: certainly another screen.
+        seat = NewSeatName(same, user!);
         return null;
+    }
+
+    /// <summary>Offline seat tiles of a PC, last seen first. Not one in the running quiz: its answers belong to the student who sat there.</summary>
+    List<StudentItem> Spares(List<StudentItem> same) =>
+        same.Where(x => x.Seat is not null && !x.Online && x.DuplicateAt is null && Quiz?.RowFor(x) is null)
+            .OrderByDescending(x => x.LastSeen ?? DateTime.MinValue).ToList();
+
+    /// <summary>A seat name that differs from the others (this user's old seat may be in use by someone else now).</summary>
+    static string NewSeatName(List<StudentItem> same, string user)
+    {
+        var name = user;
+        for (int n = 2; same.Any(x => SameUser(x.Seat, name)); n++) name = user + " (" + n + ")";
+        return name;
+    }
+
+    // ---- multiseat: which screen is a new user on? The guess is used at once, the teacher's answer moves it.
+
+    /// <summary>The teacher's answer for the next connection of a user ("MAC|user"); null = a new screen.</summary>
+    readonly Dictionary<string, StudentItem?> _seatPins = new();
+
+    static string PinKey(string mac, string user) => mac + "|" + user.Trim().ToUpperInvariant();
+
+    /// <summary>A new user on a multiseat PC was put on a guessed seat: ask the teacher which screen it is.</summary>
+    internal event Action<SeatQuestion>? SeatQuestionAsked;
+
+    /// <summary>
+    /// The teacher's answer (<paramref name="chosen"/> null = another screen, a new seat). A different seat than the
+    /// guess: the guessed tile gets back its user, and the connection is closed so the agent comes back (in a second
+    /// or two) with its real state onto the right tile.
+    /// </summary>
+    internal void AnswerSeat(SeatQuestion q, StudentItem? chosen)
+    {
+        if (q.Session.Closed || q.Provisional.Session != q.Session || chosen == q.Provisional) return;
+        Log.Info($"{q.Provisional.PcLabel}: the teacher put {q.User} on {(chosen is null ? "a new seat" : chosen.PcLabel)}");
+        _seatPins[PinKey(q.Provisional.Mac!, q.User)] = chosen;
+        Detach(q.Provisional);
+        q.Provisional.User = q.PreviousUser;
+        q.Provisional.LastSeen = q.PreviousSeen;
+        Remember(q.Provisional);
+        q.Session.Close();
     }
 
     const string DuplicateNotePrefix = "مقعدان على هذا الحاسوب يستعملان نفس حساب ويندوز";
@@ -462,23 +579,33 @@ public sealed class TeacherController : ObservableObject
         if (RegisterId is not null && _registerTargets.Contains(item)) await SendRegisterAsync(item);
         _ = PreloadLockImageAsync(item);
 
+        // The to-do list: given back after a reboot with what was ticked; an ended or replaced one closes.
+        if (Todo is { } todo && todo.Targets.Contains(item))
+        {
+            if (state.TodoId != todo.Id) await Send(item, MsgType.TodoStart, todo.PayloadFor(item));
+        }
+        else if (state.TodoId is { } oldTodo)
+            await Send(item, MsgType.TodoStop, new TodoStopPayload { Id = oldTodo });
+
         // A seat of a multiseat PC that is taking the quiz, seen for the first time (or split from the PC's tile
         // during the quiz): the teacher sent the quiz to that PC, so this seat gets it too.
-        if (Quiz is { } q && q.RowFor(item) is null && item.Mac is not null && q.Rows.Any(r => r.Pc.Mac == item.Mac))
-        {
-            Log.Info($"{item.PcLabel}: new seat of a PC taking the quiz; quiz sent to it too");
-            q.Report.Changed(q.AddRow(item));
-        }
+        if (Quiz is { } q && QuizRowFor(q, item) is { } seatRow) TakeReportedName(q, seatRow, state);
 
         // Off the Wi-Fi when the quiz ended: its answers come in first (the PC sends them again on connecting and keeps
         // them until confirmed), then the quiz closes there too.
         if (state.QuizId is { } shown && shown != Quiz?.Id && _endedQuizzes.Any(e => e.Id == shown))
             await Send(item, MsgType.QuizStop, new QuizSubmitPayload { QuizId = shown });
 
+        // Taken out of the quiz while it was off: the quiz still shown there closes.
+        if (Quiz is { } current && state.QuizId == current.Id && current.RowFor(item) is null)
+            await Send(item, MsgType.QuizStop, new QuizSubmitPayload { QuizId = current.Id });
+
         // Rebooted during the quiz: give it back with the answers already given.
         if (Quiz is { } quiz && quiz.RowFor(item) is { Submitted: false } row)
         {
-            if (state.QuizId != quiz.Id) await Send(item, MsgType.QuizStart, quiz.PayloadFor(row));
+            if (state.QuizId != quiz.Id) await SendQuizStart(quiz, row);
+            // Started by the teacher while this PC was off the Wi-Fi.
+            else if (!quiz.Waiting && state.QuizWaiting) await SendQuizBegin(quiz, item);
             // Only the Wi-Fi dropped: time may have been added meanwhile.
             else if (quiz.EndsAt is not null) await Send(item, MsgType.QuizTime, new QuizTimePayload { QuizId = quiz.Id, SecondsLeft = quiz.SecondsLeft });
         }
@@ -488,11 +615,20 @@ public sealed class TeacherController : ObservableObject
     {
         var item = Students.FirstOrDefault(x => x.Session == s);
         if (item is null) return;
-        item.Session = null;
-        item.Online = false;
-        if (_viewWindow?.Item == item) _viewer.Stop();
+        Detach(item);
         item.LastSeen = DateTime.Now;
         Remember(item);
+    }
+
+    void Detach(StudentItem item)
+    {
+        item.Session = null;
+        item.Online = false;
+        if (_viewWindow?.Item == item)
+        {
+            _viewer.Stop();
+            if (_exhibit == item) _ = StopShareAsync();
+        }
         Quiz?.RowFor(item)?.Refresh();
         RefreshStatus();
     }
@@ -506,7 +642,13 @@ public sealed class TeacherController : ObservableObject
             switch (env.T)
             {
                 case MsgType.Status:
-                    item.ApplyState(env.Data<StudentState>());
+                    var reported = env.Data<StudentState>();
+                    item.ApplyState(reported);
+                    if (Quiz is { } syncQuiz && QuizRowFor(syncQuiz, item) is { } syncRow)
+                    {
+                        TakeReportedName(syncQuiz, syncRow, reported);
+                        CheckQuizSync(syncQuiz, syncRow);
+                    }
                     RefreshStatus();
                     if (Settings.SortBy == StudentSort.State) Reposition(item);
                     break;
@@ -545,7 +687,7 @@ public sealed class TeacherController : ObservableObject
                     }
                     if (r.Command == MsgType.Upgrade) OnUpgradeResult(item, r);
                     if (!r.Ok) item.Note = r.Message;
-                    else if (r.Command == MsgType.ShareStart) item.Note = null;
+                    else if (r.Command is MsgType.ShareStart or MsgType.AdminRun) item.Note = r.Message;
                     break;
                 case MsgType.NetTestResult:
                     NetTestResultReceived?.Invoke(item, env.Data<NetTestResultPayload>());
@@ -559,19 +701,28 @@ public sealed class TeacherController : ObservableObject
                 case MsgType.RegisterNames:
                     OnRegisterNames(item, env.Data<RegisterNamesPayload>());
                     break;
+                case MsgType.TodoProgress:
+                    OnTodoProgress(item, env.Data<TodoProgressPayload>());
+                    break;
                 case MsgType.QuizName:
                     var name = env.Data<QuizNamePayload>();
                     AckQuiz(item, name.QuizId, name.Seq);
-                    if (QuizFor(name.QuizId, item, "name") is { } q1 && q1.RowFor(item) is { } nameRow)
+                    if (QuizFor(name.QuizId, item, "name") is { } q1 && QuizRowFor(q1, item) is { } nameRow)
                     {
                         nameRow.Name = name.Name.Trim();
                         q1.Report.Changed(nameRow);
                     }
+                    else Log.Info($"{item.PcLabel}: quiz name '{name.Name}' for no quiz row of this PC (quiz {name.QuizId})");
+                    break;
+                case MsgType.QuizAt:
+                    var at = env.Data<QuizAtPayload>();
+                    if (QuizFor(at.QuizId, item, "position") is { } qAt && QuizRowFor(qAt, item) is { Submitted: false } atRow)
+                        atRow.SetCurrent(at.QuestionId);
                     break;
                 case MsgType.QuizAnswer:
                     var answer = env.Data<QuizAnswerPayload>();
                     AckQuiz(item, answer.QuizId, answer.Seq);
-                    if (QuizFor(answer.QuizId, item, "answer") is { } q2 && q2.RowFor(item) is { } answerRow && answerRow.IsNewest(answer.QuestionId, answer.Seq))
+                    if (QuizFor(answer.QuizId, item, "answer") is { } q2 && QuizRowFor(q2, item) is { } answerRow && answerRow.IsNewest(answer.QuestionId, answer.Seq))
                     {
                         q2.Answer(answerRow, answer.QuestionId,
                             answer.AnswerIds ?? (answer.AnswerId.Length > 0 ? new List<string> { answer.AnswerId } : new List<string>()));
@@ -581,7 +732,7 @@ public sealed class TeacherController : ObservableObject
                 case MsgType.QuizSubmit:
                     var submit = env.Data<QuizSubmitPayload>();
                     AckQuiz(item, submit.QuizId, submit.Seq);
-                    if (QuizFor(submit.QuizId, item, "hand-in") is { } q3 && q3.RowFor(item) is { } doneRow)
+                    if (QuizFor(submit.QuizId, item, "hand-in") is { } q3 && QuizRowFor(q3, item) is { } doneRow)
                     {
                         doneRow.TimedOut = submit.TimeUp;
                         if (!doneRow.Submitted) doneRow.SubmittedAt = DateTime.Now; // not again when resent after a Wi-Fi drop
@@ -800,8 +951,8 @@ public sealed class TeacherController : ObservableObject
             Token = _caster.Token,
             ForceUnicast = !Settings.Multicast,
             SeparateCursor = _separateCursor,
-            ScreenWidth = screen.Width,
-            ScreenHeight = screen.Height,
+            ScreenWidth = _exhibit?.ScreenWidth ?? screen.Width,
+            ScreenHeight = _exhibit?.ScreenHeight ?? screen.Height,
         });
     }
 
@@ -826,7 +977,7 @@ public sealed class TeacherController : ObservableObject
     {
         Settings.SeparateCursor = on;
         Settings.Save();
-        if (!IsSharing) return null;
+        if (!IsSharing || _exhibit is not null) return null;
 
         var viewers = Students.Where(s => s.DesiredViewing && s.Online).ToList();
         bool wanted = on && viewers.All(CanDrawCursor);
@@ -892,8 +1043,56 @@ public sealed class TeacherController : ObservableObject
         public bool Busy;
     }
 
+    /// <summary>
+    /// Shows one student's screen to the other students: the teacher watches that PC (viewer window, control
+    /// possible) and the student's stream, already compressed by its own FFmpeg, is relayed unchanged through the
+    /// share (multicast / TCP relay), so the weak teacher PC compresses nothing. Closing the viewer ends it.
+    /// Returns an error message, or null.
+    /// </summary>
+    public async Task<string?> ExhibitAsync(StudentItem item)
+    {
+        if (!item.Online || item.Session is null) return "هذا الحاسوب غير متصل.";
+        if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود — أعد تثبيت برنامج الأستاذ.";
+        if (IsSharing) await StopShareAsync();
+
+        _separateCursor = false; // the student's FFmpeg draws its pointer into the picture
+        _cursor.Stop();
+        _cursorPeers.Clear();
+        try
+        {
+            _caster.StartRelay(Settings.Multicast);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Relay could not start", ex);
+            return "تعذر بدء العرض: " + ex.Message;
+        }
+        Exhibited = item;
+        IsSharing = true;
+
+        // The students listen first, so they catch the key frames the student's FFmpeg makes in its first second.
+        var targets = Students.Where(s => s != item).ToList();
+        foreach (var t in targets) t.DesiredViewing = true;
+        var online = targets.Where(t => t.Online).ToList();
+        await Task.WhenAll(online.Select(SendShareAsync));
+
+        // A new stream with the class-wide share settings (the viewer alone asks for more), relayed to every PC.
+        var error = await WatchAsync(item);
+        if (error is not null)
+        {
+            Exhibited = null; // no second try at watching it
+            await StopShareAsync();
+            return error;
+        }
+        Log.Info($"Showing {item.PcLabel}'s screen to {online.Count} PCs");
+        Activity = $"شاشة {item.DisplayName} معروضة على {online.Count} حاسوب";
+        return null;
+    }
+
     public async Task StopShareAsync()
     {
+        var exhibit = _exhibit;
+        Exhibited = null;
         IsSharing = false;
         var viewers = Students.Where(s => s.DesiredViewing || s.Viewing).ToList();
         foreach (var s in viewers) s.DesiredViewing = false;
@@ -902,6 +1101,8 @@ public sealed class TeacherController : ObservableObject
         _cursorPeers.Clear();
         _caster.Stop();
         Activity = "توقف عرض الشاشة";
+        // Still watching that PC: back to the sharper viewer stream.
+        if (exhibit is not null && _viewWindow?.Item == exhibit && exhibit.Online) await WatchAsync(exhibit);
     }
 
     // ---------------------------------------------------------------- clean desktop
@@ -1204,17 +1405,65 @@ public sealed class TeacherController : ObservableObject
 
     // ---------------------------------------------------------------- run / power
 
-    public async Task RunAsync(IReadOnlyList<StudentItem> targets, RunPayload run)
+    /// <summary>
+    /// <paramref name="adminUser"/> / <paramref name="adminPassword"/>: for a command with administrator rights on PCs
+    /// that have neither an administrator account nor the teacher key; used once, kept nowhere.
+    /// </summary>
+    public async Task RunAsync(IReadOnlyList<StudentItem> targets, RunPayload run, string? adminUser = null, string? adminPassword = null)
     {
-        Settings.RecentRuns.RemoveAll(r => r.Kind == run.Kind && r.Target == run.Target && r.Arguments == run.Arguments);
+        Settings.RecentRuns.RemoveAll(r => r.Kind == run.Kind && r.Target == run.Target && r.Arguments == run.Arguments && r.Admin == run.Admin);
         Settings.RecentRuns.Insert(0, run);
         if (Settings.RecentRuns.Count > 15) Settings.RecentRuns.RemoveRange(15, Settings.RecentRuns.Count - 15);
         Settings.Save();
 
         var online = targets.Where(t => t.Online).ToList();
         foreach (var t in online) t.Note = null;
+        if (run.Admin && run.Kind == RunKind.Command)
+        {
+            await AdminRunAsync(online, run.Target, adminUser, adminPassword);
+            return;
+        }
         await Task.WhenAll(online.Select(t => Send(t, MsgType.Run, run)));
         Activity = $"تم التشغيل على {online.Count} حاسوب";
+    }
+
+    // ---------------------------------------------------------------- administrator actions (teacher key)
+
+    /// <summary>Signed for that PC alone; the number only grows, so a PC refuses one it has seen.</summary>
+    AdminRequest SignFor(StudentItem item, string kind, string command, string sha256 = "")
+    {
+        long seq = Math.Max(DateTime.UtcNow.Ticks, Settings.AdminSeq + 1); // a clock set back must not block requests
+        Settings.AdminSeq = seq;
+        var request = new AdminRequest { Kind = kind, Pc = item.PcName, Seq = seq, Command = command, Sha256 = sha256 };
+        TeacherKey.Sign(request);
+        return request;
+    }
+
+    /// <summary>Once per PC: on a multiseat PC through one seat, an administrator's if there is one.</summary>
+    async Task AdminRunAsync(List<StudentItem> online, string command, string? user, string? password)
+    {
+        var sends = new List<Task<bool>>();
+        int pcs = 0;
+        foreach (var pc in online.GroupBy(t => t.Mac ?? t.PcName + "|" + t.Ip))
+        {
+            var seat = pc.OrderBy(t => t.Admin == AdminMode.Elevated ? 0 : t.Admin == AdminMode.Key ? 1 : 2).First();
+            if (seat.Admin is null)
+            {
+                seat.Note = "برنامج التلميذ على هذا الحاسوب قديم: حدّثه أولاً لتشغيل أوامر المسؤول";
+                continue;
+            }
+            pcs++;
+            sends.Add(Send(seat, MsgType.AdminRun, new AdminRunPayload
+            {
+                Command = command,
+                Request = SignFor(seat, AdminKind.Command, command),
+                User = seat.Admin == AdminMode.Elevated || string.IsNullOrWhiteSpace(user) ? null : user!.Trim(),
+                Password = seat.Admin == AdminMode.Elevated || string.IsNullOrWhiteSpace(user) ? null : password,
+            }));
+        }
+        Settings.Save();
+        await Task.WhenAll(sends);
+        Activity = $"أُرسل أمر المسؤول إلى {pcs} حاسوب";
     }
 
     public async Task PowerAsync(IReadOnlyList<StudentItem> targets, string action)
@@ -1250,12 +1499,56 @@ public sealed class TeacherController : ObservableObject
 
     // ---------------------------------------------------------------- files
 
-    public async Task SendFilesAsync(IReadOnlyList<StudentItem> targets, IReadOnlyList<string> paths, string destination, bool overwrite)
+    /// <summary>Per file offer: the PCs it went to (their "received" tags stay until all of them are done).</summary>
+    readonly Dictionary<string, List<StudentItem>> _fileSends = new();
+
+    const string FilesReceivedText = "✓ تم استلام الملفات";
+    const string FilesExistedText = "✓ الملفات موجودة مسبقاً";
+
+    sealed class FileSend
     {
-        var offer = _files.Offer(paths, destination, overwrite);
+        public List<StudentItem> Targets = new();
+        public List<string> Paths = new();
+        public string Destination = "";
+        public bool Overwrite, CloseUsers;
+    }
+
+    FileSend? _lastSend;
+
+    const string FilesFailedPrefix = "فشل إرسال الملفات";
+
+    /// <summary>The PCs of the last sending that did not get the files.</summary>
+    public List<StudentItem> FailedFileTargets() =>
+        _lastSend?.Targets.Where(t => t.Note?.StartsWith(FilesFailedPrefix, StringComparison.Ordinal) == true).ToList() ?? new();
+
+    /// <summary>Sends the last files again, only to the PCs that failed. Returns false when there is nothing to resend.</summary>
+    public async Task<bool> ResendFailedFilesAsync()
+    {
+        var failed = FailedFileTargets();
+        var last = _lastSend;
+        if (last is null || failed.Count == 0) return false;
+        await SendFilesAsync(failed, last.Paths, last.Destination, last.Overwrite, last.CloseUsers);
+        return true;
+    }
+
+    public async Task SendFilesAsync(IReadOnlyList<StudentItem> targets, IReadOnlyList<string> paths, string destination, bool overwrite,
+        bool closeUsers = false)
+    {
+        Activity = "تجهيز الملفات...";
+        _lastSend = new FileSend
+        {
+            Targets = targets.ToList(), Paths = paths.ToList(), Destination = destination, Overwrite = overwrite, CloseUsers = closeUsers,
+        };
+        // Reading a huge file twice (teacher and every PC) takes many minutes: TCP already guarantees the bytes and the
+        // size is checked, so only files up to 1 GB are also verified by hash.
+        var hashes = await Task.Run(() => paths.Select(p => new FileInfo(p).Length > 1L << 30 ? null : Crypto.FileSha256(p)).ToList());
+        var offer = _files.Offer(paths, destination, overwrite, hashes);
+        offer.CloseUsers = overwrite && closeUsers;
+        _fileSends[offer.Id] = targets.ToList();
         foreach (var t in targets)
         {
             t.PendingFiles[offer.Id] = offer;
+            t.Note = null;
             t.Progress = t.Online ? "إرسال الملفات..." : "الملفات في الانتظار (غير متصل)";
         }
         await Task.WhenAll(targets.Where(t => t.Online).Select(t => SendOfferAsync(t, offer)));
@@ -1278,6 +1571,7 @@ public sealed class TeacherController : ObservableObject
         Files = offer.Files,
         Destination = offer.Destination,
         Overwrite = offer.Overwrite,
+        CloseUsers = offer.CloseUsers,
     };
 
     void OnFileProgress(StudentItem item, FileProgressPayload p)
@@ -1288,28 +1582,50 @@ public sealed class TeacherController : ObservableObject
             else item.Progress = p.Done ? "تثبيت التحديث..." : $"تحميل التحديث {p.Percent}%";
             return;
         }
-        if (!item.PendingFiles.ContainsKey(p.Id)) return;
+        if (!item.PendingFiles.TryGetValue(p.Id, out var offer)) return;
         if (p.Error is not null)
         {
             item.PendingFiles.Remove(p.Id);
-            item.Progress = null;
-            item.Note = "لم يُستلم الملف: " + p.Error;
+            item.Progress = item.PendingFiles.Count > 0 ? item.Progress : null;
+            item.Note = FilesFailedPrefix + ": " + p.Error;
+            Log.Info($"{item.PcLabel}: files not received: {p.Error}");
         }
         else if (p.Done)
         {
             item.PendingFiles.Remove(p.Id);
-            if (item.PendingFiles.Count > 0) return;
-            const string done = "تم استلام الملفات";
-            item.Progress = done;
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-            timer.Tick += (_, _) =>
+            if (item.PendingFiles.Count == 0)
             {
-                timer.Stop();
-                if (item.Progress == done) item.Progress = null;
-            };
-            timer.Start();
+                item.Progress = p.Existed >= offer.Files.Count ? FilesExistedText
+                    : p.Existed > 0 ? $"{FilesReceivedText} ({p.Existed} منها موجودة مسبقاً)"
+                    : FilesReceivedText;
+            }
         }
-        else item.Progress = $"استلام الملفات {p.Percent}%";
+        else
+        {
+            item.Progress = $"استلام الملفات {p.Percent}%";
+            return;
+        }
+        EndFileSendIfDone(p.Id);
+    }
+
+    /// <summary>
+    /// The "received" tags stay on the PCs until every PC of that sending has the files (or failed), so the teacher
+    /// sees which ones are still missing; then they go away a little later. Failures stay as notes.
+    /// </summary>
+    void EndFileSendIfDone(string offerId)
+    {
+        if (!_fileSends.TryGetValue(offerId, out var pcs) || pcs.Any(t => t.PendingFiles.ContainsKey(offerId))) return;
+        _fileSends.Remove(offerId);
+        int failed = pcs.Count(t => t.Note?.StartsWith(FilesFailedPrefix, StringComparison.Ordinal) == true);
+        Activity = $"انتهى إرسال الملفات: استلمها {pcs.Count - failed} من {pcs.Count} حاسوب" + (failed > 0 ? $"، فشل {failed}" : "");
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            foreach (var t in pcs)
+                if (t.PendingFiles.Count == 0 && t.Progress is { } shown && shown.StartsWith("✓", StringComparison.Ordinal)) t.Progress = null;
+        };
+        timer.Start();
     }
 
     // ---------------------------------------------------------------- student program upgrade
@@ -1317,8 +1633,11 @@ public sealed class TeacherController : ObservableObject
     /// <summary>"1.2.1" from the setup's version information, null if it has none.</summary>
     public static string? SetupVersion(string setupPath) => ShortVersion(FileVersionInfo.GetVersionInfo(setupPath).FileVersion);
 
+    /// <summary>MyClassRoom-Student-Setup.exe from 1.3.28 on, TeacherHelper-Student-Setup.exe before.</summary>
     public static bool IsStudentSetup(string setupPath) =>
-        string.Equals(FileVersionInfo.GetVersionInfo(setupPath).OriginalFilename?.Trim(), "TeacherHelper-Student-Setup.exe", StringComparison.OrdinalIgnoreCase);
+        FileVersionInfo.GetVersionInfo(setupPath).OriginalFilename?.Trim() is { } name
+        && (string.Equals(name, "MyClassRoom-Student-Setup.exe", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "TeacherHelper-Student-Setup.exe", StringComparison.OrdinalIgnoreCase));
 
     static string? ShortVersion(string? v) => System.Version.TryParse(v?.Trim(), out var parsed)
         ? new System.Version(parsed.Major, parsed.Minor, Math.Max(0, parsed.Build)).ToString(3)
@@ -1358,6 +1677,9 @@ public sealed class TeacherController : ObservableObject
 
     const string OtherSeatText = "التحديث عبر مقعد آخر من نفس الحاسوب...";
 
+    /// <summary>How the SYSTEM task starts the setup (the student PC fills in %ProgramData%).</summary>
+    const string SetupArguments = @"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=""%ProgramData%\TeacherHelper\upgrade-setup.log""";
+
     /// <summary>
     /// A multiseat PC has one installation for all its seats: the setup runs from one seat only (two at once would
     /// close each other's programs). The other seats are done when they come back with the new version.
@@ -1369,11 +1691,19 @@ public sealed class TeacherController : ObservableObject
     {
         if (item.Session is null) return Task.FromResult(false);
         item.UpgradeSent = true;
+        // A standard account with the teacher key installs it through its SYSTEM task, which wants this signature.
+        AdminRequest? request = null;
+        if (item.Admin == AdminMode.Key)
+        {
+            request = SignFor(item, AdminKind.Setup, SetupArguments, upgrade.Sha256);
+            Settings.Save();
+        }
         return Send(item, MsgType.Upgrade, new UpgradePayload
         {
             Offer = OfferFor(item.Session, upgrade.Offer),
             Sha256 = upgrade.Sha256,
             Version = upgrade.Version,
+            Request = request,
         });
     }
 
@@ -1557,6 +1887,7 @@ public sealed class TeacherController : ObservableObject
         if (!item.Online || item.Session is null) return "هذا الحاسوب غير متصل.";
         if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود — أعد تثبيت برنامج الأستاذ.";
 
+        if (_exhibit is not null && _exhibit != item) await StopShareAsync(); // the class sees the watched PC only
         if (_viewWindow?.Item is { } previous && previous != item && previous.Online)
             _ = Send(previous, MsgType.ViewStop);
         string token;
@@ -1578,21 +1909,24 @@ public sealed class TeacherController : ObservableObject
                 var watched = _viewWindow?.Item;
                 _viewWindow = null;
                 _viewer.Stop();
+                if (_exhibit is not null) _ = StopShareAsync();
                 if (watched is not null && watched.Online) _ = Send(watched, MsgType.ViewStop);
             };
         }
         _viewWindow.Watch(item, _viewer.Bitmap, control);
         LowerHand(item);
 
+        // One PC at a time, so it may use more of the Wi-Fi than the class-wide share: sharp text, smooth control.
+        // Shown to the class: the same stream goes to every PC, so the class-wide share settings.
+        var preset = _exhibit == item ? Settings.StreamSettings : null;
         bool sent = await Send(item, MsgType.ViewStart, new ViewStartPayload
         {
             Host = item.Session.LocalIp.ToString(),
             Port = Ports.View,
             Token = token,
-            // One PC at a time, so it may use more of the Wi-Fi than the class-wide share: sharp text, smooth control.
-            Fps = 15,
-            MaxHeight = 1080,
-            BitrateKbps = 2500,
+            Fps = preset?.Fps ?? 15,
+            MaxHeight = preset?.Height ?? 1080,
+            BitrateKbps = preset?.BitrateKbps ?? 2500,
             ShowNotice = Settings.ShowViewNotice,
             AllowControl = true,
         });
@@ -1632,12 +1966,65 @@ public sealed class TeacherController : ObservableObject
     {
         if (Quiz is not null) await StopQuizAsync();
         var session = new QuizSession(quiz, setup);
+        _quizSyncs.Clear();
         foreach (var t in targets) session.AddRow(t);
         Quiz = session;
         Raise(nameof(Quiz));
         var online = targets.Where(t => t.Online).ToList();
-        await Task.WhenAll(online.Select(t => Send(t, MsgType.QuizStart, session.PayloadFor(session.RowFor(t)!))));
-        Activity = $"تم إرسال الاختبار إلى {online.Count} حاسوب";
+        await Task.WhenAll(online.Select(t => SendQuizStart(session, session.RowFor(t)!)));
+        Activity = $"تم إرسال الاختبار إلى {online.Count} حاسوب" + (session.Waiting ? " (ينتظر كتابة الأسماء ثم البدء)" : "");
+    }
+
+    /// <summary>The teacher starts a quiz that waited for the names: the questions show and the clock starts everywhere.</summary>
+    public async Task BeginQuizAsync()
+    {
+        if (Quiz is not { } quiz || !quiz.Waiting) return;
+        quiz.Begin();
+        _quizSyncs.Clear();
+        var rows = quiz.Rows.Where(r => r.Pc.Online && !r.Submitted).ToList();
+        Log.Info($"Quiz '{quiz.Quiz.Title}' started by the teacher: {quiz.Rows.Count(r => r.Name is not null)} of {quiz.Rows.Count} names typed");
+        await Task.WhenAll(rows.Select(r => SendQuizBegin(quiz, r.Pc)));
+        Activity = $"بدأ الاختبار عند {rows.Count} حاسوب";
+    }
+
+    Task<bool> SendQuizBegin(QuizSession quiz, StudentItem item) =>
+        Send(item, MsgType.QuizBegin, new QuizTimePayload { QuizId = quiz.Id, SecondsLeft = quiz.SecondsLeft });
+
+    /// <summary>
+    /// The quiz to one PC. That PC's state sent before it got the quiz may still be on the way (slow Wi-Fi): it must
+    /// not look like a missed quiz, sent once more, which would bring the student back to the name page.
+    /// </summary>
+    Task<bool> SendQuizStart(QuizSession quiz, QuizRow row, bool reset = false)
+    {
+        _quizSyncs[row.Pc] = new QuizSync { At = DateTime.Now + QuizStartGrace };
+        return Send(row.Pc, MsgType.QuizStart, quiz.PayloadFor(row, reset));
+    }
+
+    static readonly TimeSpan QuizStartGrace = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// The row of a PC in that quiz. A seat of a multiseat PC taking the quiz that has none yet (its tile was split
+    /// from the PC's during the quiz) gets one: the teacher sent the quiz to that PC. Its messages can arrive before
+    /// the connection is set up (<see cref="ReapplyAsync"/>), and were lost: an empty name with the answers there.
+    /// </summary>
+    QuizRow? QuizRowFor(QuizSession quiz, StudentItem item)
+    {
+        if (quiz.RowFor(item) is { } row) return row;
+        if (quiz != Quiz || item.Mac is null || !quiz.Rows.Any(r => r.Pc.Mac == item.Mac)) return null;
+        Log.Info($"{item.PcLabel}: new seat of a PC taking the quiz; quiz sent to it too");
+        row = quiz.AddRow(item);
+        quiz.Report.Changed(row);
+        return row;
+    }
+
+    /// <summary>The name the PC shows in its state: a name message lost on the way still reaches the results.</summary>
+    static void TakeReportedName(QuizSession quiz, QuizRow row, StudentState state)
+    {
+        if (row.Name is not null || state.QuizId != quiz.Id || string.IsNullOrWhiteSpace(state.QuizName)) return;
+        if (DateTime.Now - row.ResetAt < QuizStartGrace) return; // the old name, from before "start over"
+        row.Name = state.QuizName!.Trim();
+        quiz.Report.Changed(row);
+        Log.Info($"{row.Pc.PcLabel}: quiz name taken from the PC's state (the name message did not arrive)");
     }
 
     /// <summary>Sends the quiz again to one PC: keeps the answers (the name can be corrected), or starts over.</summary>
@@ -1651,7 +2038,25 @@ public sealed class TeacherController : ObservableObject
             row.TimedOut = false;
         }
         Quiz.Report.Changed(row);
-        return Send(row.Pc, MsgType.QuizStart, Quiz.PayloadFor(row));
+        return SendQuizStart(Quiz, row, reset);
+    }
+
+    /// <summary>
+    /// Takes PCs that are not connected out of the quiz (absent, broken, not in this lesson): they leave the results
+    /// and the report, and if one comes back its quiz closes.
+    /// </summary>
+    public int RemoveOfflineFromQuiz(IEnumerable<QuizRow> rows)
+    {
+        if (Quiz is not { } quiz) return 0;
+        int removed = 0;
+        foreach (var row in rows.Where(r => !r.Pc.Online).ToList())
+        {
+            quiz.RemoveRow(row);
+            Log.Info($"{row.Pc.PcLabel}: taken out of the quiz (not connected)");
+            removed++;
+        }
+        if (removed > 0) Activity = $"تم حذف {removed} حاسوب غير متصل من الاختبار";
+        return removed;
     }
 
     /// <summary>Text size on the student PCs, changed during the quiz (also for those that join later).</summary>
@@ -1672,8 +2077,9 @@ public sealed class TeacherController : ObservableObject
     /// </summary>
     public async Task AddQuizTimeAsync(int minutes)
     {
-        if (Quiz is not { } quiz) return;
+        if (Quiz is not { } quiz || quiz.Waiting) return; // the clock has not started yet
         quiz.AddTime(minutes);
+        _quizSyncs.Clear();
         var time = new QuizTimePayload { QuizId = quiz.Id, SecondsLeft = quiz.SecondsLeft };
         var sends = new List<Task<bool>>();
         foreach (var row in quiz.Rows.Where(r => r.Pc.Online))
@@ -1682,12 +2088,64 @@ public sealed class TeacherController : ObservableObject
             {
                 row.Submitted = false;
                 row.TimedOut = false;
-                sends.Add(Send(row.Pc, MsgType.QuizStart, quiz.PayloadFor(row)));
+                sends.Add(SendQuizStart(quiz, row));
             }
             else if (!row.Submitted) sends.Add(Send(row.Pc, MsgType.QuizTime, time));
         }
         await Task.WhenAll(sends);
         Activity = $"تمت إضافة {minutes} دقيقة للاختبار";
+    }
+
+    // Quiz messages from the teacher (start, time) are not confirmed one by one: instead each PC reports the quiz it
+    // shows and its time left (StudentState), and what differs from the teacher's quiz is sent again until it matches.
+    sealed class QuizSync { public DateTime At; public int Tries; }
+    readonly Dictionary<StudentItem, QuizSync> _quizSyncs = new();
+    const int QuizSyncMaxTries = 6;
+    static readonly TimeSpan QuizSyncEvery = TimeSpan.FromSeconds(5);
+    const double QuizClockToleranceSeconds = 8;
+
+    void CheckQuizSync()
+    {
+        if (Quiz is not { } quiz)
+        {
+            _quizSyncs.Clear();
+            return;
+        }
+        foreach (var row in quiz.Rows.ToList())
+            CheckQuizSync(quiz, row);
+    }
+
+    void CheckQuizSync(QuizSession quiz, QuizRow row)
+    {
+        var item = row.Pc;
+        if (!item.Online || row.Submitted || item.Reported is not { } rep) return;
+
+        bool start = false, time = false, begin = false;
+        if (rep.QuizId != quiz.Id) start = true;
+        else if (!quiz.Waiting && rep.QuizWaiting) begin = true;
+        else if (quiz.SecondsLeft is { } expected && rep.QuizSecondsLeft is { } reported)
+        {
+            if (rep.QuizTimedOut && expected > 5) start = true; // stopped by a time that was then extended: the window is closed to time
+            else if (expected > 0)
+            {
+                double actual = reported < 0 ? double.PositiveInfinity : reported - (DateTime.UtcNow - item.ReportedAt).TotalSeconds;
+                time = Math.Abs(actual - expected) > QuizClockToleranceSeconds;
+            }
+        }
+        if (!start && !time && !begin)
+        {
+            _quizSyncs.Remove(item);
+            return;
+        }
+
+        if (!_quizSyncs.TryGetValue(item, out var last)) _quizSyncs[item] = last = new QuizSync();
+        if (last.Tries >= QuizSyncMaxTries || DateTime.Now - last.At < QuizSyncEvery) return;
+        last.At = DateTime.Now;
+        last.Tries++;
+        Log.Info($"{item.PcLabel}: quiz {(start ? "missing or out of date" : begin ? "still waiting for the start" : "clock differs")} there, sent again (try {last.Tries})");
+        _ = start ? Send(item, MsgType.QuizStart, quiz.PayloadFor(row))
+            : begin ? SendQuizBegin(quiz, item)
+            : Send(item, MsgType.QuizTime, new QuizTimePayload { QuizId = quiz.Id, SecondsLeft = quiz.SecondsLeft });
     }
 
     /// <summary>
@@ -1711,6 +2169,144 @@ public sealed class TeacherController : ObservableObject
         if (seq > 0) _ = Send(item, MsgType.QuizAck, new QuizAckPayload { QuizId = quizId, Seq = seq });
     }
 
+    // ---------------------------------------------------------------- to-do list
+
+    /// <summary>The list on the students' screens (null: none).</summary>
+    public TodoSession? Todo { get => _todo; private set => Set(ref _todo, value); }
+    TodoSession? _todo;
+
+    /// <summary>A tick arrived or the list changed: what the to-do window shows is out of date.</summary>
+    public event Action? TodoChanged;
+
+    bool _todoDirty;
+
+    /// <summary>A new list for <paramref name="targets"/> (the one shown before closes there).</summary>
+    public async Task StartTodoAsync(string title, IReadOnlyList<string> lines, IReadOnlyList<StudentItem> targets)
+    {
+        if (Todo is not null) await StopTodoAsync();
+        var todo = new TodoSession(Crypto.NewNonce(), title, TodoSession.Match(new List<TodoTask>(), lines), DateTime.Now);
+        foreach (var t in targets) todo.Targets.Add(t);
+        Todo = todo;
+        SaveTodo();
+        RefreshTodo();
+        var sent = await Task.WhenAll(targets.Where(t => t.Online).Select(t => Send(t, MsgType.TodoStart, todo.PayloadFor(t))));
+        int offline = targets.Count(t => !t.Online);
+        Activity = $"أُرسلت قائمة المهام إلى {sent.Count(ok => ok)} حاسوب" + (offline > 0 ? $" (و{offline} غير متصل تصله عند الاتصال)" : "");
+        Log.Info($"To-do list '{title}' sent ({lines.Count} tasks) to {sent.Count(ok => ok)} PC(s), {offline} offline");
+    }
+
+    /// <summary>
+    /// The teacher edited the list shown: same id, so each PC keeps the ticks of the tasks kept;
+    /// <paramref name="add"/>: PCs that get it now too.
+    /// </summary>
+    public async Task UpdateTodoAsync(string title, IReadOnlyList<string> lines, IEnumerable<StudentItem> add)
+    {
+        if (Todo is not { } todo) return;
+        todo.Title = title;
+        todo.Tasks = TodoSession.Match(todo.Tasks, lines);
+        var ids = new HashSet<string>(todo.Tasks.Select(t => t.Id));
+        foreach (var done in todo.Done.Values) done.IntersectWith(ids);
+        foreach (var t in add)
+            if (todo.Targets.Add(t)) todo.LastProgress[t] = DateTime.Now;
+        SaveTodo();
+        RefreshTodo();
+        var online = todo.Targets.Where(t => t.Online).ToList();
+        await Task.WhenAll(online.Select(t => Send(t, MsgType.TodoStart, todo.PayloadFor(t))));
+        Activity = $"تم تحديث قائمة المهام على {online.Count} حاسوب";
+        Log.Info($"To-do list '{title}' updated ({lines.Count} tasks)");
+    }
+
+    /// <summary>Closes the list on every PC (the ones offline close it when they reconnect).</summary>
+    public async Task StopTodoAsync()
+    {
+        if (Todo is not { } todo) return;
+        Todo = null;
+        SaveTodo();
+        foreach (var t in todo.Targets) t.SetTodo(0, 0, false, null, null);
+        TodoChanged?.Invoke();
+        await Task.WhenAll(todo.Targets.Where(t => t.Online).Select(t => Send(t, MsgType.TodoStop, new TodoStopPayload { Id = todo.Id })));
+        Activity = "تم إنهاء قائمة المهام";
+    }
+
+    void OnTodoProgress(StudentItem item, TodoProgressPayload p)
+    {
+        if (Todo is not { } todo || p.Id != todo.Id || !todo.Targets.Contains(item)) return;
+        var ids = new HashSet<string>(todo.Tasks.Select(t => t.Id));
+        int before = todo.DoneCount(item);
+        todo.Done[item] = new HashSet<string>((p.Done ?? new List<string>()).Where(ids.Contains));
+        if (todo.DoneCount(item) > before) todo.LastProgress[item] = DateTime.Now;
+        _todoDirty = true;
+        RefreshTodo();
+    }
+
+    /// <summary>
+    /// Progress on each tile. A PC stands out when it is not finished and either ticked nothing new for
+    /// <see cref="TeacherSettings.TodoStallMinutes"/>, or is 2 tasks or more behind most of the class (the median).
+    /// </summary>
+    public void RefreshTodo()
+    {
+        if (Todo is not { } todo)
+        {
+            TodoChanged?.Invoke();
+            return;
+        }
+        if (_todoDirty) SaveTodo();
+        int total = todo.Tasks.Count;
+        var counts = todo.Targets.Where(t => t.Online).Select(todo.DoneCount).OrderBy(n => n).ToList();
+        int median = counts.Count == 0 ? 0 : counts[counts.Count / 2];
+        var stall = TimeSpan.FromMinutes(Math.Max(1, Settings.TodoStallMinutes));
+        foreach (var t in todo.Targets)
+        {
+            int done = todo.DoneCount(t);
+            bool moved = todo.LastProgress.TryGetValue(t, out var at);
+            var idle = DateTime.Now - (moved ? at : todo.StartedAt);
+            bool stalled = idle >= stall, late = median - done >= 2;
+            bool behind = t.Online && total > 0 && done < total && (stalled || late);
+            string? hint = !behind ? null : string.Join("\n", new[]
+            {
+                stalled ? (moved ? "لم يتقدّم منذ " : "لم يُنجز أي مهمة منذ ") + (int)idle.TotalMinutes + " دقيقة" : null,
+                late ? $"متأخر عن القسم: أنجز {done} وأغلب التلاميذ {median}" : null,
+            }.Where(x => x is not null));
+            t.SetTodo(done, total, behind, hint, moved ? at.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null);
+        }
+        if (Settings.SortBy == StudentSort.Todo) Resort();
+        TodoChanged?.Invoke();
+    }
+
+    void SaveTodo()
+    {
+        _todoDirty = false;
+        Settings.ActiveTodo = Todo is not { } todo ? null : new ActiveTodo
+        {
+            Id = todo.Id, Title = todo.Title, Tasks = todo.Tasks, StartedAt = todo.StartedAt,
+            Targets = todo.Targets.Select(t => t.SeatKey).ToList(),
+            Done = todo.Done.ToDictionary(d => d.Key.SeatKey, d => d.Value.ToList()),
+        };
+        Settings.Save();
+    }
+
+    /// <summary>The teacher program restarted while a list was out: it carries on (the PCs still show it).</summary>
+    void LoadTodo()
+    {
+        if (Settings.ActiveTodo is not { } saved || string.IsNullOrEmpty(saved.Id)) return;
+        // An old lesson's list is not given back.
+        if (DateTime.Now - saved.StartedAt > TimeSpan.FromHours(12))
+        {
+            Settings.ActiveTodo = null;
+            return;
+        }
+        var todo = new TodoSession(saved.Id, saved.Title, saved.Tasks ?? new List<TodoTask>(), saved.StartedAt);
+        foreach (var key in saved.Targets ?? new List<string>())
+        {
+            if (Students.FirstOrDefault(s => s.SeatKey == key) is not { } item) continue;
+            todo.Targets.Add(item);
+            if (saved.Done is not null && saved.Done.TryGetValue(key, out var done)) todo.Done[item] = new HashSet<string>(done);
+            todo.LastProgress[item] = DateTime.Now; // the teacher's restart is not the student's delay
+        }
+        _todo = todo;
+        RefreshTodo();
+    }
+
     public async Task StopQuizAsync()
     {
         var session = Quiz;
@@ -1720,9 +2316,36 @@ public sealed class TeacherController : ObservableObject
         session.EndedAt = DateTime.Now;
         _endedQuizzes.RemoveAll(e => DateTime.Now - e.EndedAt > LateQuizAnswers);
         _endedQuizzes.Add(session);
-        session.Report.SaveNow();
+        // The students' screens close first; the report (drawing 20+ pictures) is saved in the background after.
         await Task.WhenAll(session.Rows.Where(r => r.Pc.Online)
             .Select(r => Send(r.Pc, MsgType.QuizStop, new QuizSubmitPayload { QuizId = session.Id })));
         Activity = "انتهى الاختبار";
+        _ = session.Report.SaveNow();
     }
+}
+
+/// <summary>A new user on a multiseat PC, put on a guessed seat (<see cref="Provisional"/>) until the teacher answers.</summary>
+sealed class SeatQuestion
+{
+    public SeatQuestion(StudentSession session, StudentItem provisional, string user, string? previousUser,
+                        DateTime? previousSeen, IReadOnlyList<StudentItem> candidates)
+    {
+        Session = session;
+        Provisional = provisional;
+        User = user;
+        PreviousUser = previousUser;
+        PreviousSeen = previousSeen;
+        Candidates = candidates;
+    }
+
+    public StudentSession Session { get; }
+    public StudentItem Provisional { get; }
+    public string User { get; }
+
+    /// <summary>The guessed tile's user and last-seen time before, given back when the teacher picks another seat.</summary>
+    public string? PreviousUser { get; }
+    public DateTime? PreviousSeen { get; }
+
+    /// <summary>The offline seats of that PC this user may be on (the guess first).</summary>
+    public IReadOnlyList<StudentItem> Candidates { get; }
 }

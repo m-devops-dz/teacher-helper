@@ -27,8 +27,11 @@ sealed class FileServer
         public List<string> Paths = new();
     }
 
-    /// <summary>Registers the files and returns the offer (without the per-student host address).</summary>
-    public FileOfferPayload Offer(IReadOnlyList<string> paths, string destination, bool overwrite)
+    /// <summary>
+    /// Registers the files and returns the offer (without the per-student host address). <paramref name="hashes"/>
+    /// (SHA-256 of each file, same order) let the PCs check what arrived and skip a file they already have.
+    /// </summary>
+    public FileOfferPayload Offer(IReadOnlyList<string> paths, string destination, bool overwrite, IReadOnlyList<string?>? hashes = null)
     {
         EnsureListening();
         var id = Crypto.NewNonce();
@@ -40,7 +43,10 @@ sealed class FileServer
             Token = transfer.Token,
             Destination = destination,
             Overwrite = overwrite,
-            Files = paths.Select(p => new OfferedFile { Name = Path.GetFileName(p), Size = new FileInfo(p).Length }).ToList(),
+            Files = paths.Select((p, i) => new OfferedFile
+            {
+                Name = Path.GetFileName(p), Size = new FileInfo(p).Length, Sha256 = hashes?[i],
+            }).ToList(),
         };
     }
 

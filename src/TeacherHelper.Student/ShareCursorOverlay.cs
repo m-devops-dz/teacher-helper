@@ -46,7 +46,7 @@ sealed class ShareCursorOverlay : Window
 
     public ShareCursorOverlay()
     {
-        Title = "مساعد الأستاذ";
+        Title = AppInfo.Name;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;

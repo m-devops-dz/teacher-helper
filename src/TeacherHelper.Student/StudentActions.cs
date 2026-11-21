@@ -49,6 +49,42 @@ static class StudentActions
         }
     }
 
+    /// <summary>
+    /// A command under another account of this PC (an administrator's), for PCs without the teacher key. The password
+    /// is handed to Windows only: never on a command line, never in the log. Windows gives full rights this way to
+    /// the built-in Administrator account (or with UAC off); other administrator accounts get normal rights.
+    /// </summary>
+    public static void RunAs(string command, string user, string password)
+    {
+        var target = Environment.ExpandEnvironmentVariables(command ?? "").Trim();
+        if (target.Length == 0) throw new ArgumentException("لا يوجد ما يُشغَّل");
+        int slash = user.IndexOf('\\');
+        var secret = new System.Security.SecureString();
+        foreach (char c in password) secret.AppendChar(c);
+        secret.MakeReadOnly();
+        Log.Info($"Run as {user}: cmd.exe /c {target}");
+        try
+        {
+            Process.Start(new ProcessStartInfo("cmd.exe", "/c " + target)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                Domain = slash > 0 ? user.Substring(0, slash) : Environment.MachineName,
+                UserName = slash > 0 ? user.Substring(slash + 1) : user,
+                Password = secret,
+                LoadUserProfile = true,
+                // The student's own folder is closed to the other account.
+                WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 1326 or 1327 or 1331)
+        {
+            throw new InvalidOperationException(ex.NativeErrorCode == 1326
+                ? "اسم حساب المسؤول أو كلمة سره غير صحيحة"
+                : "ويندوز رفض هذا الحساب (معطّل أو بلا كلمة سر)");
+        }
+    }
+
     static void Start(ProcessStartInfo psi)
     {
         Log.Info($"Run: {psi.FileName} {psi.Arguments}");

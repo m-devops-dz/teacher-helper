@@ -11,6 +11,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- ProtectedData: the teacher key is kept readable by the teacher's Windows account only (TeacherKey) -->
+    <Reference Include="System.Security" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="..\..\assets\teacher.ico" Link="teacher.ico" />
   </ItemGroup>
 

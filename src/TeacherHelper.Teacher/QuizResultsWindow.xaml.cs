@@ -1,6 +1,8 @@
+using System.Collections;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -27,11 +29,17 @@ public partial class QuizResultsWindow : Window
         QuestionNumbers.ItemsSource = session.Quiz.Questions.Select((q, i) => new QuestionHeader
         {
             Number = i + 1,
-            Tip = $"{QuizText.Number(q.Points)} ن" + (q.Multiple ? " — عدة إجابات صحيحة" : ""),
+            Tip = $"{QuizText.Number(q.Points)} ن" + QuizText.KindNote(q),
         }).ToList();
         UpdateFont();
-        Rows.ItemsSource = session.Rows;
-        _timer.Tick += (_, _) => UpdateSummary();
+        _view = new ListCollectionView(session.Rows);
+        Rows.ItemsSource = _view;
+        ApplySort();
+        _timer.Tick += (_, _) =>
+        {
+            KeepSorted();
+            UpdateSummary();
+        };
         _timer.Start();
         UpdateSummary();
     }
@@ -42,9 +50,114 @@ public partial class QuizResultsWindow : Window
         var finished = _session.Rows.Where(r => r.Submitted).ToList();
         var max = _session.Quiz.MaxPoints;
         var average = finished.Count > 0 ? $" — المعدل {QuizText.Number(finished.Average(r => r.Score))} من {QuizText.Number(max)}" : "";
+        bool waiting = !_stopped && _session.Waiting;
+        int named = _session.Rows.Count(r => r.Name is not null);
         Summary.Text = (_stopped ? "انتهى الاختبار — " : "") +
-                       $"{_session.Quiz.Questions.Count} سؤال ({QuizText.Number(max)} نقطة) — أنهى {done} من {_session.Rows.Count}{average}";
+                       $"{_session.Quiz.Questions.Count} سؤال ({QuizText.Number(max)} نقطة) — " +
+                       (waiting ? $"كتب اسمه {named} من {_session.Rows.Count}، اضغط «ابدأ الاختبار» عندما يكون الجميع جاهزاً"
+                                : $"أنهى {done} من {_session.Rows.Count}{average}");
+        BeginButton.Visibility = waiting ? Visibility.Visible : Visibility.Collapsed;
+        BeginButton.Content = waiting && named >= _session.Rows.Count(r => r.Pc.Online) && named > 0 ? "ابدأ الاختبار (الجميع جاهز)" : "ابدأ الاختبار";
+        RemoveOfflineButton.IsEnabled = !_stopped && _session.Rows.Any(r => r.CanRemove);
         UpdateTime();
+    }
+
+    async void Begin_Click(object sender, RoutedEventArgs e)
+    {
+        if (_stopped || !_session.Waiting || _ctl.Quiz != _session) return;
+        var missing = _session.Rows.Where(r => r.Name is null && r.Pc.Online).ToList();
+        if (missing.Count > 0 &&
+            !Dialogs.Confirm($"{missing.Count} تلميذ لم يكتب اسمه بعد ({string.Join("، ", missing.Take(5).Select(r => r.Pc.PcLabel))}{(missing.Count > 5 ? "…" : "")}).\n" +
+                             "البدء الآن؟ (يكتب اسمه ثم ينتقل إلى الأسئلة مباشرة)")) return;
+        BeginButton.IsEnabled = false;
+        try { await _ctl.BeginQuizAsync(); }
+        finally { BeginButton.IsEnabled = true; }
+        UpdateSummary();
+    }
+
+    // ---------------------------------------------------------------- sorting (kept for the next quiz of this session)
+
+    readonly ListCollectionView _view;
+    static string? _sortBy; // null = the order the PCs were sent the quiz
+    static bool _sortDescending;
+
+    void SortHeader_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not string by) return;
+        if (_sortBy == by) _sortDescending = !_sortDescending;
+        else
+        {
+            _sortBy = by;
+            _sortDescending = by == "score"; // best results first
+        }
+        ApplySort();
+    }
+
+    void ApplySort()
+    {
+        _view.CustomSort = _sortBy is null ? null : new RowOrder(_sortBy, _sortDescending);
+        string Arrow(string by) => _sortBy == by ? (_sortDescending ? " ▼" : " ▲") : "";
+        PcHeader.Text = "الحاسوب" + Arrow("pc");
+        NameHeader.Text = "اسم التلميذ" + Arrow("name");
+        ScoreHeader.Text = "النتيجة" + Arrow("score");
+    }
+
+    /// <summary>Scores and names change during the quiz: the rows move once a second, only when the order changed.</summary>
+    void KeepSorted()
+    {
+        if (_view.CustomSort is not IComparer order) return;
+        var shown = _view.Cast<QuizRow>().ToList();
+        var sorted = shown.ToList();
+        sorted.Sort((a, b) => order.Compare(a, b));
+        if (!shown.SequenceEqual(sorted)) _view.Refresh();
+    }
+
+    sealed class RowOrder : IComparer
+    {
+        readonly string _by;
+        readonly int _d;
+        public RowOrder(string by, bool descending) { _by = by; _d = descending ? -1 : 1; }
+
+        public int Compare(object? x, object? y)
+        {
+            if (x is not QuizRow a || y is not QuizRow b) return 0;
+            int c = _by switch
+            {
+                "score" => _d * a.Score.CompareTo(b.Score),
+                // Names not typed yet at the end, either way.
+                "name" => a.Name is null || b.Name is null ? (a.Name is null ? 1 : 0) - (b.Name is null ? 1 : 0)
+                          : _d * NaturalComparer.Instance.Compare(a.Name, b.Name),
+                _ => _d * NaturalComparer.Instance.Compare(a.Pc.PcLabel, b.Pc.PcLabel),
+            };
+            return c != 0 ? c : NaturalComparer.Instance.Compare(a.Pc.PcLabel, b.Pc.PcLabel);
+        }
+    }
+
+    void Cell_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not QuizCell cell) return;
+        new QuizQuestionWindow(_session, cell) { Owner = this }.Show();
+    }
+
+    void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_stopped || (sender as FrameworkElement)?.Tag is not QuizRow row || !row.CanRemove) return;
+        var what = row.Answers.Count > 0 || row.Submitted ? "\n(ستُحذف إجاباته أيضاً)" : "";
+        if (!Dialogs.Confirm($"حذف «{row.Pc.PcLabel}» من الاختبار؟{what}")) return;
+        _ctl.RemoveOfflineFromQuiz(new[] { row });
+        UpdateSummary();
+    }
+
+    void RemoveOffline_Click(object sender, RoutedEventArgs e)
+    {
+        if (_stopped) return;
+        var offline = _session.Rows.Where(r => r.CanRemove).ToList();
+        if (offline.Count == 0) return;
+        var answered = offline.Count(r => r.Answers.Count > 0 || r.Submitted);
+        var what = answered > 0 ? $"\n({answered} منها فيها إجابات وستُحذف أيضاً)" : "";
+        if (!Dialogs.Confirm($"حذف {offline.Count} حاسوب غير متصل من الاختبار؟{what}")) return;
+        _ctl.RemoveOfflineFromQuiz(offline);
+        UpdateSummary();
     }
 
     static readonly Brush TimeNormal = new SolidColorBrush(Color.FromRgb(0xEA, 0xF1, 0xFB));
@@ -52,7 +165,14 @@ public partial class QuizResultsWindow : Window
 
     void UpdateTime()
     {
-        AddFiveButton.IsEnabled = AddTimeButton.IsEnabled = !_stopped;
+        AddFiveButton.IsEnabled = AddTimeButton.IsEnabled = !_stopped && !_session.Waiting;
+        if (_session.Waiting && !_stopped)
+        {
+            TimeLeft.Text = "بانتظار البدء" + (_session.Quiz.DurationMinutes > 0 ? $" — المدة {_session.Quiz.DurationMinutes} دقيقة" : "");
+            TimeLeft.FontSize = 13;
+            TimeBox.Background = TimeNormal;
+            return;
+        }
         if (_session.SecondsLeft is not { } left)
         {
             TimeLeft.Text = "بدون وقت محدد";
@@ -110,7 +230,7 @@ public partial class QuizResultsWindow : Window
     async void Reset_Click(object sender, RoutedEventArgs e)
     {
         if (_stopped || (sender as FrameworkElement)?.Tag is not QuizRow row) return;
-        if (!Dialogs.Confirm($"مسح اسم وإجابات «{row.Pc.DisplayName}» وإعادة الاختبار من البداية؟")) return;
+        if (!Dialogs.Confirm($"مسح اسم وإجابات «{row.Pc.PcLabel}» وإعادة الاختبار من البداية؟")) return;
         await _ctl.ResendQuizAsync(row, reset: true);
     }
 
@@ -143,9 +263,9 @@ public partial class QuizResultsWindow : Window
     }
 
     /// <summary>Saves the report now and opens its folder.</summary>
-    void Report_Click(object sender, RoutedEventArgs e)
+    async void Report_Click(object sender, RoutedEventArgs e)
     {
-        _session.Report.SaveNow();
+        await _session.Report.SaveNow();
         try
         {
             Process.Start("explorer.exe", "\"" + _session.Report.Folder + "\"");

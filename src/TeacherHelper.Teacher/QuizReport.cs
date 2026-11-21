@@ -10,19 +10,22 @@ using TeacherHelper.Shared;
 namespace TeacherHelper.Teacher;
 
 /// <summary>
-/// The quiz report, saved by itself a few seconds after each hand-in and when the quiz ends, in
-/// Documents\مساعد الأستاذ\تقارير الاختبارات\(date - kind, class, group - title)\:
+/// The quiz report, saved by itself in
+/// Documents\قاعتي\تقارير الاختبارات\(date - kind, class, group - title)\:
 /// النتائج.png (the class at a glance), النتائج.csv (Excel), one picture per student in التلاميذ\ (every answer
 /// ticked, the correct ones, the points) and report.json (the same, for later use).
+/// During the quiz only the CSV and JSON follow the answers (at most every 10 s); drawing the pictures is slow (UI
+/// thread) and made the app crawl with a class answering, so a student's picture is drawn when they hand in and the
+/// class picture when the quiz ends or the teacher opens the report.
 /// </summary>
-public sealed class QuizReport
+public sealed partial class QuizReport
 {
-    public static string Root => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "مساعد الأستاذ", "تقارير الاختبارات");
+    public static string Root => Path.Combine(AppInfo.DocumentsDir, "تقارير الاختبارات");
 
     readonly QuizSession _s;
-    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
+    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(10) };
     readonly HashSet<QuizRow> _dirty = new();
+    bool _summary;
 
     /// <summary>Picture file of each student, to remove the old one when the name changes.</summary>
     readonly Dictionary<QuizRow, string> _files = new();
@@ -36,54 +39,106 @@ public sealed class QuizReport
         _timer.Tick += (_, _) =>
         {
             _timer.Stop();
-            Save();
+            _ = SaveAsync();
         };
     }
 
     public string Folder { get; }
     string StudentsFolder => Path.Combine(Folder, "التلاميذ");
 
-    /// <summary>A student handed in (or got more time): saved a few seconds later, once for a burst of hand-ins.</summary>
+    /// <summary>
+    /// A name, an answer, a hand-in: saved within 10 s, once for a burst. The student's picture is drawn only once
+    /// they handed in (and the class picture only after the end: late answers).
+    /// </summary>
     public void Changed(QuizRow row)
     {
-        _dirty.Add(row);
-        _timer.Stop();
-        _timer.Start();
+        if (row.Submitted || _s.EndedAt != default) _dirty.Add(row);
+        if (_s.EndedAt != default) _summary = true;
+        if (!_timer.IsEnabled) _timer.Start();
+    }
+
+    /// <summary>A PC taken out of the quiz: its picture goes, the rest is saved again.</summary>
+    public void Removed(QuizRow row)
+    {
+        _dirty.Remove(row);
+        if (_files.TryGetValue(row, out var old)) TryDelete(old);
+        _files.Remove(row);
+        if (!_timer.IsEnabled) _timer.Start();
     }
 
     /// <summary>Everything, now (end of the quiz, or the teacher opens the report).</summary>
-    public void SaveNow()
+    public Task SaveNow()
     {
         _timer.Stop();
         foreach (var r in _s.Rows) _dirty.Add(r);
-        Save();
+        _summary = true;
+        return SaveAsync();
     }
 
-    void Save()
+    Task? _running;
+    bool _again;
+
+    /// <summary>
+    /// Only the drawing runs on the UI thread, one picture at a time with the dispatcher getting its turn in between
+    /// (20 pictures in a row froze the window for seconds); encoding and writing the files run on the thread pool.
+    /// Asked again while saving: it goes round once more when done.
+    /// </summary>
+    Task SaveAsync()
+    {
+        if (_running is not null)
+        {
+            _again = true;
+            return _running;
+        }
+        return _running = RunSaveAsync();
+    }
+
+    async Task RunSaveAsync()
     {
         try
         {
-            Directory.CreateDirectory(StudentsFolder);
-            var rows = _dirty.ToList();
-            _dirty.Clear();
-            foreach (var row in rows) SaveStudent(row);
-            var numbered = Numbered();
-            ReportPainter.Save(ReportPainter.Summary(_s, numbered), Path.Combine(Folder, "النتائج.png"));
-            _s.Export(Path.Combine(Folder, "النتائج.csv"));
-            JsonFile.Save(Path.Combine(Folder, "report.json"), ToFile(numbered));
-            Log.Info($"Quiz report saved: {Folder}");
+            do
+            {
+                _again = false;
+                Directory.CreateDirectory(StudentsFolder);
+                var rows = _dirty.ToList();
+                _dirty.Clear();
+                foreach (var row in rows)
+                {
+                    if (!_s.Rows.Contains(row)) continue; // taken out meanwhile
+                    await SaveStudentAsync(row);
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                }
+                var numbered = Numbered();
+                if (_summary)
+                {
+                    _summary = false;
+                    var bitmap = ReportPainter.Render(ReportPainter.Summary(_s, numbered));
+                    var summaryPath = Path.Combine(Folder, "النتائج.png");
+                    await Task.Run(() => ReportPainter.Write(bitmap, summaryPath));
+                }
+                _s.Export(Path.Combine(Folder, "النتائج.csv"));
+                var file = ToFile(numbered);
+                var jsonPath = Path.Combine(Folder, "report.json");
+                await Task.Run(() => JsonFile.Save(jsonPath, file));
+                Log.Info($"Quiz report saved: {Folder}");
+            } while (_again);
         }
         catch (Exception ex)
         {
             Log.Error("Saving the quiz report failed", ex);
         }
+        finally
+        {
+            _running = null;
+        }
     }
 
     /// <summary>The students in alphabetical order (those who never typed their name last), numbered from 1.</summary>
     List<QuizRow> Numbered() =>
-        _s.Rows.OrderBy(r => r.Name is null).ThenBy(r => r.Name ?? r.Pc.DisplayName, StringComparer.CurrentCulture).ToList();
+        _s.Rows.OrderBy(r => r.Name is null).ThenBy(r => r.Name ?? r.Pc.PcLabel, StringComparer.CurrentCulture).ToList();
 
-    void SaveStudent(QuizRow row)
+    async Task SaveStudentAsync(QuizRow row)
     {
         _files.TryGetValue(row, out var old);
         if (row.Name is null)
@@ -92,10 +147,11 @@ public sealed class QuizReport
             _files.Remove(row);
             return;
         }
-        var path = Path.Combine(StudentsFolder, QuizStore.SafeName($"{row.Name} ({row.Pc.DisplayName})", "student") + ".png");
+        var path = Path.Combine(StudentsFolder, QuizStore.SafeName($"{row.Name} ({row.Pc.PcLabel})", "student") + ".png");
         if (old is not null && old != path) TryDelete(old);
-        ReportPainter.Save(ReportPainter.Student(_s, row), path);
+        var bitmap = ReportPainter.Render(ReportPainter.Student(_s, row));
         _files[row] = path;
+        await Task.Run(() => ReportPainter.Write(bitmap, path));
     }
 
     static void TryDelete(string path)
@@ -121,12 +177,18 @@ public sealed class QuizReport
                 Text = q.Text,
                 Points = q.Points,
                 Multiple = q.Multiple,
+                Kind = q.Kind.ToString(),
                 Answers = q.Filled().Select(a => a.Text).ToList(),
-                Correct = q.Filled().Where(a => a.Correct).Select(a => a.Text).ToList(),
+                Correct = q.Kind switch
+                {
+                    QuizKind.Order => q.Filled().Select(a => a.Text).ToList(),
+                    QuizKind.Gaps => q.Filled().Where(a => a.Gap != 0).OrderBy(a => a.Gap).Select(a => $"{a.Gap}: {a.Text}").ToList(),
+                    _ => q.Filled().Where(a => a.Correct).Select(a => a.Text).ToList(),
+                },
             }).ToList(),
             Students = rows.Select(r => new ReportStudent
             {
-                Pc = r.Pc.DisplayName,
+                Pc = r.Pc.PcLabel,
                 Name = r.Name,
                 Status = r.Status,
                 Score = r.Score,
@@ -134,12 +196,26 @@ public sealed class QuizReport
                 Answers = quiz.Questions.Select((q, i) => new ReportAnswer
                 {
                     Question = i + 1,
-                    Ticked = r.Answers.TryGetValue(q.Id, out var ids)
-                        ? q.Filled().Where(a => ids.Contains(a.Id)).Select(a => a.Text).ToList()
-                        : new List<string>(),
+                    Ticked = r.Answers.TryGetValue(q.Id, out var ids) ? Given(q, ids) : new List<string>(),
                     Points = r.Cells[i].Points,
                 }).ToList(),
             }).ToList(),
+        };
+    }
+}
+
+public sealed partial class QuizReport
+{
+    /// <summary>What the student answered, as text: the answers ticked, the items in their order, or "gap: word".</summary>
+    static List<string> Given(QuizQuestion q, List<string> ids)
+    {
+        var filled = q.Filled();
+        string TextOf(string id) => filled.FirstOrDefault(a => a.Id == id)?.Text ?? "";
+        return q.Kind switch
+        {
+            QuizKind.Order => ids.Select(TextOf).ToList(),
+            QuizKind.Gaps => ids.Select(e => QuizKinds.TryParseGap(e, out int gap, out var id) ? $"{gap}: {TextOf(id)}" : e).ToList(),
+            _ => filled.Where(a => ids.Contains(a.Id)).Select(a => a.Text).ToList(),
         };
     }
 }
@@ -162,6 +238,9 @@ public sealed class ReportQuestion
     public string Text { get; set; } = "";
     public double Points { get; set; }
     public bool Multiple { get; set; }
+
+    /// <summary>Choice, Order or Gaps.</summary>
+    public string Kind { get; set; } = "Choice";
     public List<string> Answers { get; set; } = new();
     public List<string> Correct { get; set; } = new();
 }
@@ -213,7 +292,10 @@ static class ReportPainter
     /// Lays the page out at its natural width (at most 2400 px) and saves it. The page is right-to-left inside a
     /// left-to-right root: a right-to-left root alone comes out mirrored in a RenderTargetBitmap.
     /// </summary>
-    public static void Save(FrameworkElement page, string path)
+    public static void Save(FrameworkElement page, string path) => Write(Render(page), path);
+
+    /// <summary>The slow part that has to run on the UI thread: layout and drawing. The bitmap comes back frozen.</summary>
+    public static BitmapSource Render(FrameworkElement page)
     {
         page.FlowDirection = FlowDirection.RightToLeft;
         var root = new Border { Background = Brushes.White, Child = page, FlowDirection = FlowDirection.LeftToRight };
@@ -226,6 +308,13 @@ static class ReportPainter
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(size.Width * Scale), (int)Math.Ceiling(size.Height * Scale),
             96 * Scale, 96 * Scale, PixelFormats.Pbgra32);
         bitmap.Render(root);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    /// <summary>PNG encoding and the file: any thread (the bitmap is frozen).</summary>
+    public static void Write(BitmapSource bitmap, string path)
+    {
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         var tmp = path + ".tmp";
@@ -282,7 +371,7 @@ static class ReportPainter
                 }, r + 1, col++);
             Cell(Label((r + 1).ToString(), Muted, center: true));
             Cell(Label(row.Name ?? "—", Text, bold: true));
-            Cell(Label(row.Pc.DisplayName, Muted));
+            Cell(Label(row.Pc.PcLabel, Muted));
             foreach (var c in row.Cells)
             {
                 Cell(new Border
@@ -350,7 +439,7 @@ static class ReportPainter
             Children =
             {
                 new TextBlock { Text = row.Name ?? "—", FontSize = 26, FontWeight = FontWeights.Bold },
-                new TextBlock { Text = $"الحاسوب: {row.Pc.DisplayName}    {handed}", FontSize = 14, Foreground = Muted, Margin = new Thickness(0, 2, 0, 0) },
+                new TextBlock { Text = $"الحاسوب: {row.Pc.PcLabel}    {handed}", FontSize = 14, Foreground = Muted, Margin = new Thickness(0, 2, 0, 0) },
             },
         });
         page.Children.Add(who);
@@ -365,7 +454,7 @@ static class ReportPainter
         return page;
     }
 
-    static UIElement QuestionCard(int number, QuizQuestion q, List<string> ticked, QuizCell cell)
+    internal static UIElement QuestionCard(int number, QuizQuestion q, List<string> ticked, QuizCell cell)
     {
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         var result = new Border
@@ -378,13 +467,26 @@ static class ReportPainter
         var title = new StackPanel { Orientation = Orientation.Horizontal };
         title.Children.Add(new TextBlock { Text = $"السؤال {number}", FontSize = 17, FontWeight = FontWeights.Bold, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center });
         title.Children.Add(Pill(QuizText.Number(q.Points) + " ن", AccentLight, Accent));
-        if (q.Multiple) title.Children.Add(Pill("عدة إجابات صحيحة", OrangeLight, Orange));
+        if (q.Multiple && q.Kind == QuizKind.Choice) title.Children.Add(Pill("عدة إجابات صحيحة", OrangeLight, Orange));
+        if (q.Kind == QuizKind.Order) title.Children.Add(Pill("ترتيب", OrangeLight, Orange));
+        if (q.Kind == QuizKind.Gaps) title.Children.Add(Pill("ملء الفراغات", OrangeLight, Orange));
         top.Children.Add(title);
 
         var body = new StackPanel();
         body.Children.Add(top);
         if (!string.IsNullOrWhiteSpace(q.Text))
             body.Children.Add(new TextBlock { Text = q.Text, FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+        if (q.Kind == QuizKind.Order)
+        {
+            if (Picture(q.Image, 140) is { } orderPicture) body.Children.Add(orderPicture);
+            OrderLines(body, q, ticked);
+            return Framed(body);
+        }
+        if (q.Kind == QuizKind.Gaps)
+        {
+            GapLines(body, q, ticked);
+            return Framed(body);
+        }
         if (Picture(q.Image, 140) is { } picture) body.Children.Add(picture);
 
         foreach (var a in q.Filled())
@@ -420,11 +522,170 @@ static class ReportPainter
             });
         }
 
-        return new Border
+        return Framed(body);
+    }
+
+    static Border Framed(UIElement body) => new()
+    {
+        BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+        Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(28, 8, 28, 8), Child = body,
+    };
+
+    /// <summary>A word and / or a picture, small.</summary>
+    static UIElement CardContent(QuizChoice? card, double pictureHeight = 40)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (card is null)
         {
-            BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(28, 8, 28, 8), Child = body,
-        };
+            panel.Children.Add(Label("—", Muted));
+            return panel;
+        }
+        if (Picture(card.Image, pictureHeight) is { } img)
+        {
+            img.Margin = new Thickness(0, 0, 6, 0);
+            panel.Children.Add(img);
+        }
+        if (!string.IsNullOrWhiteSpace(card.Text)) panel.Children.Add(new TextBlock { Text = card.Text, FontSize = 15, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+        return panel;
+    }
+
+    /// <summary>
+    /// The student's order, each item by its two links (with the one before, with the one after; the start and the
+    /// end of the list count): green = both right, orange = one, red = none (with its right place).
+    /// </summary>
+    static void OrderLines(StackPanel body, QuizQuestion q, List<string> given)
+    {
+        var filled = q.Filled();
+        var links = Quiz.Parts(q, given);
+        if (given.Count == 0)
+        {
+            body.Children.Add(new TextBlock { Text = "لم يرتب العناصر.", Foreground = Muted, FontSize = 14, Margin = new Thickness(0, 2, 0, 6) });
+        }
+        else
+        {
+            body.Children.Add(new TextBlock { Text = "ترتيب التلميذ:", FontWeight = FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0, 2, 0, 4) });
+            var order = given.Select(id => filled.FirstOrDefault(a => a.Id == id)).Where(a => a is not null).Select(a => a!).ToList();
+            for (int i = 0; i < order.Count; i++)
+            {
+                int right = filled.IndexOf(order[i]);
+                bool before = i < links.Count && links[i], after = i + 1 < links.Count && links[i + 1];
+                bool good = before && after, half = before != after;
+                Brush ink = good ? Green : half ? Orange : Red;
+                var line = new DockPanel();
+                var badge = new Border
+                {
+                    Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 10, 0),
+                    Background = ink, VerticalAlignment = VerticalAlignment.Center,
+                    Child = Label((i + 1).ToString(), Brushes.White, bold: true, center: true, size: 12.5),
+                };
+                DockPanel.SetDock(badge, Dock.Left);
+                line.Children.Add(badge);
+                var note = new TextBlock
+                {
+                    Text = good ? (right == i ? "في مكانه" : "صحيح مع ما قبله وما بعده")
+                        : before ? $"صحيح مع ما قبله فقط — مكانه الصحيح: {right + 1}"
+                        : after ? $"صحيح مع ما بعده فقط — مكانه الصحيح: {right + 1}"
+                        : $"في غير مكانه — مكانه الصحيح: {right + 1}",
+                    FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+                    Foreground = ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0),
+                };
+                DockPanel.SetDock(note, Dock.Right);
+                line.Children.Add(note);
+                line.Children.Add(CardContent(order[i], 50));
+                body.Children.Add(new Border
+                {
+                    Background = good ? GreenLight : half ? OrangeLight : RedLight, BorderBrush = ink,
+                    BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 2, 0, 2), Child = line,
+                });
+            }
+            // The mark counts the links, not "items in their place" (one item put first shifts all the others).
+            int linked = links.Count(l => l), total = filled.Count + 1;
+            body.Children.Add(new TextBlock
+            {
+                Text = linked == total ? "الترتيب صحيح."
+                    : $"الروابط الصحيحة: {linked} من {total} (بين كل عنصرين، ومع بداية القائمة ونهايتها)؛ كل رابط صحيح جزءٌ من العلامة.",
+                Foreground = Muted, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
+            });
+        }
+        body.Children.Add(new TextBlock
+        {
+            Text = "الترتيب الصحيح: " + string.Join("  ←  ", filled.Select((a, i) => $"{i + 1}. " + (string.IsNullOrWhiteSpace(a.Text) ? "(صورة)" : a.Text.Trim()))),
+            Foreground = Muted, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0),
+        });
+    }
+
+    /// <summary>The gaps filled by the student: on the picture (green / red boxes), or one line per gap.</summary>
+    static void GapLines(StackPanel body, QuizQuestion q, List<string> given)
+    {
+        var filled = q.Filled();
+        var placed = new Dictionary<int, QuizChoice>();
+        foreach (var entry in given)
+            if (QuizKinds.TryParseGap(entry, out int gap, out var id) && filled.FirstOrDefault(a => a.Id == id) is { } card) placed[gap] = card;
+
+        if (q.GapsOnImage && QuizImages.Decode(q.Image) is { } img)
+        {
+            double scale = Math.Min(1.5, Math.Min(880.0 / img.PixelWidth, 380.0 / img.PixelHeight));
+            double w = img.PixelWidth * scale, h = img.PixelHeight * scale;
+            var canvas = new Canvas { Width = w, Height = h, ClipToBounds = true };
+            canvas.Children.Add(new Image { Source = img, Width = w, Height = h, Stretch = Stretch.Fill });
+            foreach (var g in q.Gaps)
+            {
+                bool has = placed.TryGetValue(g.Number, out var card);
+                bool right = has && Quiz.IsRightCard(q, g.Number, card!.Id);
+                double bw = Math.Max(20, g.W * w), bh = Math.Max(20, g.H * h);
+                var color = !has ? Grey : right ? Green : Red;
+                var box = new Border
+                {
+                    Width = bw, Height = bh, Background = q.GapsKeepPicture ? Brushes.Transparent : Brushes.White, BorderThickness = new Thickness(2.5),
+                    BorderBrush = color,
+                    Child = q.GapsKeepPicture
+                        // the button stays visible: only its number, matching the lines below
+                        ? new Border
+                        {
+                            Background = color, CornerRadius = new CornerRadius(6), Padding = new Thickness(4, 0, 4, 1),
+                            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-6, -8, 0, 0),
+                            Child = Label(g.Number.ToString(CultureInfo.InvariantCulture), Brushes.White, bold: true, size: 11),
+                        }
+                        : has
+                            ? new Viewbox { Margin = new Thickness(2), Child = CardContent(card, 64) }
+                            : Label("؟", Grey, bold: true, center: true),
+                };
+                Canvas.SetLeft(box, g.X * w + (g.W * w - bw) / 2);
+                Canvas.SetTop(box, g.Y * h + (g.H * h - bh) / 2);
+                canvas.Children.Add(box);
+            }
+            body.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Left, FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(0, 2, 0, 8), Child = canvas });
+        }
+        else if (Picture(q.Image, 140) is { } picture) body.Children.Add(picture); // the text with its [1] [2] is above
+
+        foreach (var gap in q.GapNumbers())
+        {
+            bool has = placed.TryGetValue(gap, out var card);
+            bool right = has && Quiz.IsRightCard(q, gap, card!.Id);
+            var line = new DockPanel();
+            var number = new Border
+            {
+                CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 1, 8, 2), Margin = new Thickness(0, 0, 10, 0),
+                Background = !has ? GreyLight : right ? Green : Red, VerticalAlignment = VerticalAlignment.Center,
+                Child = Label("الفراغ " + gap, has ? Brushes.White : Muted, bold: true, size: 12.5),
+            };
+            DockPanel.SetDock(number, Dock.Left);
+            line.Children.Add(number);
+            if (!right)
+            {
+                var correct = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                correct.Children.Add(Label("الصحيح: ", Green, bold: true, size: 12.5));
+                correct.Children.Add(CardContent(filled.FirstOrDefault(a => a.Gap == gap), 30));
+                DockPanel.SetDock(correct, Dock.Right);
+                line.Children.Add(correct);
+            }
+            line.Children.Add(has ? CardContent(card, 34) : Label("لم يملأه", Muted));
+            body.Children.Add(new Border
+            {
+                Background = !has ? Brushes.White : right ? GreenLight : RedLight, BorderBrush = !has ? Line : right ? Green : Red,
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 2, 0, 2), Child = line,
+            });
+        }
     }
 
     // ---------------------------------------------------------------- pieces
@@ -457,7 +718,7 @@ static class ReportPainter
     static string Verdict(QuizMark mark) => mark switch
     {
         QuizMark.Correct => "صحيح",
-        QuizMark.Partial => "نصف العلامة",
+        QuizMark.Partial => "علامة جزئية",
         QuizMark.Wrong => "خطأ",
         _ => "بدون إجابة",
     };

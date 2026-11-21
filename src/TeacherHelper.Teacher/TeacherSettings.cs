@@ -27,8 +27,11 @@ public sealed class SavedRun
     public string Target { get; set; } = "";
     public string? Arguments { get; set; }
 
+    /// <summary>A command that runs with administrator rights.</summary>
+    public bool Admin { get; set; }
+
     [System.Web.Script.Serialization.ScriptIgnore]
-    public string Label => Name + "   —   " + Target + (string.IsNullOrEmpty(Arguments) ? "" : " " + Arguments);
+    public string Label => Name + "   —   " + (Admin ? "(مسؤول) " : "") + Target + (string.IsNullOrEmpty(Arguments) ? "" : " " + Arguments);
 }
 
 /// <summary>Screen-sharing quality. Static screens (slides, code) use far less than the bitrate cap.</summary>
@@ -149,12 +152,35 @@ public sealed class TeacherSettings
     /// <summary>Last things started with "Run" (newest first).</summary>
     public List<RunPayload> RecentRuns { get; set; } = new();
 
+    /// <summary>Number of the last request signed with the teacher key (<see cref="AdminRequest.Seq"/>): only grows.</summary>
+    public long AdminSeq { get; set; }
+
     /// <summary>Commands saved by name in the "Run" dialog (kept until deleted).</summary>
     public List<SavedRun> SavedRuns { get; set; } = new();
+
+    /// <summary>To-do lists saved by name (kept until deleted).</summary>
+    public List<SavedTodo> SavedTodos { get; set; } = new();
+
+    /// <summary>The list on the students' screens now (null: none).</summary>
+    public ActiveTodo? ActiveTodo { get; set; }
+
+    /// <summary>A PC that ticks nothing new for this long stands out on the dashboard.</summary>
+    public int TodoStallMinutes { get; set; } = 5;
+    public static readonly int[] TodoStallChoices = { 3, 5, 10, 15, 20 };
 
     /// <summary>Last destination used to send files (<see cref="FileDestination.Desktop"/> or a folder).</summary>
     public string FileDestination { get; set; } = Shared.FileDestination.Desktop;
     public bool FileOverwrite { get; set; }
+
+    /// <summary>With <see cref="FileOverwrite"/>: close the program that has the old file open (Excel...) on the PC.</summary>
+    public bool FileCloseUsers { get; set; }
+
+    /// <summary>Wake-on-LAN to every known PC when the teacher program starts (PCs set up for it in the BIOS wake).</summary>
+    public bool WakeOnStart { get; set; } = true;
+
+    /// <summary>"Use a network cable" tip: first day it was shown, last day shown (daily the first week, then monthly).</summary>
+    public DateTime? WiredTipFirst { get; set; }
+    public DateTime? WiredTipLast { get; set; }
 
     public List<KnownStudent> Students { get; set; } = new();
 

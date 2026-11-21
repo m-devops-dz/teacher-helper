@@ -35,7 +35,7 @@ sealed class PointerOverlay : Window
 
     public PointerOverlay()
     {
-        Title = "مساعد الأستاذ";
+        Title = AppInfo.Name;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;

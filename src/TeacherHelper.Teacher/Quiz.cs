@@ -16,11 +16,34 @@ public sealed class QuizChoice
     /// <summary>JPEG, base64 (already shrunk, see <see cref="QuizImages"/>).</summary>
     public string? Image { get; set; }
     public bool Correct { get; set; }
+
+    /// <summary>Gaps question: the gap this card fills (1..); 0 = an extra card, to make it harder.</summary>
+    public int Gap { get; set; }
+
+    /// <summary>Two cards with the same word or picture are interchangeable when grading.</summary>
+    internal string Content => (Text ?? "").Trim() + "|" + (Image ?? "");
+}
+
+/// <summary>Multiple choice; put items in order; drag words / pictures into gaps.</summary>
+public enum QuizKind { Choice, Order, Gaps }
+
+/// <summary>A gap on the question's picture, in fractions of the picture's width and height.</summary>
+public sealed class QuizGap
+{
+    public int Number { get; set; }
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double W { get; set; }
+    public double H { get; set; }
 }
 
 public sealed class QuizQuestion
 {
     public static readonly double[] PointChoices = { 0.5, 1, 1.5, 2 };
+    public const int MaxGaps = 4, MaxCards = 8, MaxItems = 8;
+
+    /// <summary>First student program that knows the order and gaps questions.</summary>
+    public static readonly Version KindsSince = new(1, 3, 39);
 
     public string Id { get; set; } = Crypto.NewNonce().Substring(0, 8);
     public string Text { get; set; } = "";
@@ -33,6 +56,25 @@ public sealed class QuizQuestion
     /// <summary>What the question is worth (<see cref="PointChoices"/>).</summary>
     public double Points { get; set; } = 1;
 
+    /// <summary>
+    /// Order: <see cref="Answers"/> are the items in the right order. Gaps: <see cref="Answers"/> are the cards, each
+    /// with the gap it fills (<see cref="QuizChoice.Gap"/>).
+    /// </summary>
+    public QuizKind Kind { get; set; }
+
+    /// <summary>Gaps: boxes drawn on <see cref="Image"/> (<see cref="Gaps"/>); otherwise "[1]", "[2]"... in <see cref="Text"/>.</summary>
+    public bool GapsOnImage { get; set; }
+    public List<QuizGap> Gaps { get; set; } = new();
+
+    /// <summary>Gaps on the picture: the buttons stay visible, the student names them (not where they are, but what they do).</summary>
+    public bool GapsKeepPicture { get; set; }
+
+    /// <summary>Picture suggested by the AI assistant (a description; the teacher adds the picture). Not sent to the students.</summary>
+    public string? ImageHint { get; set; }
+
+    /// <summary>The gaps of a gaps question, in reading order.</summary>
+    public List<int> GapNumbers() => GapsOnImage ? Gaps.Select(g => g.Number).ToList() : QuizKinds.TextGaps(Text);
+
     /// <summary>The answers the students see: those with a text or a picture.</summary>
     public List<QuizChoice> Filled() => Answers.Where(a => !string.IsNullOrWhiteSpace(a.Text) || a.Image is not null).ToList();
 
@@ -43,7 +85,12 @@ public sealed class QuizQuestion
         Image = Image,
         Multiple = Multiple,
         Points = Points,
-        Answers = Answers.Select(a => new QuizChoice { Text = a.Text, Image = a.Image, Correct = a.Correct }).ToList(),
+        Kind = Kind,
+        GapsOnImage = GapsOnImage,
+        GapsKeepPicture = GapsKeepPicture,
+        ImageHint = ImageHint,
+        Gaps = Gaps.Select(g => new QuizGap { Number = g.Number, X = g.X, Y = g.Y, W = g.W, H = g.H }).ToList(),
+        Answers = Answers.Select(a => new QuizChoice { Text = a.Text, Image = a.Image, Correct = a.Correct, Gap = a.Gap }).ToList(),
     };
 }
 
@@ -55,6 +102,9 @@ public sealed class Quiz
     /// <summary>Show the score to the student right after they finish.</summary>
     public bool ShowScore { get; set; } = true;
 
+    /// <summary>Fill the name box with the registered student(s) of the PC, to confirm. Off by default (also for quiz files without this setting).</summary>
+    public bool PrefillName { get; set; }
+
     /// <summary>Time allowed, in minutes; 0 = no limit. The teacher can add time during the quiz.</summary>
     public int DurationMinutes { get; set; }
 
@@ -63,6 +113,9 @@ public sealed class Quiz
 
     /// <summary>Several correct answers, all of them ticked plus a wrong one: half the points, else 0.</summary>
     public bool HalfIfWrong { get; set; }
+
+    /// <summary>Order and gaps questions: full points or 0 (else a share of the points for each right part).</summary>
+    public bool AllOrNothing { get; set; }
     public List<QuizQuestion> Questions { get; set; } = new();
 
     public double MaxPoints => Questions.Sum(q => q.Points);
@@ -77,12 +130,44 @@ public sealed class Quiz
             var q = Questions[i];
             var n = $"السؤال {i + 1}: ";
             if (string.IsNullOrWhiteSpace(q.Text) && q.Image is null) return n + "اكتب نص السؤال أو أضف صورة.";
+            if (!QuizQuestion.PointChoices.Contains(q.Points)) return n + "اختر نقاط السؤال: 0.5 أو 1 أو 1.5 أو 2.";
+            if (q.Kind != QuizKind.Choice)
+            {
+                if (KindProblem(q) is { } p) return n + p;
+                continue;
+            }
             var filled = q.Filled();
             if (filled.Count < 2) return n + "يلزم جوابان على الأقل.";
             if (q.Multiple && filled.Count(a => a.Correct) == 0) return n + "حدد إجابة صحيحة واحدة على الأقل.";
             if (!q.Multiple && filled.Count(a => a.Correct) != 1) return n + "حدد جواباً صحيحاً واحداً.";
-            if (!QuizQuestion.PointChoices.Contains(q.Points)) return n + "اختر نقاط السؤال: 0.5 أو 1 أو 1.5 أو 2.";
         }
+        return null;
+    }
+
+    static string? KindProblem(QuizQuestion q)
+    {
+        var filled = q.Filled();
+        if (q.Kind == QuizKind.Order)
+        {
+            if (filled.Count < 2) return "يلزم عنصران على الأقل للترتيب.";
+            if (filled.Count > QuizQuestion.MaxItems) return $"{QuizQuestion.MaxItems} عناصر على الأكثر.";
+            if (filled.Select(a => a.Content).Distinct().Count() < filled.Count) return "عنصران متطابقان: لا يمكن معرفة ترتيبهما.";
+            return null;
+        }
+        var gaps = q.GapNumbers();
+        if (q.GapsOnImage && q.Image is null) return "اختر صورة ثم ارسم عليها الفراغات.";
+        if (gaps.Count == 0)
+            return q.GapsOnImage ? "ارسم فراغاً واحداً على الأقل على الصورة." : "ضع فراغاً واحداً على الأقل في النص: [1] أو [2]...";
+        if (gaps.Count > QuizQuestion.MaxGaps) return $"{QuizQuestion.MaxGaps} فراغات على الأكثر.";
+        if (filled.Count > QuizQuestion.MaxCards) return $"{QuizQuestion.MaxCards} بطاقات على الأكثر.";
+        foreach (var g in gaps)
+        {
+            int cards = filled.Count(a => a.Gap == g);
+            if (cards == 0) return $"الفراغ {g} بدون بطاقة: اكتب كلمته أو أضف صورته في البطاقات.";
+            if (cards > 1) return $"للفراغ {g} أكثر من بطاقة: بطاقة واحدة لكل فراغ.";
+        }
+        if (filled.FirstOrDefault(a => a.Gap != 0 && !gaps.Contains(a.Gap)) is { } lost)
+            return $"بطاقة مرتبطة بالفراغ {lost.Gap} وهو غير موجود.";
         return null;
     }
 
@@ -93,6 +178,7 @@ public sealed class Quiz
     /// </summary>
     public double Grade(QuizQuestion q, ICollection<string>? ticked, out QuizMark mark)
     {
+        if (q.Kind != QuizKind.Choice) return GradeParts(q, ticked?.ToList() ?? new List<string>(), out mark);
         var filled = q.Filled();
         var chosen = filled.Where(a => ticked is not null && ticked.Contains(a.Id)).ToList();
         if (chosen.Count == 0)
@@ -112,6 +198,61 @@ public sealed class Quiz
         return q.Points * factor;
     }
 
+    /// <summary>
+    /// Order: one part per link (start → first item, each item → the next, last item → end): n items = n + 1 links.
+    /// One mistake (two neighbours swapped, or one item moved) breaks about half of 5 items' links, wherever it is;
+    /// the list reversed = 0. Gaps: one part per gap holding the right card. The points earned are the share of right
+    /// parts, rounded down to a quarter point (or all or nothing, <see cref="AllOrNothing"/>).
+    /// </summary>
+    double GradeParts(QuizQuestion q, List<string> given, out QuizMark mark)
+    {
+        if (given.Count == 0)
+        {
+            mark = QuizMark.None;
+            return 0;
+        }
+        int right = Parts(q, given).Count(p => p);
+        int total = Math.Max(1, q.Kind == QuizKind.Order ? q.Filled().Count + 1 : q.GapNumbers().Count);
+        double points = right >= total ? q.Points : AllOrNothing ? 0 : Math.Floor(q.Points * right / total * 4) / 4;
+        mark = points >= q.Points ? QuizMark.Correct : points > 0 ? QuizMark.Partial : QuizMark.Wrong;
+        return points;
+    }
+
+    /// <summary>
+    /// Order: the links of the student's order, whether each one is right: [0] start → first item, [i] item i-1 →
+    /// item i, [last] last item → end (items + 1 links). Gaps: for each gap filled, in <paramref name="given"/>'s
+    /// order, whether its card is the right one.
+    /// </summary>
+    public static List<bool> Parts(QuizQuestion q, List<string> given)
+    {
+        var filled = q.Filled();
+        var result = new List<bool>();
+        if (q.Kind == QuizKind.Order)
+        {
+            var index = given.Select(id => filled.FindIndex(a => a.Id == id)).Where(i => i >= 0).ToList();
+            if (index.Count == 0) return result;
+            result.Add(index[0] == 0);
+            for (int i = 0; i + 1 < index.Count; i++) result.Add(index[i + 1] == index[i] + 1);
+            result.Add(index[index.Count - 1] == filled.Count - 1);
+            return result;
+        }
+        foreach (var entry in given)
+        {
+            if (!QuizKinds.TryParseGap(entry, out int gap, out var id)) continue;
+            result.Add(IsRightCard(q, gap, id));
+        }
+        return result;
+    }
+
+    /// <summary>The card belongs in that gap (or is the same word / picture as the one that does).</summary>
+    public static bool IsRightCard(QuizQuestion q, int gap, string cardId)
+    {
+        var filled = q.Filled();
+        var placed = filled.FirstOrDefault(a => a.Id == cardId);
+        var right = filled.FirstOrDefault(a => a.Gap == gap);
+        return placed is not null && right is not null && placed.Content == right.Content;
+    }
+
     /// <summary>What the students receive: empty answers dropped, and no "correct" flags.</summary>
     public QuizStartPayload ToPayload(string quizId) => new()
     {
@@ -123,11 +264,34 @@ public sealed class Quiz
             Id = q.Id,
             Text = q.Text,
             Image = q.Image,
-            Multiple = q.Multiple,
+            Multiple = q.Multiple && q.Kind == QuizKind.Choice,
             Points = q.Points,
-            Answers = q.Filled().Select(a => new QuizAnswerChoice { Id = a.Id, Text = a.Text, Image = a.Image }).ToList(),
+            Kind = q.Kind switch { QuizKind.Order => QuizKinds.Order, QuizKind.Gaps => QuizKinds.Gaps, _ => "" },
+            GapsOnImage = q.Kind == QuizKind.Gaps && q.GapsOnImage,
+            GapsKeepPicture = q.Kind == QuizKind.Gaps && q.GapsOnImage && q.GapsKeepPicture,
+            Gaps = q.Kind == QuizKind.Gaps && q.GapsOnImage
+                ? q.Gaps.Select(g => new QuizGapPayload { Number = g.Number, X = g.X, Y = g.Y, W = g.W, H = g.H }).ToList()
+                : new List<QuizGapPayload>(),
+            Answers = Shuffled(q).Select(a => new QuizAnswerChoice { Id = a.Id, Text = a.Text, Image = a.Image }).ToList(),
         }).ToList(),
     };
+
+    static readonly Random Random = new();
+
+    /// <summary>
+    /// The items of an order question never arrive in the right order (the student must move something), and the
+    /// cards of a gaps question are mixed, a new way for each PC. Multiple choice: shuffled by the PC itself.
+    /// </summary>
+    static List<QuizChoice> Shuffled(QuizQuestion q)
+    {
+        var filled = q.Filled();
+        if (q.Kind == QuizKind.Choice || filled.Count < 2) return filled;
+        for (int attempt = 0; ; attempt++)
+        {
+            var mixed = filled.OrderBy(_ => Random.Next()).ToList();
+            if (q.Kind == QuizKind.Gaps || attempt > 20 || !mixed.SequenceEqual(filled)) return mixed;
+        }
+    }
 }
 
 /// <summary>What the teacher enters each time a quiz is sent (not stored in the quiz file).</summary>
@@ -140,6 +304,9 @@ public sealed class QuizSetup
     public string ClassName { get; set; } = "";
     public string Group { get; set; } = "";
     public int FontPercent { get; set; } = 100;
+
+    /// <summary>The students type their names and wait; the teacher starts the questions and the clock for everyone.</summary>
+    public bool WaitForStart { get; set; } = true;
 
     /// <summary>"فرض — 3 م 2 — الفوج 1"</summary>
     public string Describe() =>
@@ -199,9 +366,11 @@ static class QuizStore
             Title = Path.GetFileNameWithoutExtension(path),
             ShuffleAnswers = from.ShuffleAnswers,
             ShowScore = from.ShowScore,
+            PrefillName = from.PrefillName,
             DurationMinutes = from.DurationMinutes,
             HalfIfMissing = from.HalfIfMissing,
             HalfIfWrong = from.HalfIfWrong,
+            AllOrNothing = from.AllOrNothing,
             Questions = questions.Select(q => q.Clone()).ToList(),
         };
         JsonFile.Save(path, quiz);
@@ -235,6 +404,47 @@ static class QuizImages
         return Convert.ToBase64String(ms.ToArray());
     }
 
+    /// <summary>
+    /// A screen capture or a part of a picture: PNG keeps buttons and icons sharp; ≤ 800 px, and JPEG when the PNG
+    /// would be heavy (a photo).
+    /// </summary>
+    public static string FromBitmap(BitmapSource source)
+    {
+        double scale = Math.Min(1, 800.0 / Math.Max(source.PixelWidth, source.PixelHeight));
+        if (scale < 1) source = new TransformedBitmap(source, new System.Windows.Media.ScaleTransform(scale, scale));
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(source));
+        using var ms = new MemoryStream();
+        png.Save(ms);
+        if (ms.Length <= 250_000) return Convert.ToBase64String(ms.ToArray());
+        var jpeg = new JpegBitmapEncoder { QualityLevel = 85 };
+        jpeg.Frames.Add(BitmapFrame.Create(source));
+        using var small = new MemoryStream();
+        jpeg.Save(small);
+        return Convert.ToBase64String(small.ToArray());
+    }
+
+    /// <summary>A part of a picture, given in fractions of its size (a gap drawn on it becomes the card to drag).</summary>
+    public static string? Crop(string? base64, double x, double y, double w, double h)
+    {
+        if (Decode(base64) is not { } img) return null;
+        int px = (int)Math.Round(x * img.PixelWidth), py = (int)Math.Round(y * img.PixelHeight);
+        int pw = (int)Math.Round(w * img.PixelWidth), ph = (int)Math.Round(h * img.PixelHeight);
+        px = Math.Max(0, Math.Min(px, img.PixelWidth - 1));
+        py = Math.Max(0, Math.Min(py, img.PixelHeight - 1));
+        pw = Math.Max(1, Math.Min(pw, img.PixelWidth - px));
+        ph = Math.Max(1, Math.Min(ph, img.PixelHeight - py));
+        try
+        {
+            return FromBitmap(new CroppedBitmap(img, new System.Windows.Int32Rect(px, py, pw, ph)));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Cutting a part of a quiz picture failed", ex);
+            return null;
+        }
+    }
+
     public static BitmapImage? Decode(string? base64)
     {
         if (string.IsNullOrEmpty(base64)) return null;
@@ -264,10 +474,18 @@ public sealed class QuizCell : ObservableObject
 {
     QuizMark _mark;
     double _points;
+    bool _current;
     public QuizMark Mark { get => _mark; set => Set(ref _mark, value); }
 
     /// <summary>Points earned for this question.</summary>
     public double Points { get => _points; set => Set(ref _points, value); }
+
+    /// <summary>The student is on this question right now.</summary>
+    public bool IsCurrent { get => _current; set => Set(ref _current, value); }
+
+    public QuizRow Row { get; set; } = null!;
+    public QuizQuestion Question { get; set; } = null!;
+    public int Number { get; set; }
 }
 
 /// <summary>One student PC in the live results.</summary>
@@ -281,7 +499,8 @@ public sealed class QuizRow : ObservableObject
     {
         Pc = pc;
         OutOf = quiz.MaxPoints;
-        for (int i = 0; i < quiz.Questions.Count; i++) Cells.Add(new QuizCell());
+        for (int i = 0; i < quiz.Questions.Count; i++)
+            Cells.Add(new QuizCell { Row = this, Question = quiz.Questions[i], Number = i + 1 });
     }
 
     public StudentItem Pc { get; }
@@ -292,7 +511,22 @@ public sealed class QuizRow : ObservableObject
     public Dictionary<string, List<string>> Answers { get; } = new();
 
     public string? Name { get => _name; set { if (Set(ref _name, value)) Raise(nameof(Status)); } }
-    public bool Submitted { get => _submitted; set { if (Set(ref _submitted, value)) Raise(nameof(Status)); } }
+    public bool Submitted
+    {
+        get => _submitted;
+        set
+        {
+            if (!Set(ref _submitted, value)) return;
+            if (value) SetCurrent("");
+            Raise(nameof(Status));
+        }
+    }
+
+    /// <summary>Marks the question the student is looking at ("" = none).</summary>
+    internal void SetCurrent(string questionId)
+    {
+        foreach (var c in Cells) c.IsCurrent = questionId.Length > 0 && c.Question.Id == questionId;
+    }
     public double Score { get => _score; set { if (Set(ref _score, value)) Raise(nameof(ScoreText)); } }
 
     /// <summary>Submitted by the PC because the time ran out.</summary>
@@ -301,15 +535,34 @@ public sealed class QuizRow : ObservableObject
     /// <summary>When the answers were handed in (local time).</summary>
     public DateTime? SubmittedAt { get; set; }
 
+    /// <summary>Last "start over" (the PC may still report the old name for a moment).</summary>
+    internal DateTime ResetAt { get; set; }
+
     public string ScoreText => QuizText.Fraction(Score, OutOf);
 
     public string Status =>
         Submitted ? (TimedOut ? "انتهى وقته" : "أنهى")
         : !Pc.Online ? "غير متصل"
         : Name is null ? "يكتب اسمه..."
+        : Waiting ? "جاهز، ينتظر البدء"
         : $"يجيب ({Answers.Count}/{Cells.Count})";
 
-    internal void Refresh() => Raise(nameof(Status));
+    /// <summary>The quiz has not been started by the teacher yet (see <see cref="QuizSetup.WaitForStart"/>).</summary>
+    internal bool Waiting
+    {
+        get => _waiting;
+        set { if (_waiting != value) { _waiting = value; Raise(nameof(Status)); } }
+    }
+    bool _waiting;
+
+    /// <summary>Only a PC that is not connected can be taken out of the quiz.</summary>
+    public bool CanRemove => !Pc.Online;
+
+    internal void Refresh()
+    {
+        Raise(nameof(Status));
+        Raise(nameof(CanRemove));
+    }
 
     readonly Dictionary<string, long> _answerSeq = new();
 
@@ -336,8 +589,21 @@ public sealed class QuizSession
         Setup = setup;
         Id = Crypto.NewNonce();
         StartedAt = DateTime.Now;
-        if (quiz.DurationMinutes > 0) EndsAt = DateTime.UtcNow.AddMinutes(quiz.DurationMinutes);
+        Waiting = setup.WaitForStart;
+        if (!Waiting && quiz.DurationMinutes > 0) EndsAt = DateTime.UtcNow.AddMinutes(quiz.DurationMinutes);
         Report = new QuizReport(this);
+    }
+
+    /// <summary>Names being typed; the questions and the clock wait for <see cref="Begin"/>.</summary>
+    public bool Waiting { get; private set; }
+
+    /// <summary>The teacher starts the quiz: the clock runs from now.</summary>
+    public void Begin()
+    {
+        if (!Waiting) return;
+        Waiting = false;
+        if (Quiz.DurationMinutes > 0) EndsAt = DateTime.UtcNow.AddMinutes(Quiz.DurationMinutes);
+        foreach (var r in Rows) r.Waiting = false;
     }
 
     public Quiz Quiz { get; }
@@ -378,21 +644,31 @@ public sealed class QuizSession
     {
         var row = RowFor(pc);
         if (row is not null) return row;
-        row = new QuizRow(pc, Quiz);
+        row = new QuizRow(pc, Quiz) { Waiting = Waiting };
         Rows.Add(row);
         return row;
     }
 
+    /// <summary>A PC that is not there (off, or not in this lesson): out of the results and the report.</summary>
+    public void RemoveRow(QuizRow row)
+    {
+        if (!Rows.Remove(row)) return;
+        Report.Removed(row);
+    }
+
     /// <summary>The quiz for one PC, with what that student already answered (resent after a reboot).</summary>
-    public QuizStartPayload PayloadFor(QuizRow row)
+    public QuizStartPayload PayloadFor(QuizRow row, bool reset = false)
     {
         var p = Quiz.ToPayload(Id);
+        p.Waiting = Waiting;
+        p.Duration = Waiting && Quiz.DurationMinutes > 0 ? Quiz.DurationMinutes * 60 : null;
+        p.Reset = reset;
         p.Kind = Setup.Kind;
         p.ClassName = Setup.ClassName;
         p.Group = Setup.Group;
         p.Acks = true;
         p.FontPercent = Setup.FontPercent;
-        p.Name = row.Name ?? row.Pc.StudentNames; // the group's registered names, still to confirm
+        p.Name = row.Name ?? (Quiz.PrefillName ? row.Pc.StudentNames : null);
         p.SecondsLeft = SecondsLeft;
         foreach (var a in row.Answers)
         {
@@ -408,8 +684,9 @@ public sealed class QuizSession
         int index = Quiz.Questions.FindIndex(q => q.Id == questionId);
         if (index < 0) return;
         var question = Quiz.Questions[index];
-        var ids = answerIds.Where(id => question.Answers.Any(a => a.Id == id)).Distinct().ToList();
-        if (!question.Multiple && ids.Count > 1) ids = ids.Take(1).ToList();
+        var ids = question.Kind == QuizKind.Gaps ? GapAnswers(question, answerIds)
+            : answerIds.Where(id => question.Answers.Any(a => a.Id == id)).Distinct().ToList();
+        if (question.Kind == QuizKind.Choice && !question.Multiple && ids.Count > 1) ids = ids.Take(1).ToList();
         if (ids.Count == 0) row.Answers.Remove(questionId);
         else row.Answers[questionId] = ids;
         var cell = row.Cells[index];
@@ -417,6 +694,19 @@ public sealed class QuizSession
         cell.Mark = mark;
         row.Score = row.Cells.Sum(c => c.Points);
         row.Refresh();
+    }
+
+    /// <summary>"gap=card" entries of real gaps and cards, each gap and each card once, in gap order.</summary>
+    static List<string> GapAnswers(QuizQuestion q, IEnumerable<string> entries)
+    {
+        var gaps = q.GapNumbers();
+        var map = new SortedDictionary<int, string>();
+        foreach (var e in entries)
+        {
+            if (!QuizKinds.TryParseGap(e, out int gap, out var id) || !gaps.Contains(gap) || map.ContainsKey(gap) || map.ContainsValue(id)) continue;
+            if (q.Answers.Any(a => a.Id == id)) map[gap] = id;
+        }
+        return map.Select(kv => QuizKinds.GapAnswer(kv.Key, kv.Value)).ToList();
     }
 
     public void Reset(QuizRow row)
@@ -428,7 +718,9 @@ public sealed class QuizSession
             c.Points = 0;
         }
         row.Score = 0;
+        row.SetCurrent("");
         row.Name = null;
+        row.ResetAt = DateTime.Now;
         row.Submitted = false;
         row.TimedOut = false;
         row.SubmittedAt = null;
@@ -450,7 +742,7 @@ public sealed class QuizSession
         sb.Append("\tالنتيجة\tمن\tعلى 20\r\n");
         foreach (var r in Rows)
         {
-            sb.Append(Clean(r.Pc.DisplayName)).Append('\t').Append(Clean(r.Name ?? ""));
+            sb.Append(Clean(r.Pc.PcLabel)).Append('\t').Append(Clean(r.Name ?? ""));
             foreach (var c in r.Cells) sb.Append('\t').Append(c.Mark == QuizMark.None ? "" : QuizText.Number(c.Points));
             sb.Append('\t').Append(QuizText.Number(r.Score)).Append('\t').Append(QuizText.Number(r.OutOf))
                 .Append('\t').Append(QuizText.Number(QuizText.OutOf20(r.Score, r.OutOf))).Append("\r\n");
@@ -471,6 +763,14 @@ static class QuizText
     /// Left-to-right marks: WPF ignores the embedding characters (U+202A). In sentences "2.5 من 3" reads better.
     /// </summary>
     public static string Fraction(double value, double outOf) => "\u200E" + Number(value) + " / " + Number(outOf) + "\u200E";
+
+    /// <summary>" — ترتيب", " — عدة إجابات صحيحة"... ("" for a plain multiple choice).</summary>
+    public static string KindNote(QuizQuestion q) => q.Kind switch
+    {
+        QuizKind.Order => " — ترتيب",
+        QuizKind.Gaps => " — ملء الفراغات",
+        _ => q.Multiple ? " — عدة إجابات صحيحة" : "",
+    };
 
     /// <summary>The mark on the usual /20 scale.</summary>
     public static double OutOf20(double score, double outOf) => outOf > 0 ? Math.Round(score * 20 / outOf, 2) : 0;

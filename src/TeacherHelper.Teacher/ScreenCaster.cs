@@ -25,6 +25,12 @@ sealed class ScreenCaster
     Process? _ffmpeg;
     IPEndPoint _group = new(IPAddress.Parse(Defaults.MulticastGroup), Ports.Multicast);
     string _token = "";
+    /// <summary>Relay mode: the video comes from <see cref="Push"/> (a student's screen), not from the teacher's FFmpeg.</summary>
+    volatile bool _external;
+    readonly object _pushGate = new();
+    readonly byte[] _carry = new byte[ChunkSize];
+    int _carried;
+    object? _pushSource;
 
     public static string? FfmpegPath
     {
@@ -38,7 +44,7 @@ sealed class ScreenCaster
     /// <summary>Secret the students present to the relay; new for each share.</summary>
     public string Token => _token;
 
-    public bool IsRunning => _ffmpeg is not null;
+    public bool IsRunning => _ffmpeg is not null || _external;
 
     /// <summary>FFmpeg stopped on its own (worker thread). Argument: last error line.</summary>
     public event Action<string>? Crashed;
@@ -76,8 +82,55 @@ sealed class ScreenCaster
         thread.Start();
     }
 
+    /// <summary>
+    /// Relays a stream that is already compressed (a student's screen, see <see cref="StudentViewer.Tap"/>) to the
+    /// students, exactly like the teacher's own screen: no FFmpeg runs here, so it costs the teacher PC nothing.
+    /// </summary>
+    public void StartRelay(bool multicast)
+    {
+        Stop();
+        _token = Crypto.NewNonce();
+        EnsureRelayListener();
+        if (multicast) OpenMulticastSockets();
+        lock (_pushGate)
+        {
+            _carried = 0;
+            _pushSource = null;
+        }
+        _external = true;
+        Log.Info("Relaying a student's screen to the class");
+    }
+
+    /// <summary>MPEG-TS bytes in any sizes (relay mode); <paramref name="source"/>: a new one = a new stream, cut on its first byte.</summary>
+    public void Push(object source, byte[] data, int count)
+    {
+        if (!_external) return;
+        lock (_pushGate)
+        {
+            if (!ReferenceEquals(source, _pushSource))
+            {
+                _pushSource = source;
+                _carried = 0;
+            }
+            int offset = 0;
+            while (offset < count)
+            {
+                int n = Math.Min(ChunkSize - _carried, count - offset);
+                Buffer.BlockCopy(data, offset, _carry, _carried, n);
+                _carried += n;
+                offset += n;
+                if (_carried < ChunkSize) break;
+                var chunk = new byte[ChunkSize];
+                Buffer.BlockCopy(_carry, 0, chunk, 0, ChunkSize);
+                _carried = 0;
+                Distribute(chunk);
+            }
+        }
+    }
+
     public void Stop()
     {
+        _external = false;
         var proc = _ffmpeg;
         _ffmpeg = null;
         if (proc is not null)
@@ -265,7 +318,7 @@ sealed class ScreenCaster
                 if (one[0] == (byte)'\n') break;
                 line.Append((char)one[0]);
             }
-            if (_ffmpeg is null || !Crypto.SameText(line.ToString(), _token))
+            if (!IsRunning || !Crypto.SameText(line.ToString(), _token))
                 throw new IOException("Wrong token");
 
             var client = new RelayClient(tcp);

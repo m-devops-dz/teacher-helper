@@ -214,7 +214,7 @@ sealed class ClassServer
     }
 
     /// <summary>Global broadcast plus each subnet's directed broadcast (some routers only forward the latter).</summary>
-    static IEnumerable<IPAddress> BroadcastAddresses()
+    internal static IEnumerable<IPAddress> BroadcastAddresses()
     {
         yield return IPAddress.Broadcast;
         foreach (var ip in NetUtil.LocalAddresses(withMask: true))

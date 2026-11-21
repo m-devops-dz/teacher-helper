@@ -495,3 +495,6 @@ installer/tools/*.msi
 # Quiz folder: only the quizzes and the image credits go to git (results contain student names; the textbook is not ours)
 quiz/*.csv
 quiz/*.pdf
+
+# Print speaker: a separate tool, not part of the classroom app (kept local, not in git)
+tools/print-speaker/

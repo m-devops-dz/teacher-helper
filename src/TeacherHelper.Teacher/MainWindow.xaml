@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:TeacherHelper.Teacher"
-        Title="مساعد الأستاذ" Icon="pack://application:,,,/teacher.ico"
+        Title="قاعتي" Icon="pack://application:,,,/teacher.ico"
         Width="1280" Height="820" MinWidth="960" MinHeight="560"
         WindowStartupLocation="CenterScreen" WindowState="Maximized" FlowDirection="RightToLeft"
         FontFamily="Segoe UI" Background="#F4F4F4">
@@ -16,9 +16,12 @@
             <MenuItem Header="قفل" Click="Lock_Click" />
             <MenuItem Header="فتح القفل" Click="Unlock_Click" />
             <MenuItem Header="عرض شاشتي على المحدد" Click="Share_Click" />
+            <MenuItem Header="عرض شاشة هذا التلميذ على الآخرين" Click="Exhibit_Click" />
             <MenuItem Header="تنظيف سطح المكتب" Click="Clean_Click" />
             <MenuItem Header="تشغيل موقع / برنامج..." Click="Run_Click" />
             <MenuItem Header="إرسال ملفات..." Click="SendFiles_Click" />
+            <MenuItem Header="إعادة إرسال الملفات الفاشلة" Click="ResendFiles_Click" />
+            <MenuItem Header="قائمة المهام..." Click="Todo_Click" />
             <MenuItem Header="إيقاف التشغيل" Click="Shutdown_Click" />
             <MenuItem Header="إعادة التشغيل" Click="Restart_Click" />
             <Separator />
@@ -203,9 +206,38 @@
                     </DataTemplate>
                 </GridViewColumn.CellTemplate>
             </GridViewColumn>
+            <GridViewColumn Width="80">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="المهام" Tag="todo" ToolTip="مهام قائمة To-do المنجزة (الأحمر: لا يتقدم)" />
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                        <Border x:Name="Box" CornerRadius="3" Padding="4,0" ToolTip="{Binding TodoHint}">
+                            <TextBlock x:Name="Text" Text="{Binding TodoShort}" />
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding TodoFinished}" Value="True">
+                                <Setter TargetName="Text" Property="Foreground" Value="#2E9E62" />
+                                <Setter TargetName="Text" Property="FontWeight" Value="Bold" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding TodoBehind}" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#D9534F" />
+                                <Setter TargetName="Text" Property="Foreground" Value="White" />
+                                <Setter TargetName="Text" Property="FontWeight" Value="Bold" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </GridViewColumn.CellTemplate>
+            </GridViewColumn>
             <GridViewColumn Width="85" DisplayMemberBinding="{Binding DeepFreezeText}">
                 <GridViewColumn.Header>
                     <GridViewColumnHeader Content="التجميد" Tag="freeze" />
+                </GridViewColumn.Header>
+            </GridViewColumn>
+            <GridViewColumn Width="110" DisplayMemberBinding="{Binding AdminText}">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="الحساب" Tag="admin"
+                                          ToolTip="مسؤول: يُحدَّث وتُنفَّذ عليه أوامر المسؤول مباشرة. محدود + مفتاح: كذلك، عبر مفتاح الأستاذ. محدود: يحتاج تثبيت برنامج التلميذ مع ملف class.json الجديد، أو اسم وكلمة سر حساب مسؤول." />
                 </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn Width="60" DisplayMemberBinding="{Binding IdleMinutesText}">
@@ -256,6 +288,10 @@
                         </Border>
                         <Border x:Name="NoteDot" Background="#F5A623" Width="9" Height="9" CornerRadius="5"
                                 HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="3" />
+                        <Border x:Name="TodoBadge" Background="#CC1E5AA8" CornerRadius="6" Padding="4,0" Visibility="Collapsed"
+                                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" ToolTip="المهام المنجزة">
+                            <TextBlock Text="{Binding TodoShort}" Foreground="White" FontSize="10" FontWeight="Bold" />
+                        </Border>
                     </Grid>
                 </DockPanel>
             </Border>
@@ -279,6 +315,17 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
                     <Setter TargetName="NoteDot" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ShowTodo}" Value="True">
+                    <Setter TargetName="TodoBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding TodoFinished}" Value="True">
+                    <Setter TargetName="TodoBadge" Property="Background" Value="#E62E9E62" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding TodoBehind}" Value="True">
+                    <Setter TargetName="TodoBadge" Property="Background" Value="#F2D9534F" />
+                    <Setter TargetName="TodoBadge" Property="ToolTip" Value="{Binding TodoHint}" />
+                    <Setter TargetName="TodoBadge" Property="Padding" Value="5,1" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding ShowThumbnail}" Value="True">
                     <Setter TargetName="Thumb" Property="Visibility" Value="Visible" />
@@ -385,6 +432,8 @@
                                           ToolTip="تسجيل حضور الفوج في بداية الحصة، وتغيير أماكن التلاميذ على الحواسيب" />
                         <local:ToolButton Content="اختبار" Icon="{StaticResource IconQuiz}" GlyphBrush="#8E44AD" Click="Quiz_Click"
                                           ToolTip="إنشاء اختبار (أسئلة متعددة الاختيارات) وإرساله ومتابعة الإجابات مباشرة" />
+                        <local:ToolButton Content="المهام" Icon="{StaticResource IconTodo}" GlyphBrush="#2E9E62" Click="Todo_Click"
+                                          ToolTip="إرسال قائمة مهام (To-do) يضع عليها التلاميذ علامة عند الإنجاز، ومتابعة تقدمهم" />
                         <local:ToolButton Content="حماية" Icon="{StaticResource IconShield}" GlyphBrush="#1E5AA8" Click="Protect_Click"
                                           ToolTip="تعطيل أو تفعيل مدير المهام وخيارات Ctrl+Alt+Del عند كل التلاميذ" />
                         <local:ToolButton Content="إيقاف التشغيل" Icon="{StaticResource IconPower}" GlyphBrush="#D9534F" Click="Power_Click"
@@ -489,6 +538,11 @@
                                                     ToolTip="مجمّد (Deep Freeze)">
                                                 <TextBlock Text="❄ مجمّد" Foreground="#DFF3FF" FontSize="11" />
                                             </Border>
+                                            <!-- To-do list: progress; red when the student is not moving on -->
+                                            <Border x:Name="TodoBadge" Background="#CC1E5AA8" CornerRadius="9" Padding="8,2" Margin="0,4,0,0" Visibility="Collapsed"
+                                                    ToolTip="المهام المنجزة">
+                                                <TextBlock Text="{Binding TodoText}" Foreground="White" FontSize="11" FontWeight="Bold" />
+                                            </Border>
                                         </StackPanel>
                                         <!-- Raised hand / idle (top right) -->
                                         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" FlowDirection="LeftToRight">
@@ -536,6 +590,17 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsIdle}" Value="True">
                                     <Setter TargetName="IdleBadge" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ShowTodo}" Value="True">
+                                    <Setter TargetName="TodoBadge" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding TodoFinished}" Value="True">
+                                    <Setter TargetName="TodoBadge" Property="Background" Value="#E62E9E62" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding TodoBehind}" Value="True">
+                                    <Setter TargetName="TodoBadge" Property="Background" Value="#F2D9534F" />
+                                    <Setter TargetName="TodoBadge" Property="ToolTip" Value="{Binding TodoHint}" />
+                                    <Setter TargetName="NamePanel" Property="Background" Value="#F6C6CA" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding OddApp}" Value="True">
                                     <Setter TargetName="OddAppBadge" Property="Visibility" Value="Visible" />

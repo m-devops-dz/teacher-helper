@@ -60,17 +60,27 @@ public partial class MainWindow : Window
                                 "هل تريد إعادة تشغيل هذه الحواسيب الآن؟ (سيُغلق كل ما هو مفتوح عليها في كل المقاعد)"))
                 await _ctl.PowerAsync(pcs, PowerAction.Restart);
         }));
+        _ctl.SeatQuestionAsked += q => { _seatQuestions.Enqueue(q); Dispatcher.BeginInvoke(new Action(AskSeats)); };
         RefreshClassBox();
         ApplyView();
+        ContentRendered += (_, _) =>
+        {
+            // A few seconds after the dashboard is up, not on top of the program's own start.
+            var tip = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            tip.Tick += (_, _) =>
+            {
+                tip.Stop();
+                if (WiredTip.Due(_ctl.Settings)) Dialogs.Info(WiredTip.Text);
+            };
+            tip.Start();
+        };
 
         // Files dropped on the window: send them to the selected PCs (or the class).
         AllowDrop = true;
         Drop += async (_, e) =>
         {
             if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
-            var targets = Targets();
-            var request = SendFilesDialog.Ask(this, _ctl.Settings, TargetDescription(), files);
-            if (request is not null) await _ctl.SendFilesAsync(targets, request.Paths, request.Destination, request.Overwrite);
+            await SendFilesAsync(files);
         };
     }
 
@@ -119,6 +129,13 @@ public partial class MainWindow : Window
 
     void UpdateButtons()
     {
+        // The teacher's share was replaced by a student's (from the viewer window): its bar goes, the dashboard comes back.
+        if (_shareBar is not null && _ctl.Exhibited is not null)
+        {
+            _shareBar.Close();
+            _shareBar = null;
+            RestoreWindow();
+        }
         ShareButton.IsEnabled = !_ctl.IsSharing;
         StopShareButton.IsEnabled = _ctl.IsSharing;
     }
@@ -174,6 +191,15 @@ public partial class MainWindow : Window
 
     async void StopShare_Click(object sender, RoutedEventArgs e) => await StopShareAsync();
 
+    /// <summary>Tray menu: share my screen with the class, or stop when already sharing.</summary>
+    public async void ToggleShareFromTray()
+    {
+        if (_ctl.IsSharing) await StopShareAsync();
+        else Share_Click(this, new RoutedEventArgs());
+    }
+
+    public bool IsSharing => _ctl.IsSharing;
+
     async Task StopShareAsync()
     {
         _shareBar?.Close();
@@ -193,17 +219,37 @@ public partial class MainWindow : Window
     {
         var targets = Targets();
         var run = RunDialog.Ask(this, _ctl.Settings, TargetDescription());
-        if (run is not null) await _ctl.RunAsync(targets, run);
+        if (run is not null) await _ctl.RunAsync(targets, run.Run, run.AdminUser, run.AdminPassword);
     }
 
-    async void SendFiles_Click(object sender, RoutedEventArgs e)
+    async void SendFiles_Click(object sender, RoutedEventArgs e) => await SendFilesAsync(null);
+
+    async void ResendFiles_Click(object sender, RoutedEventArgs e)
     {
-        var targets = Targets();
-        var request = SendFilesDialog.Ask(this, _ctl.Settings, TargetDescription());
-        if (request is null) return;
         try
         {
-            await _ctl.SendFilesAsync(targets, request.Paths, request.Destination, request.Overwrite);
+            if (!await _ctl.ResendFailedFilesAsync()) Dialogs.Warn("لا توجد حواسيب فشل وصول الملفات إليها.");
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Warn("تعذر إرسال الملفات: " + ex.Message);
+        }
+    }
+
+    async Task SendFilesAsync(IEnumerable<string>? files)
+    {
+        var targets = Targets();
+        var request = SendFilesDialog.Ask(this, _ctl.Settings, TargetDescription(), files);
+        if (request is null) return;
+        // The table shows each PC's result on one line (received, already there, failed and why).
+        if (!_ctl.DetailsView)
+        {
+            _ctl.DetailsView = true;
+            ApplyView();
+        }
+        try
+        {
+            await _ctl.SendFilesAsync(targets, request.Paths, request.Destination, request.Overwrite, request.CloseUsers);
         }
         catch (Exception ex)
         {
@@ -214,6 +260,10 @@ public partial class MainWindow : Window
     void Power_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, PlacementTarget = (UIElement)sender };
+        var wake = new MenuItem { Header = "تشغيل الحواسيب المطفأة (Wake-on-LAN)" };
+        wake.Click += async (_, _) => await _ctl.WakeAsync(Targets());
+        menu.Items.Add(wake);
+        menu.Items.Add(new Separator());
         menu.Items.Add(PowerItem("إيقاف التشغيل", PowerAction.Shutdown));
         menu.Items.Add(PowerItem("إعادة التشغيل", PowerAction.Restart));
         menu.Items.Add(PowerItem("تسجيل الخروج", PowerAction.Logoff));
@@ -296,6 +346,8 @@ public partial class MainWindow : Window
         return item;
     }
 
+    void Todo_Click(object sender, RoutedEventArgs e) => TodoListWindow.Open(this, _ctl, Targets, TargetDescription);
+
     QuizResultsWindow? _quizWindow;
 
     async void Quiz_Click(object sender, RoutedEventArgs e)
@@ -307,7 +359,7 @@ public partial class MainWindow : Window
             return;
         }
         var targets = Targets();
-        var editor = new QuizEditorWindow(this, TargetDescription(), _ctl.Settings);
+        var editor = new QuizEditorWindow(this, TargetDescription(), _ctl.Settings, targets);
         if (editor.ShowDialog() != true || editor.Result is null || editor.Setup is null) return;
         await _ctl.StartQuizAsync(editor.Result, editor.Setup, targets);
         if (_ctl.Quiz is { } session) ShowQuizResults(session);
@@ -340,6 +392,18 @@ public partial class MainWindow : Window
     async void Control_Click(object sender, RoutedEventArgs e)
     {
         if (StudentList.SelectedItem is StudentItem item) await WatchAsync(item, control: true);
+    }
+
+    async void Exhibit_Click(object sender, RoutedEventArgs e)
+    {
+        if (StudentList.SelectedItem is not StudentItem item) return;
+        if (_ctl.IsSharing && _ctl.Exhibited is null)
+        {
+            if (!Dialogs.Confirm("شاشتك معروضة الآن على التلاميذ. هل تريد إيقافها وعرض شاشة هذا التلميذ بدلاً منها؟")) return;
+            await StopShareAsync();
+        }
+        var error = await _ctl.ExhibitAsync(item);
+        if (error is not null) Dialogs.Warn(error);
     }
 
     async Task WatchAsync(StudentItem item, bool control = false)
@@ -461,6 +525,44 @@ public partial class MainWindow : Window
     bool _fillingClassBox;
 
     /// <summary>"By the timetable (now: 1ع5 فوج2)", each group, "no group".</summary>
+    readonly Queue<SeatQuestion> _seatQuestions = new();
+    bool _askingSeat;
+
+    /// <summary>
+    /// Multiseat PC: a user not seen on any seat signed in while a seat of that PC is free. One question at a time;
+    /// the guess stays when the window is closed, and a seat whose user signed out meanwhile is not asked about.
+    /// </summary>
+    void AskSeats()
+    {
+        if (_askingSeat) return;
+        _askingSeat = true;
+        try
+        {
+            while (_seatQuestions.Count > 0)
+            {
+                var q = _seatQuestions.Dequeue();
+                if (q.Session.Closed || q.Provisional.Session != q.Session) continue;
+                var seats = q.Candidates.Where(c => c == q.Provisional || (!c.Online && _ctl.Students.Contains(c))).ToList();
+                var options = seats.Select(s => SeatLabel(s, s == q.Provisional ? q.PreviousUser : s.User))
+                                   .Concat(new[] { "شاشة أخرى (مقعد جديد)" }).ToList();
+                var owner = IsVisible && WindowState != WindowState.Minimized ? this : null;
+                int i = Dialogs.Choose(owner, "حاسوب متعدد المقاعد",
+                    $"سجّل المستخدم \"{q.User}\" الدخول على الحاسوب {q.Provisional.PcName}.\nعلى أي شاشة يجلس؟", options);
+                if (i < 0) continue;
+                _ctl.AnswerSeat(q, i < seats.Count ? seats[i] : null);
+            }
+        }
+        finally
+        {
+            _askingSeat = false;
+        }
+
+        // "أحمد / محمد — PC · seat1   (آخر مستخدم: seat1)": the group students there, the seat, who signed out of it.
+        static string SeatLabel(StudentItem seat, string? lastUser) =>
+            (seat.StudentNames is null ? seat.PcLabel : seat.StudentNames + "  —  " + seat.PcLabel) +
+            (string.IsNullOrWhiteSpace(lastUser) ? "" : "   (آخر مستخدم: " + lastUser!.Trim() + ")");
+    }
+
     void RefreshClassBox()
     {
         _fillingClassBox = true;
@@ -787,14 +889,14 @@ public partial class MainWindow : Window
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
             Title = "اختر مثبّت التلميذ الجديد",
-            Filter = "مثبّت التلميذ|TeacherHelper-Student-Setup*.exe|برامج|*.exe",
+            Filter = "مثبّت التلميذ|MyClassRoom-Student-Setup*.exe;TeacherHelper-Student-Setup*.exe|برامج|*.exe",
         };
         if (dlg.ShowDialog(this) != true) return;
         var path = dlg.FileName;
         if (!TeacherController.IsStudentSetup(path))
         {
             Dialogs.Warn("هذا الملف ليس مثبّت برنامج التلميذ.\n\n" +
-                         "اختر الملف TeacherHelper-Student-Setup.exe (الموجود بجانب مثبّت الأستاذ، في مجلد dist)، " +
+                         "اختر الملف MyClassRoom-Student-Setup.exe (الموجود بجانب مثبّت الأستاذ، في مجلد dist)، " +
                          "وليس البرنامج نفسه TeacherHelper.Student.exe.");
             return;
         }
@@ -825,7 +927,7 @@ public partial class MainWindow : Window
     void About_Click(object sender, RoutedEventArgs e)
     {
         var v = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3);
-        Dialogs.Info($"مساعد الأستاذ {v}\n\nبرنامج مجاني لإدارة قاعة الإعلاميات (ويندوز 7 إلى 11).\nعرض الشاشة يعتمد على FFmpeg: تُضغط الشاشة مرة واحدة وتُرسل لكل التلاميذ.");
+        Dialogs.Info($"{AppInfo.Name} {v}\n\nبرنامج مجاني لإدارة قاعة الإعلاميات (ويندوز 7 إلى 11).\nعرض الشاشة يعتمد على FFmpeg: تُضغط الشاشة مرة واحدة وتُرسل لكل التلاميذ.");
     }
 
     // ---------------------------------------------------------------- selection & zoom

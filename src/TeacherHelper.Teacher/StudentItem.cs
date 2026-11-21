@@ -109,7 +109,8 @@ public sealed class StudentItem : ObservableObject
         PcName,
         string.IsNullOrEmpty(Ip) ? null : (Online ? "IP: " : "آخر IP: ") + Ip,
         string.IsNullOrEmpty(Mac) ? null : "MAC: " + Mac,
-        Seat is null ? null : "حاسوب متعدد المقاعد — مقعد المستخدم: " + Seat,
+        Seat is null ? null : "حاسوب متعدد المقاعد — مقعد المستخدم: " + Seat +
+            (string.IsNullOrWhiteSpace(User) || User!.Trim().Equals(Seat, StringComparison.OrdinalIgnoreCase) ? "" : " (المستخدم الحالي: " + User + ")"),
         string.IsNullOrEmpty(Version) ? null : "إصدار برنامج التلميذ: " + Version,
         // Invariant: Arabic Windows may use the Hijri calendar (1448/05/20) for the current culture.
         LastSeen is { } seen ? "آخر اتصال: " + seen.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null,
@@ -172,6 +173,47 @@ public sealed class StudentItem : ObservableObject
     public string? IdleMinutesText => Online && IdleSeconds >= 60 ? $"{IdleSeconds / 60} د" : null;
 
     internal bool InQuiz { get; set; }
+
+    /// <summary>Tasks of the to-do list ticked on this PC, and how many there are (0: the PC does not have the list).</summary>
+    public int TodoDone { get => _todoDone; private set => Set(ref _todoDone, value); }
+    public int TodoTotal { get => _todoTotal; private set => Set(ref _todoTotal, value); }
+    int _todoDone, _todoTotal;
+
+    /// <summary>Not moving on with the list (nothing new ticked for a while, or well behind the class): stands out.</summary>
+    public bool TodoBehind { get => _todoBehind; private set => Set(ref _todoBehind, value); }
+    bool _todoBehind;
+
+    public bool TodoFinished => TodoTotal > 0 && TodoDone == TodoTotal;
+
+    /// <summary>Tile badge shown: the PC has the list and is connected.</summary>
+    public bool ShowTodo => Online && TodoTotal > 0;
+
+    /// <summary>Tile badge: "☐ 3 من 5", "⚠ 1 من 5", "✓ أنهى المهام"; null without a list.</summary>
+    public string? TodoText => TodoTotal == 0 ? null
+        : TodoFinished ? "✓ أنهى المهام"
+        : (TodoBehind ? "⚠ " : "☐ ") + TodoShort;
+
+    /// <summary>Room plan and details list: "3 من 5" ("3 / 5" comes out reversed in right-to-left cells).</summary>
+    public string? TodoShort => TodoTotal == 0 ? null : TodoDone + " من " + TodoTotal;
+
+    /// <summary>Why the PC stands out (tooltip).</summary>
+    public string? TodoHint { get => _todoHint; private set => Set(ref _todoHint, value); }
+    string? _todoHint;
+
+    /// <summary>Details list: when the last task was ticked.</summary>
+    public string? TodoLastText { get => _todoLastText; private set => Set(ref _todoLastText, value); }
+    string? _todoLastText;
+
+    internal void SetTodo(int done, int total, bool behind, string? hint, string? last)
+    {
+        bool changed = done != TodoDone || total != TodoTotal || behind != TodoBehind;
+        TodoDone = done;
+        TodoTotal = total;
+        TodoBehind = behind;
+        TodoHint = hint;
+        TodoLastText = last;
+        if (changed) Raise(nameof(TodoFinished), nameof(TodoText), nameof(TodoShort), nameof(ShowTodo));
+    }
     internal int ScreenWidth { get; set; }
     internal int ScreenHeight { get; set; }
 
@@ -223,6 +265,23 @@ public sealed class StudentItem : ObservableObject
     public string? DeepFreeze { get => _deepFreeze; set { if (Set(ref _deepFreeze, value)) Raise(nameof(ToolTipText), nameof(DeepFreezeText)); } }
 
     public string? DeepFreezeText => !Online ? null : DeepFreeze switch { "frozen" => "مجمّد", "thawed" => "غير مجمّد", _ => null };
+
+    string? _admin, _adminKeyId;
+
+    /// <summary>How the PC runs administrator actions (<see cref="AdminMode"/>); null: an agent before 1.3.37.</summary>
+    public string? Admin { get => _admin; set { if (Set(ref _admin, value)) Raise(nameof(AdminText)); } }
+
+    /// <summary>The teacher key the PC holds (compared with <see cref="TeacherKey.Id"/>).</summary>
+    public string? AdminKeyId { get => _adminKeyId; set { if (Set(ref _adminKeyId, value)) Raise(nameof(AdminText)); } }
+
+    /// <summary>Details list: can this PC be updated and take administrator commands from here?</summary>
+    public string? AdminText => !Online ? null : Admin switch
+    {
+        AdminMode.Elevated => "مسؤول",
+        AdminMode.Key => AdminKeyId == TeacherKey.Id ? "محدود + مفتاح" : "محدود، مفتاح آخر",
+        AdminMode.None => "محدود",
+        _ => null,
+    };
     public bool Viewing { get => _viewing; set { if (Set(ref _viewing, value)) RaiseState(); } }
     /// <summary>Multicast / unicast while viewing.</summary>
     public string? Transport { get => _transport; set { if (Set(ref _transport, value)) RaiseState(); } }
@@ -266,6 +325,10 @@ public sealed class StudentItem : ObservableObject
     /// <summary>The PC accepted <see cref="PendingUpgrade"/> and started the setup.</summary>
     internal bool UpgradeStarted { get; set; }
 
+    /// <summary>What the PC last said about itself, and when (to check the quiz it shows against the teacher's).</summary>
+    internal StudentState? Reported { get; private set; }
+    internal DateTime ReportedAt { get; private set; }
+
     internal void ApplyState(StudentState s)
     {
         Locked = s.Locked;
@@ -276,12 +339,14 @@ public sealed class StudentItem : ObservableObject
         HelpRaised = s.HelpRaised;
         DeepFreeze = s.DeepFreeze;
         InQuiz = s.QuizId is not null;
+        Reported = s;
+        ReportedAt = DateTime.UtcNow;
         if (s.ScreenWidth > 0) ScreenWidth = s.ScreenWidth;
         if (s.ScreenHeight > 0) ScreenHeight = s.ScreenHeight;
     }
 
     internal void RaiseState() => Raise(nameof(State), nameof(StateText), nameof(ShowThumbnail), nameof(IsIdle), nameof(IdleText), nameof(ToolTipText),
-        nameof(IdleMinutesText), nameof(AppText), nameof(AppName), nameof(DeepFreezeText), nameof(LastSeenText));
+        nameof(IdleMinutesText), nameof(AppText), nameof(AppName), nameof(DeepFreezeText), nameof(AdminText), nameof(LastSeenText), nameof(ShowTodo));
 }
 
 /// <summary>Tile order chosen by the teacher.</summary>
@@ -295,9 +360,11 @@ public static class StudentSort
     public const string App = "app";
     public const string State = "state";
     public const string Freeze = "freeze";
+    public const string Admin = "admin";
     public const string Idle = "idle";
     public const string Seen = "seen";
     public const string Mac = "mac";
+    public const string Todo = "todo";
 
     /// <summary>Descending reverses the key only: PCs without the value stay at the end.</summary>
     public static IComparer<StudentItem> For(string sortBy, bool descending = false)
@@ -312,6 +379,9 @@ public static class StudentSort
             App => By(a => a.AppName, d),
             Mac => By(a => a.Mac, d),
             Freeze => By(a => a.DeepFreezeText, d),
+            Admin => By(a => a.AdminText, d),
+            // Not moving on first, then the fewest tasks done; PCs without the list last.
+            Todo => Comparer<StudentItem>.Create((a, b) => Then(TodoKey(a) == TodoKey(b) ? 0 : TodoKey(a) < 0 ? 1 : TodoKey(b) < 0 ? -1 : d * TodoKey(a).CompareTo(TodoKey(b)), a, b)),
             State => Comparer<StudentItem>.Create((a, b) => Then(d * StateRank(a).CompareTo(StateRank(b)), a, b)),
             Idle => Comparer<StudentItem>.Create((a, b) => Then(d * (a.Online ? a.IdleSeconds : -1).CompareTo(b.Online ? b.IdleSeconds : -1), a, b)),
             Seen => Comparer<StudentItem>.Create((a, b) => Then(d * SeenKey(a).CompareTo(SeenKey(b)), a, b)),
@@ -321,6 +391,8 @@ public static class StudentSort
 
     static IComparer<StudentItem> By(Func<StudentItem, string?> key, int d) =>
         Comparer<StudentItem>.Create((a, b) => Then(Last(key(a), key(b), d * NaturalComparer.Instance.Compare(key(a), key(b))), a, b));
+
+    static double TodoKey(StudentItem s) => s.TodoTotal == 0 ? -1 : (s.TodoBehind ? 0 : 1) + (double)s.TodoDone / s.TodoTotal;
 
     static DateTime SeenKey(StudentItem s) => s.Online ? DateTime.MaxValue : s.LastSeen ?? DateTime.MinValue;
 

@@ -25,7 +25,7 @@ namespace TeacherHelper.Student;
 /// if the PC reboots (the teacher resends the quiz with the answers already given). The teacher sets the text size
 /// (smaller = harder to read from the next seat) and can change it during the quiz.
 /// </summary>
-sealed class QuizWindow : Window
+sealed partial class QuizWindow : Window
 {
     static readonly Color AccentColor = Color.FromRgb(0x1E, 0x5A, 0xA8);
     static readonly Brush Accent = Frozen(AccentColor);
@@ -74,9 +74,17 @@ sealed class QuizWindow : Window
     readonly StackPanel _clockPanel = new() { Orientation = Orientation.Horizontal, MinHeight = 40, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
     bool _clockHidden, _lastMinuteShown;
 
-    public QuizWindow(QuizStartPayload quiz)
+    /// <summary>Name typed, waiting for the teacher to start (<see cref="QuizStartPayload.Waiting"/>).</summary>
+    bool _waiting, _onWaitPage;
+
+    /// <param name="nameDone">
+    /// The same quiz sent again while the student had already typed the name: straight to the questions (or the
+    /// waiting page), not back to the name page.
+    /// </param>
+    public QuizWindow(QuizStartPayload quiz, bool nameDone = false)
     {
         _quiz = quiz;
+        _waiting = quiz.Waiting;
         _typedName = quiz.Name ?? "";
         if (quiz.Selections is { Count: > 0 } selections)
         {
@@ -89,7 +97,7 @@ sealed class QuizWindow : Window
         var random = new Random();
         _order = quiz.Questions.OrderBy(_ => random.Next()).ToList();
         foreach (var q in quiz.Questions)
-            _choiceOrder[q.Id] = quiz.ShuffleAnswers ? q.Answers.OrderBy(_ => random.Next()).ToList() : q.Answers.ToList();
+            _choiceOrder[q.Id] = quiz.ShuffleAnswers && string.IsNullOrEmpty(q.Kind) ? q.Answers.OrderBy(_ => random.Next()).ToList() : q.Answers.ToList(); // order / gaps: mixed by the teacher
         SetScale(quiz.FontPercent);
 
         Title = quiz.Title;
@@ -178,11 +186,47 @@ sealed class QuizWindow : Window
             _clock.Start();
             UpdateClock(); // time already over (PC rebooted after the end): hands in at once
         };
-        ShowNamePage();
+        if (nameDone && _typedName.Trim().Length >= 2)
+        {
+            StudentName = _typedName.Trim();
+            if (_waiting) ShowWaitPage();
+            else ShowQuestion(top: true);
+        }
+        else ShowNamePage();
+    }
+
+    /// <summary>Typing names, the teacher has not started the quiz yet.</summary>
+    public bool Waiting => _waiting;
+
+    /// <summary>The teacher starts the quiz: the clock runs from now; a student who is waiting sees the first question.</summary>
+    public void Begin(int? secondsLeft)
+    {
+        if (!_waiting || _submitted) return;
+        _waiting = false;
+        SetTimeLeft(secondsLeft);
+        if (_onWaitPage)
+        {
+            _index = 0;
+            ShowQuestion(top: true);
+            Native.ForceForeground(Handle);
+        }
     }
 
     public string QuizId => _quiz.QuizId;
     public string? StudentName { get; private set; }
+
+    /// <summary>The question on the screen ("" = none).</summary>
+    public string CurrentQuestionId { get; private set; } = "";
+
+    /// <summary>Raised when the student moves to another question (or leaves them: "").</summary>
+    public event Action<string>? Viewing;
+
+    void SetCurrent(string questionId)
+    {
+        if (CurrentQuestionId == questionId) return;
+        CurrentQuestionId = questionId;
+        Viewing?.Invoke(questionId);
+    }
 
     /// <summary>Question id → the answers ticked (questions without any are left out).</summary>
     public IReadOnlyDictionary<string, List<string>> Answers => _answers;
@@ -232,7 +276,8 @@ sealed class QuizWindow : Window
     /// <summary>A font size at the teacher's text size.</summary>
     double F(double size) => Math.Round(size * _scale, 1);
 
-    int? SecondsLeft => _secondsAtStart is { } s ? (int)Math.Max(0, Math.Ceiling(s - _since.Elapsed.TotalSeconds)) : null;
+    /// <summary>Null = no time limit.</summary>
+    public int? SecondsLeft => _secondsAtStart is { } s ? (int)Math.Max(0, Math.Ceiling(s - _since.Elapsed.TotalSeconds)) : null;
 
     void UpdateClock()
     {
@@ -281,6 +326,8 @@ sealed class QuizWindow : Window
 
     void ShowNamePage()
     {
+        SetCurrent("");
+        _onWaitPage = false;
         _redraw = ShowNamePage;
         _header.Text = "";
         UpdateProgress();
@@ -303,7 +350,8 @@ sealed class QuizWindow : Window
         var stats = new UniformGrid { Rows = 1, Margin = new Thickness(0, 22, 0, 22) };
         stats.Children.Add(Stat(_quiz.Questions.Count.ToString(), "سؤال"));
         stats.Children.Add(Stat(Number(_quiz.Questions.Sum(q => q.Points)), "نقطة"));
-        stats.Children.Add(_quiz.SecondsLeft is { } s ? Stat(((s + 59) / 60).ToString(), "دقيقة") : Stat("—", "بدون وقت محدد"));
+        var limit = _waiting ? _quiz.Duration : SecondsLeft;
+        stats.Children.Add(limit is { } s ? Stat(((s + 59) / 60).ToString(), "دقيقة") : Stat("—", "بدون وقت محدد"));
         body.Children.Add(stats);
 
         body.Children.Add(new TextBlock { Text = "اكتب اسمك ولقبك:", FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
@@ -333,7 +381,8 @@ sealed class QuizWindow : Window
             StudentName = name;
             NameEntered?.Invoke(name);
             _index = 0;
-            ShowQuestion(top: true);
+            if (_waiting) ShowWaitPage();
+            else ShowQuestion(top: true);
         }
         start.Click += (_, _) => Go();
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
@@ -350,10 +399,51 @@ sealed class QuizWindow : Window
         Dispatcher.BeginInvoke(new Action(() => { box.Focus(); box.CaretIndex = box.Text.Length; }), DispatcherPriority.Input);
     }
 
+    /// <summary>Name sent; the questions come when the teacher starts the quiz for the whole class.</summary>
+    void ShowWaitPage()
+    {
+        SetCurrent("");
+        _onWaitPage = true;
+        _redraw = ShowWaitPage;
+        _header.Text = "";
+        UpdateProgress();
+        var body = new StackPanel();
+        body.Children.Add(new TextBlock
+        {
+            Text = _quiz.Title, FontSize = F(28), FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 0, 18),
+        });
+        body.Children.Add(new TextBlock
+        {
+            Text = StudentName ?? "", FontSize = F(24), FontWeight = FontWeights.SemiBold, Foreground = Accent,
+            HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+        });
+        body.Children.Add(new TextBlock
+        {
+            Text = "انتظر، سيبدأ الأستاذ الاختبار بعد قليل...", FontSize = F(22), Foreground = Muted,
+            HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 18, 0, 6),
+        });
+        var limit = _quiz.Duration;
+        body.Children.Add(new TextBlock
+        {
+            Text = $"{_order.Count} سؤال" + (limit is { } s ? $" — {(s + 59) / 60} دقيقة تبدأ عند انطلاق الاختبار" : ""),
+            FontSize = F(16), Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var edit = Secondary("تعديل الاسم");
+        edit.Margin = new Thickness(0, 24, 0, 0);
+        edit.Click += (_, _) => ShowNamePage();
+        body.Children.Add(edit);
+        _page.Content = Card(body, 700);
+    }
+
     void ShowQuestion(bool top = false)
     {
+        _onWaitPage = false;
         _redraw = () => ShowQuestion();
         var q = _order[_index];
+        SetCurrent(q.Id);
         int answered = _order.Count(x => _answers.ContainsKey(x.Id));
         _header.Text = $"السؤال {_index + 1} من {_order.Count}";
         UpdateProgress();
@@ -363,23 +453,34 @@ sealed class QuizWindow : Window
         var tags = new WrapPanel();
         tags.Children.Add(Chip($"السؤال {_index + 1}", Accent, Brushes.White, F(15)));
         tags.Children.Add(Chip(Number(q.Points) + (q.Points == 1 ? " نقطة" : " ن"), Tile, Muted, F(15)));
-        if (q.Multiple) tags.Children.Add(Chip("اختر كل الإجابات الصحيحة", AmberSoft, Amber, F(15)));
+        bool choice = string.IsNullOrEmpty(q.Kind);
+        if (q.Multiple && choice) tags.Children.Add(Chip("اختر كل الإجابات الصحيحة", AmberSoft, Amber, F(15)));
+        if (q.Kind == QuizKinds.Order) tags.Children.Add(Chip("رتّب بالسحب أو بالأسهم", AmberSoft, Amber, F(15)));
+        if (q.Kind == QuizKinds.Gaps) tags.Children.Add(Chip("اسحب كل بطاقة إلى مكانها", AmberSoft, Amber, F(15)));
         body.Children.Add(tags);
-        body.Children.Add(new TextBlock { Text = q.Text, FontSize = F(26), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 12), LineHeight = F(26) * 1.45 });
-        if (Picture(q.Image, 320) is { } picture) body.Children.Add(picture);
-
-        var choices = new UniformGrid { Columns = _choiceOrder[q.Id].Count > 2 ? 2 : 1, Margin = new Thickness(-8, 8, -8, 0) };
-        var order = _choiceOrder[q.Id];
-        for (int i = 0; i < order.Count; i++)
+        if (q.Kind == QuizKinds.Gaps) body.Children.Add(GapsBody(q)); // the text and picture hold the gaps
+        else
         {
-            var choice = order[i];
-            bool selected = ticked is not null && ticked.Contains(choice.Id);
-            var id = choice.Id;
-            var button = AnswerButton(i < Letters.Length ? Letters[i] : (i + 1).ToString(), choice, selected, q.Multiple);
-            button.Click += (_, _) => Choose(q, id);
-            choices.Children.Add(button);
+            body.Children.Add(new TextBlock { Text = q.Text, FontSize = F(26), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 12), LineHeight = F(26) * 1.45 });
+            if (Picture(q.Image, 320) is { } picture) body.Children.Add(picture);
         }
-        body.Children.Add(choices);
+
+        if (q.Kind == QuizKinds.Order) body.Children.Add(OrderBody(q));
+        else if (choice)
+        {
+            var choices = new UniformGrid { Columns = _choiceOrder[q.Id].Count > 2 ? 2 : 1, Margin = new Thickness(-8, 8, -8, 0) };
+            var order = _choiceOrder[q.Id];
+            for (int i = 0; i < order.Count; i++)
+            {
+                var c = order[i];
+                bool selected = ticked is not null && ticked.Contains(c.Id);
+                var id = c.Id;
+                var button = AnswerButton(i < Letters.Length ? Letters[i] : (i + 1).ToString(), c, selected, q.Multiple);
+                button.Click += (_, _) => Choose(q, id);
+                choices.Children.Add(button);
+            }
+            body.Children.Add(choices);
+        }
 
         // Navigation: previous / next, plus one small button per question to jump (answered ones are blue).
         var nav = new DockPanel { Margin = new Thickness(0, 28, 0, 0), LastChildFill = true };
@@ -510,6 +611,8 @@ sealed class QuizWindow : Window
 
     void ShowDonePage()
     {
+        SetCurrent("");
+        _onWaitPage = false;
         _redraw = ShowDonePage;
         _header.Text = "";
         var circle = new Border
@@ -664,24 +767,36 @@ sealed class QuizWindow : Window
         return s;
     }
 
-    static Image? Picture(string? base64, double maxHeight)
+    static Image? Picture(string? base64, double maxHeight) =>
+        Decode(base64) is { } img
+            ? new Image { Source = img, MaxHeight = maxHeight, Stretch = Stretch.Uniform, Margin = new Thickness(0, 4, 0, 8), FlowDirection = FlowDirection.LeftToRight }
+            : null;
+
+    /// <summary>Decoded once: drag questions draw their page again after every move.</summary>
+    static readonly Dictionary<string, BitmapImage?> Decoded = new();
+
+    static BitmapImage? Decode(string? base64)
     {
         if (string.IsNullOrEmpty(base64)) return null;
+        if (Decoded.TryGetValue(base64!, out var known)) return known;
+        BitmapImage? img = null;
         try
         {
-            var img = new BitmapImage();
+            img = new BitmapImage();
             img.BeginInit();
             img.CacheOption = BitmapCacheOption.OnLoad;
             img.StreamSource = new MemoryStream(Convert.FromBase64String(base64));
             img.EndInit();
             img.Freeze();
-            return new Image { Source = img, MaxHeight = maxHeight, Stretch = Stretch.Uniform, Margin = new Thickness(0, 4, 0, 8), FlowDirection = FlowDirection.LeftToRight };
         }
         catch (Exception ex)
         {
             Log.Error("Quiz picture could not be shown", ex);
-            return null;
+            img = null;
         }
+        if (Decoded.Count > 200) Decoded.Clear();
+        Decoded[base64!] = img;
+        return img;
     }
 
     // ---------------------------------------------------------------- stays on top until submitted
@@ -698,7 +813,7 @@ sealed class QuizWindow : Window
 
     void KeepInFront()
     {
-        if (_submitted || _asking || !IsVisible) return; // the "finish?" message box must stay usable
+        if (_submitted || _asking || _dragging || !IsVisible) return; // the "finish?" message box must stay usable
         Reassert();
         var fg = Native.GetForegroundWindow();
         if (fg != Handle) Native.ForceForeground(Handle);

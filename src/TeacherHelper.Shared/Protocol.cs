@@ -77,6 +77,12 @@ public static class MsgType
     public const string QuizTime = "quizTime";
     public const string QuizFont = "quizFont";
 
+    /// <summary>
+    /// The teacher starts a quiz sent with <see cref="QuizStartPayload.Waiting"/> (<see cref="QuizTimePayload"/>): the
+    /// questions show and the clock starts. Not confirmed: <see cref="StudentState.QuizWaiting"/> tells it was missed.
+    /// </summary>
+    public const string QuizBegin = "quizBegin";
+
     /// <summary>The teacher got the name, answer or hand-in numbered <see cref="QuizAckPayload.Seq"/> (1.3.18+).</summary>
     public const string QuizAck = "quizAck";
     public const string Restrictions = "restrictions";
@@ -88,12 +94,22 @@ public static class MsgType
     public const string NetTest = "netTest";
     public const string Upgrade = "upgrade";
 
+    /// <summary>A command with administrator rights, also on standard accounts (1.3.37+), see <see cref="AdminRunPayload"/>.</summary>
+    public const string AdminRun = "adminRun";
+
     /// <summary>Ask the students at this PC to type their names (a class is being registered), and close that page.</summary>
     public const string RegisterStart = "registerStart";
     public const string RegisterStop = "registerStop";
 
     /// <summary>The teacher saved the names sent (<see cref="RegisterStopPayload"/>): the PC stops sending them again.</summary>
     public const string RegisterAck = "registerAck";
+
+    /// <summary>
+    /// A to-do list on the student's screen (1.3.27+); sent again with the same id when the teacher edits it (the
+    /// ticks of the tasks kept stay). <see cref="TodoStop"/> closes it. Older agents ignore both.
+    /// </summary>
+    public const string TodoStart = "todoStart";
+    public const string TodoStop = "todoStop";
 
     // Student -> teacher
     public const string Status = "status";
@@ -103,6 +119,9 @@ public static class MsgType
     public const string QuizName = "quizName";
     public const string QuizAnswer = "quizAnswer";
     public const string QuizSubmit = "quizSubmit";
+
+    /// <summary>The question the student is looking at now (not confirmed: the latest one is what counts).</summary>
+    public const string QuizAt = "quizAt";
     public const string WifiNetworks = "wifiNetworks";
     public const string WifiEvent = "wifiEvent";
     public const string Activity = "activity";
@@ -110,6 +129,9 @@ public static class MsgType
 
     /// <summary>The names typed at this PC (one or two students).</summary>
     public const string RegisterNames = "registerNames";
+
+    /// <summary>The tasks ticked on the to-do list (all of them, each time one changes, and after reconnecting).</summary>
+    public const string TodoProgress = "todoProgress";
 
     // Both ways: the student raises / lowers its hand, the teacher lowers it ("helped").
     public const string HelpRequest = "help";
@@ -144,6 +166,24 @@ public sealed class StudentState
     /// <summary>Quiz currently open on this PC (still there after a Wi-Fi drop, gone after a reboot).</summary>
     public string? QuizId { get; set; }
 
+    /// <summary>
+    /// Time left in that quiz when this was sent: -1 = no time limit, null = no quiz, or an agent older than this field
+    /// (the teacher then cannot check the clock). The teacher compares it with its own and sends the time again.
+    /// </summary>
+    public int? QuizSecondsLeft { get; set; }
+
+    /// <summary>The quiz on this PC was handed in by the end of the time.</summary>
+    public bool QuizTimedOut { get; set; }
+
+    /// <summary>The quiz on this PC waits for the teacher to start it (names typed, no questions yet).</summary>
+    public bool QuizWaiting { get; set; }
+
+    /// <summary>
+    /// The name typed in that quiz (null: not yet). Sent with every state, so a name message lost or dropped on the
+    /// way still reaches the teacher.
+    /// </summary>
+    public string? QuizName { get; set; }
+
     /// <summary>Wi-Fi network the PC is on (null: none, or no Wi-Fi adapter).</summary>
     public string? Ssid { get; set; }
 
@@ -156,6 +196,9 @@ public sealed class StudentState
     /// <summary>Primary screen in pixels (the teacher's viewer sizes its picture with it).</summary>
     public int ScreenWidth { get; set; }
     public int ScreenHeight { get; set; }
+
+    /// <summary>To-do list shown on this PC (null: none; agents older than 1.3.27 never have one).</summary>
+    public string? TodoId { get; set; }
 }
 
 public sealed class HelloPayload
@@ -173,6 +216,66 @@ public sealed class HelloPayload
     /// </summary>
     public int Session { get; set; }
     public int Pid { get; set; }
+
+    /// <summary>
+    /// How this PC runs administrator actions (<see cref="AdminMode"/>); null from agents before 1.3.37.
+    /// </summary>
+    public string? Admin { get; set; }
+
+    /// <summary><see cref="Crypto.KeyId"/> of the teacher key installed on this PC (null: none).</summary>
+    public string? AdminKeyId { get; set; }
+}
+
+public static class AdminMode
+{
+    /// <summary>The Windows account is an administrator: the agent itself has the rights.</summary>
+    public const string Elevated = "elevated";
+
+    /// <summary>Standard account, teacher key installed: requests signed by the teacher run through the SYSTEM task.</summary>
+    public const string Key = "key";
+
+    /// <summary>Standard account, no teacher key: only with an administrator's name and password.</summary>
+    public const string None = "none";
+}
+
+public static class AdminKind
+{
+    public const string Command = "command";
+    public const string Setup = "setup";
+}
+
+/// <summary>
+/// What the teacher signs with its key for one PC. The student agent cannot make or change one (it only has the
+/// public key), and an old one is refused (<see cref="Seq"/> only grows).
+/// </summary>
+public sealed class AdminRequest
+{
+    public string Kind { get; set; } = AdminKind.Command;
+
+    /// <summary>Name of the PC it is meant for.</summary>
+    public string Pc { get; set; } = "";
+    public long Seq { get; set; }
+
+    /// <summary>The command line (<see cref="AdminKind.Command"/>) or the setup's arguments (<see cref="AdminKind.Setup"/>).</summary>
+    public string Command { get; set; } = "";
+
+    /// <summary>SHA-256 of the setup file (<see cref="AdminKind.Setup"/>).</summary>
+    public string Sha256 { get; set; } = "";
+    public string Signature { get; set; } = "";
+
+    public string SignedText() => $"admin|{Kind}|{(Pc ?? "").ToUpperInvariant()}|{Seq}|{(Sha256 ?? "").ToUpperInvariant()}|{Command}";
+}
+
+public sealed class AdminRunPayload
+{
+    public string Command { get; set; } = "";
+
+    /// <summary>Signed by the teacher key, for PCs that hold it (null: the teacher has no key).</summary>
+    public AdminRequest? Request { get; set; }
+
+    /// <summary>For PCs without the key: an administrator account of that PC. Never stored on either side.</summary>
+    public string? User { get; set; }
+    public string? Password { get; set; }
 }
 
 public sealed class LockPayload
@@ -262,6 +365,12 @@ public sealed class RunPayload
 
     /// <summary>Program arguments (<see cref="RunKind.Program"/> only).</summary>
     public string? Arguments { get; set; }
+
+    /// <summary>
+    /// <see cref="RunKind.Command"/> with administrator rights: kept with the teacher's recent commands only, such a
+    /// command travels as <see cref="MsgType.AdminRun"/>.
+    /// </summary>
+    public bool Admin { get; set; }
 }
 
 public static class PowerAction
@@ -295,6 +404,12 @@ public sealed class OfferedFile
 {
     public string Name { get; set; } = "";
     public long Size { get; set; }
+
+    /// <summary>
+    /// Of the file (null from a teacher older than 1.3.25): a copy damaged on the way is downloaded again, and a file
+    /// already there with the same content is not downloaded at all (a resend, the other seat of a multiseat PC).
+    /// </summary>
+    public string? Sha256 { get; set; }
 }
 
 /// <summary>
@@ -315,6 +430,12 @@ public sealed class FileOfferPayload
 
     /// <summary>Replace a file with the same name; otherwise the new one is saved as "name (2).ext".</summary>
     public bool Overwrite { get; set; }
+
+    /// <summary>
+    /// With <see cref="Overwrite"/>: a program that has the old file open (Excel, Word...) is closed, without saving,
+    /// so the file can be replaced. Otherwise such a file is reported as in use.
+    /// </summary>
+    public bool CloseUsers { get; set; }
 }
 
 /// <summary>
@@ -331,6 +452,9 @@ public sealed class UpgradePayload
 
     /// <summary>Version of the setup ("1.2.1"), null if it has none.</summary>
     public string? Version { get; set; }
+
+    /// <summary>Signed by the teacher key: lets a standard account install it through the SYSTEM task (1.3.37+).</summary>
+    public AdminRequest? Request { get; set; }
 }
 
 public sealed class FileProgressPayload
@@ -339,6 +463,9 @@ public sealed class FileProgressPayload
     public int Percent { get; set; }
     public bool Done { get; set; }
     public string? Error { get; set; }
+
+    /// <summary>With <see cref="Done"/>: how many of the files were already there, with the same content (not copied again).</summary>
+    public int Existed { get; set; }
 }
 
 /// <summary>Class-wide limits on the student accounts (Windows policies), kept by the student PC until changed.</summary>
@@ -509,6 +636,72 @@ public sealed class QuizQuestionPayload
 
     /// <summary>What the question is worth: 0.5, 1, 1.5 or 2.</summary>
     public double Points { get; set; } = 1;
+
+    /// <summary>
+    /// "" = multiple choice; <see cref="QuizKinds.Order"/> or <see cref="QuizKinds.Gaps"/> (1.3.39+; older agents show
+    /// the items as ordinary answers).
+    /// </summary>
+    public string Kind { get; set; } = "";
+
+    /// <summary>Gaps: the gaps are boxes on <see cref="Image"/> (else "[1]", "[2]"... in <see cref="Text"/>).</summary>
+    public bool GapsOnImage { get; set; }
+
+    /// <summary>
+    /// Gaps on the picture: the boxes do not hide what is under them (the student sees the button and puts its name on
+    /// it), the card shows as a label under the box. Older agents ignore it and cover the boxes.
+    /// </summary>
+    public bool GapsKeepPicture { get; set; }
+
+    /// <summary>Gaps on the picture (<see cref="GapsOnImage"/>).</summary>
+    public List<QuizGapPayload> Gaps { get; set; } = new();
+}
+
+/// <summary>A gap on the question's picture, in fractions of the picture's width and height (0..1).</summary>
+public sealed class QuizGapPayload
+{
+    public int Number { get; set; }
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double W { get; set; }
+    public double H { get; set; }
+}
+
+/// <summary>
+/// The question kinds besides multiple choice. Order: the answer is every item id, in the student's order (the items
+/// arrive shuffled). Gaps: the student drags cards (words or pictures) into the gaps; the answer is one
+/// "gap=card id" entry per gap filled (<see cref="GapAnswer"/>).
+/// </summary>
+public static class QuizKinds
+{
+    public const string Order = "order";
+    public const string Gaps = "gaps";
+
+    /// <summary>A gap in the question text: "[1]" to "[9]".</summary>
+    public static readonly System.Text.RegularExpressions.Regex Marker = new(@"\[([1-9])\]");
+
+    /// <summary>The gaps written in a text, in reading order, each once.</summary>
+    public static List<int> TextGaps(string? text)
+    {
+        var list = new List<int>();
+        foreach (System.Text.RegularExpressions.Match m in Marker.Matches(text ?? ""))
+        {
+            int n = m.Groups[1].Value[0] - '0';
+            if (!list.Contains(n)) list.Add(n);
+        }
+        return list;
+    }
+
+    public static string GapAnswer(int gap, string cardId) => gap.ToString(System.Globalization.CultureInfo.InvariantCulture) + "=" + cardId;
+
+    public static bool TryParseGap(string entry, out int gap, out string cardId)
+    {
+        gap = 0;
+        cardId = "";
+        int eq = entry.IndexOf('=');
+        if (eq <= 0 || !int.TryParse(entry.Substring(0, eq), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out gap)) return false;
+        cardId = entry.Substring(eq + 1);
+        return cardId.Length > 0;
+    }
 }
 
 public sealed class QuizStartPayload
@@ -535,6 +728,21 @@ public sealed class QuizStartPayload
 
     /// <summary>When resent (PC rebooted, wrong name): what the student had already entered.</summary>
     public string? Name { get; set; }
+
+    /// <summary>
+    /// The students type their names, then wait until the teacher starts (<see cref="MsgType.QuizBegin"/>); the clock
+    /// starts then. Agents older than this field start at once.
+    /// </summary>
+    public bool Waiting { get; set; }
+
+    /// <summary>While <see cref="Waiting"/>: the time the quiz will last, in seconds (null = no limit), shown on the name page.</summary>
+    public int? Duration { get; set; }
+
+    /// <summary>
+    /// Sent again by "start over": the name and answers shown on the PC are dropped. Otherwise a copy of a quiz
+    /// already shown keeps what the student entered that the teacher had not received yet.
+    /// </summary>
+    public bool Reset { get; set; }
 
     /// <summary>Question id → the first answer ticked: for agents older than 1.3.0, which know one answer per question.</summary>
     public Dictionary<string, string> Answers { get; set; } = new();
@@ -564,6 +772,14 @@ public sealed class QuizAnswerPayload
     public List<string>? AnswerIds { get; set; }
 
     public long Seq { get; set; }
+}
+
+public sealed class QuizAtPayload
+{
+    public string QuizId { get; set; } = "";
+
+    /// <summary>"" = no question (typing the name, or handed in).</summary>
+    public string QuestionId { get; set; } = "";
 }
 
 public sealed class QuizSubmitPayload
@@ -637,6 +853,39 @@ public sealed class RegisterNamesPayload
 {
     public string Id { get; set; } = "";
     public List<string> Names { get; set; } = new();
+}
+
+// ---------------------------------------------------------------- to-do list
+
+public sealed class TodoTask
+{
+    /// <summary>Stays the same when the teacher edits the list, so a tick is kept.</summary>
+    public string Id { get; set; } = "";
+    public string Text { get; set; } = "";
+}
+
+/// <summary>Teacher -> student: show (or update) the list on the edge of the screen.</summary>
+public sealed class TodoStartPayload
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public List<TodoTask> Tasks { get; set; } = new();
+
+    /// <summary>Ids of the tasks this PC had ticked (sent again after a reboot); the student's own ticks win otherwise.</summary>
+    public List<string> Done { get; set; } = new();
+}
+
+/// <summary>Teacher -> student (<see cref="MsgType.TodoStop"/>): close the list; "" = whatever list is shown.</summary>
+public sealed class TodoStopPayload
+{
+    public string Id { get; set; } = "";
+}
+
+/// <summary>Student -> teacher: the tasks ticked now.</summary>
+public sealed class TodoProgressPayload
+{
+    public string Id { get; set; } = "";
+    public List<string> Done { get; set; } = new();
 }
 
 public static class NetTestMode

@@ -50,6 +50,7 @@ public partial class SettingsWindow : Window
         KeyboardsFrArOnly.IsChecked = _s.KeyboardsFrArOnly;
         KeyboardsAddFrAr.IsChecked = _s.KeyboardsAddFrAr;
         ShowViewNotice.IsChecked = _s.ShowViewNotice;
+        WakeOnStart.IsChecked = _s.WakeOnStart;
         IdleMinutes.ItemsSource = TeacherSettings.IdleChoices;
         IdleMinutes.SelectedItem = TeacherSettings.IdleChoices.Contains(_s.IdleMinutes) ? _s.IdleMinutes : 3;
         UpdateWifiButton();
@@ -74,6 +75,59 @@ public partial class SettingsWindow : Window
         WifiDialog.Open(this, _ctl);
         HideNetworkIcon.IsChecked = _s.HideNetworkIcon;
         UpdateWifiButton();
+    }
+
+    // ---- teacher key (administrator actions on standard accounts)
+
+    void SaveClassFile_Click(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "المجلد الذي فيه مثبّت التلميذ (مفتاح USB مثلاً)" };
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        try
+        {
+            var password = ClassPassword.Text.Trim();
+            var path = Path.Combine(dlg.SelectedPath, "class.json");
+            TeacherKey.WriteClassFile(path, password.Length > 0 ? password : _s.ClassPassword ?? Defaults.ClassPassword, ClassFile.Load().TeacherHost);
+            Dialogs.Info("حُفظ الملف:\n" + path + "\n\nثبّت برنامج التلميذ من هذا المجلد على كل حاسوب (مرة واحدة).");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Writing class.json failed", ex);
+            Dialogs.Warn("تعذر حفظ الملف: " + ex.Message);
+        }
+    }
+
+    void ExportKey_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog { FileName = "teacher-key-backup.txt", Filter = "نسخة مفتاح الأستاذ|*.txt" };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            TeacherKey.Export(dlg.FileName);
+            Dialogs.Info("حُفظت النسخة الاحتياطية. احتفظ بها في مكان آمن بعيداً عن التلاميذ.");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Exporting the teacher key failed", ex);
+            Dialogs.Warn("تعذر حفظ النسخة: " + ex.Message);
+        }
+    }
+
+    void ImportKey_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Filter = "نسخة مفتاح الأستاذ|*.txt|كل الملفات|*.*" };
+        if (dlg.ShowDialog(this) != true) return;
+        if (!Dialogs.Confirm("سيُستبدل مفتاح هذا الحاسوب بالمفتاح المحفوظ في النسخة.\nالحواسيب التي ثُبِّتت بالمفتاح الحالي لن تقبل أوامر المسؤول بعد ذلك.\n\nهل تريد المتابعة؟")) return;
+        try
+        {
+            TeacherKey.Import(dlg.FileName);
+            Dialogs.Info("تم استرجاع المفتاح.");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Importing the teacher key failed", ex);
+            Dialogs.Warn("هذا الملف ليس نسخة من مفتاح الأستاذ.");
+        }
     }
 
     void Multicast_Checked(object sender, RoutedEventArgs e)
@@ -142,6 +196,7 @@ public partial class SettingsWindow : Window
         _s.KeyboardsFrArOnly = KeyboardsFrArOnly.IsChecked == true;
         _s.KeyboardsAddFrAr = KeyboardsAddFrAr.IsChecked == true;
         _s.ShowViewNotice = ShowViewNotice.IsChecked == true;
+        _s.WakeOnStart = WakeOnStart.IsChecked == true;
         bool idleChanged = _s.IdleMinutes != (int)IdleMinutes.SelectedItem;
         _s.IdleMinutes = (int)IdleMinutes.SelectedItem;
         _s.ClassPassword = ClassPassword.Text.Trim();

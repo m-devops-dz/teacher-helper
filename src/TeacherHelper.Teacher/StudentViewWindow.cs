@@ -52,6 +52,12 @@ sealed class StudentViewWindow : Window
         Content = "المؤشر الكبير أثناء التحكم", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(8, 0, 8, 0), ToolTip = "يظهر المؤشر الكبير على شاشة التلميذ أيضاً أثناء التحكم بحاسوبه",
     };
+    /// <summary>This PC's screen is shown to the other students (<see cref="TeacherController.ExhibitAsync"/>).</summary>
+    readonly ToggleButton _exhibit = new()
+    {
+        Content = "عرض على الآخرين", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0),
+        ToolTip = "عرض شاشة هذا التلميذ بملء الشاشة على حواسيب باقي التلاميذ (يتوقف عند إغلاق هذه النافذة)",
+    };
     readonly ScrollViewer _scroll = new()
     {
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -85,6 +91,7 @@ sealed class StudentViewWindow : Window
         buttons.Children.Add(_control);
         buttons.Children.Add(_bigPointer);
         buttons.Children.Add(_actualSize);
+        buttons.Children.Add(_exhibit);
         buttons.Children.Add(BarButton("ملء الشاشة", ToggleFullScreen));
         buttons.Children.Add(BarButton("قفل هذا الحاسوب", async () => await _ctl.LockAsync(new[] { _item })));
         buttons.Children.Add(BarButton("إغلاق", Close));
@@ -124,6 +131,8 @@ sealed class StudentViewWindow : Window
         _bigPointer.Unchecked += (_, _) => SetBigPointer(false);
         _actualSize.Checked += (_, _) => ApplySize();
         _actualSize.Unchecked += (_, _) => ApplySize();
+        _exhibit.Click += async (_, _) => await ToggleExhibitAsync();
+        _ctl.PropertyChanged += OnControllerChanged;
         _timer.Tick += (_, _) => Flush();
         _timer.Start();
         _answerTimer.Tick += (_, _) =>
@@ -154,10 +163,38 @@ sealed class StudentViewWindow : Window
         _status.Text = "جارٍ الاتصال بحاسوب التلميذ...";
         _status.Visibility = Visibility.Visible;
         UpdateTitle();
+        ShowExhibit();
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         if (control) _control.IsChecked = true; // the student keeps the request until its stream is up
+    }
+
+    async Task ToggleExhibitAsync()
+    {
+        _exhibit.IsEnabled = false;
+        string? error = null;
+        if (_ctl.Exhibited == _item) await _ctl.StopShareAsync();
+        else if (!_ctl.IsSharing || _ctl.Exhibited is not null
+                 || Dialogs.Confirm("شاشتك معروضة الآن على التلاميذ. هل تريد إيقافها وعرض شاشة هذا التلميذ بدلاً منها؟"))
+            error = await _ctl.ExhibitAsync(_item);
+        _exhibit.IsEnabled = true;
+        ShowExhibit();
+        if (error is not null) Dialogs.Warn(error);
+    }
+
+    void OnControllerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TeacherController.Exhibited)) ShowExhibit();
+    }
+
+    void ShowExhibit()
+    {
+        bool on = _ctl.Exhibited == _item;
+        _exhibit.IsChecked = on;
+        _exhibit.Content = on ? "إيقاف العرض على الآخرين" : "عرض على الآخرين";
+        _exhibit.Background = on ? new SolidColorBrush(Color.FromRgb(0xE8, 0x74, 0x3B)) : null;
+        _exhibit.Foreground = on ? Brushes.White : null;
     }
 
     public void OnFirstFrame()
@@ -357,6 +394,7 @@ sealed class StudentViewWindow : Window
         if (Controlling) _control.IsChecked = false;
         _timer.Stop();
         _answerTimer.Stop();
+        _ctl.PropertyChanged -= OnControllerChanged;
         base.OnClosing(e);
     }
 

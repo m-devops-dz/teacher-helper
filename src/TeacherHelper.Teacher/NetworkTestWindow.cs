@@ -334,7 +334,7 @@ sealed class NetworkTestWindow : Window
             N(r.MulticastMbps, "0.0"), N(r.ReceivedPercent, "0"), N(r.DownMbps, "0.0"), N(r.UpMbps, "0.0"), N(r.PingMs, "0.#"), r.LevelText, r.Note ?? "")));
         try
         {
-            Clipboard.SetText(string.Join("\r\n", lines));
+            ClipboardText.Set(string.Join("\r\n", lines));
             _status.Text = "نُسخت النتائج: الصقها في Excel.";
         }
         catch (Exception ex)

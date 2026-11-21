@@ -91,6 +91,22 @@ begin
   Result := Password <> '';
 end;
 
+{ The teacher's public key in a class.json (added by the teacher program), '' when the file has none. }
+function ReadClassAdminKey(FileName: String): String;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  Json: String;
+begin
+  Result := '';
+  if not FileExists(FileName) then Exit;
+  if not LoadStringsFromFile(FileName, Lines) then Exit;
+  Json := '';
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    Json := Json + Lines[I];
+  Result := JsonValue(Json, 'AdminKey');
+end;
+
 procedure WriteClassJson(FileName, Password, TeacherHost: String);
 var
   Json: String;

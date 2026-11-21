@@ -9,10 +9,10 @@
 
 [Setup]
 AppId={{A3F09C61-2D4B-4C77-8E15-3B9D6A0F7E22}
-AppName=مساعد الأستاذ - الأستاذ
+AppName=قاعتي - الأستاذ
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
-AppPublisher=Teacher Helper
+AppPublisher=MyClassRoom
 DefaultDirName={autopf}\TeacherHelper\Teacher
 DisableWelcomePage=yes
 DisableDirPage=yes
@@ -25,10 +25,10 @@ ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=6.1sp1
 OutputDir=..\dist
-OutputBaseFilename=TeacherHelper-Teacher-Setup{#SetupSuffix}
+OutputBaseFilename=MyClassRoom-Teacher-Setup{#SetupSuffix}
 SetupIconFile=..\assets\teacher.ico
 UninstallDisplayIcon={app}\TeacherHelper.Teacher.exe
-UninstallDisplayName=مساعد الأستاذ - الأستاذ
+UninstallDisplayName=قاعتي - الأستاذ
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -54,10 +54,16 @@ Source: "..\quiz\مصادر الصور.txt"; DestDir: "{commonappdata}\TeacherHe
 ; Every account of the PC can add and change quizzes here (the program runs without administrator rights).
 Name: "{commonappdata}\TeacherHelper\quizzes"; Permissions: users-modify; Flags: uninsneveruninstall
 
+[InstallDelete]
+; Shortcuts of the old name (مساعد الأستاذ, up to 1.3.27)
+Type: files; Name: "{autodesktop}\مساعد الأستاذ.lnk"
+Type: files; Name: "{autoprograms}\مساعد الأستاذ.lnk"
+Type: files; Name: "{autoprograms}\اختبارات مساعد الأستاذ.lnk"
+
 [Icons]
-Name: "{autodesktop}\مساعد الأستاذ"; Filename: "{app}\TeacherHelper.Teacher.exe"
-Name: "{autoprograms}\مساعد الأستاذ"; Filename: "{app}\TeacherHelper.Teacher.exe"
-Name: "{autoprograms}\اختبارات مساعد الأستاذ"; Filename: "{commonappdata}\TeacherHelper\quizzes"
+Name: "{autodesktop}\قاعتي"; Filename: "{app}\TeacherHelper.Teacher.exe"
+Name: "{autoprograms}\قاعتي"; Filename: "{app}\TeacherHelper.Teacher.exe"
+Name: "{autoprograms}\اختبارات قاعتي"; Filename: "{commonappdata}\TeacherHelper\quizzes"
 
 [Run]
 ; Students connect in on TCP 47701 (control) and 47702 (personal copy of the screen stream).
@@ -156,6 +162,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Password: String;
+  Code: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -167,5 +174,10 @@ begin
     except
       Log('Could not write class.json next to the setup: ' + GetExceptionMessage);
     end;
+    { The teacher's public key into that file (and the package's other folder), by the teacher program: the key
+      belongs to the teacher's Windows account, hence "original user". }
+    if not ExecAsOriginalUser(ExpandConstant('{app}\TeacherHelper.Teacher.exe'),
+      '--write-class-key "' + SetupFolderClassFile + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Log('Could not add the teacher key to class.json');
   end;
 end;

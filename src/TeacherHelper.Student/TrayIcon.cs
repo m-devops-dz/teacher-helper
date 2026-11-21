@@ -56,7 +56,7 @@ sealed class TrayIcon : IDisposable
 
     public void ShowWarning(string text)
     {
-        try { _icon.ShowBalloonTip(8000, "مساعد الأستاذ", text, WinForms.ToolTipIcon.Warning); } catch { }
+        try { _icon.ShowBalloonTip(8000, AppInfo.Name, text, WinForms.ToolTipIcon.Warning); } catch { }
     }
 
     public void SetHelp(bool raised)
@@ -68,7 +68,7 @@ sealed class TrayIcon : IDisposable
 
     public void ShowBalloon(string text)
     {
-        try { _icon.ShowBalloonTip(3000, "مساعد الأستاذ", text, WinForms.ToolTipIcon.Info); } catch { }
+        try { _icon.ShowBalloonTip(3000, AppInfo.Name, text, WinForms.ToolTipIcon.Info); } catch { }
     }
 
     void UpdateIcon() => _icon.Icon = _helpRaised ? _hand : _connected ? _online : _offline;
@@ -76,7 +76,7 @@ sealed class TrayIcon : IDisposable
     public void SetStatus(string text, bool connected)
     {
         _status.Text = text;
-        TrayText.Set(_icon, "مساعد الأستاذ — " + text + "\n" + AppInfo.VersionLine);
+        TrayText.Set(_icon, AppInfo.Name + " — " + text + "\n" + AppInfo.VersionLine);
         _connected = connected;
         UpdateIcon();
     }

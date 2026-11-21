@@ -157,8 +157,7 @@ public sealed class SchoolClass
 
     static string Clean(string s) => s.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
 
-    public static string AttendanceFolder => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "مساعد الأستاذ", "الحضور");
+    public static string AttendanceFolder => Path.Combine(AppInfo.DocumentsDir, "الحضور");
 
     public static string SafeFileName(string name)
     {

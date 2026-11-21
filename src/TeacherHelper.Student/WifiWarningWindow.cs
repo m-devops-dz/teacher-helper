@@ -21,7 +21,7 @@ sealed class WifiWarningWindow : Window
 
     public WifiWarningWindow()
     {
-        Title = "مساعد الأستاذ";
+        Title = AppInfo.Name;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         Topmost = true;
