@@ -155,6 +155,9 @@ public sealed class TeacherSettings
 
     /// <summary>What was entered last time a quiz was sent (kind, class, group, text size), and the classes used before.</summary>
     public QuizSetup LastQuizSetup { get; set; } = new();
+
+    /// <summary>Quiz reports: one long picture (PNG) per student too, besides the A4 PDF.</summary>
+    public bool QuizReportPictures { get; set; }
     public List<string> RecentQuizClasses { get; set; } = new();
     public int ThumbnailSeconds { get; set; } = 3;
 

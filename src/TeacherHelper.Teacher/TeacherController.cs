@@ -714,6 +714,7 @@ public sealed class TeacherController : ObservableObject
                     {
                         nameRow.Name = name.Name.Trim();
                         q1.Report.Changed(nameRow);
+                        OnQuizName(q1, nameRow);
                     }
                     else Log.Info($"{item.PcLabel}: quiz name '{name.Name}' for no quiz row of this PC (quiz {name.QuizId})");
                     break;
@@ -1997,7 +1998,9 @@ public sealed class TeacherController : ObservableObject
     {
         if (Quiz is not null) await StopQuizAsync();
         var session = new QuizSession(quiz, setup);
+        session.Report.Pictures = Settings.QuizReportPictures;
         _quizSyncs.Clear();
+        _askedMoves.Clear();
         foreach (var t in targets) session.AddRow(t);
         Quiz = session;
         Raise(nameof(Quiz));
@@ -2049,13 +2052,55 @@ public sealed class TeacherController : ObservableObject
     }
 
     /// <summary>The name the PC shows in its state: a name message lost on the way still reaches the results.</summary>
-    static void TakeReportedName(QuizSession quiz, QuizRow row, StudentState state)
+    void TakeReportedName(QuizSession quiz, QuizRow row, StudentState state)
     {
         if (row.Name is not null || state.QuizId != quiz.Id || string.IsNullOrWhiteSpace(state.QuizName)) return;
         if (DateTime.Now - row.ResetAt < QuizStartGrace) return; // the old name, from before "start over"
         row.Name = state.QuizName!.Trim();
         quiz.Report.Changed(row);
         Log.Info($"{row.Pc.PcLabel}: quiz name taken from the PC's state (the name message did not arrive)");
+        OnQuizName(quiz, row);
+    }
+
+    /// <summary>Pairs (left PC, new PC) already asked about: the teacher is asked once.</summary>
+    readonly HashSet<Tuple<QuizRow, QuizRow>> _askedMoves = new();
+
+    /// <summary>
+    /// A name came in. The same name on another PC that has not handed in: most likely that PC stopped working and the
+    /// student sat at an empty one. The teacher confirms (a student may also have picked a classmate's name by mistake),
+    /// then the answers go to the new PC, the student goes on there with the time left, and the old PC leaves the quiz.
+    /// Otherwise both rows show "اسم مكرر".
+    /// </summary>
+    void OnQuizName(QuizSession quiz, QuizRow row)
+    {
+        quiz.MarkDuplicates();
+        if (!row.Duplicate || quiz != Quiz) return;
+        if (quiz.MovedFrom(row) is not { } from)
+        {
+            Activity = $"تنبيه: الاسم «{row.Name}» مكرر في الاختبار ({row.Pc.PcLabel})";
+            return;
+        }
+        if (!_askedMoves.Add(Tuple.Create(from, row))) return;
+        Log.Info($"{row.Pc.PcLabel}: quiz name already on {from.Pc.PcLabel} ({from.Answers.Count} answers, {(from.Pc.Online ? "online" : "offline")}): asking the teacher");
+        _ui.BeginInvoke(new Action(async () =>
+        {
+            var state = from.Pc.Online ? "متصل" : "غير متصل";
+            bool move = Dialogs.Confirm(
+                $"«{row.Name}» اختار اسمه على {row.Pc.PcLabel}، وهذا الاسم موجود أيضاً على {from.Pc.PcLabel} ({state}، أجاب عن {from.Answers.Count} سؤال).\n\n" +
+                $"هل انتقل التلميذ من {from.Pc.PcLabel} إلى {row.Pc.PcLabel} (توقف الحاسوب)؟\n\n" +
+                $"نعم: تنتقل إجاباته إلى {row.Pc.PcLabel} ويكمل الاختبار هناك بالوقت المتبقي، ويُغلق الاختبار على {from.Pc.PcLabel}.\n" +
+                "لا: يبقى الحاسوبان في النتائج، مع تنبيه «اسم مكرر» (يمكنك «من البداية» لتصحيح الاسم).");
+            // Things may have changed while the question was shown.
+            if (!move || Quiz != quiz || !quiz.Rows.Contains(from) || !quiz.Rows.Contains(row) || from.Submitted || row.Submitted
+                || from.Name is null || row.Name is null || !QuizNames.Same(from.Name, row.Name)) return;
+            quiz.Move(from, row);
+            quiz.Report.Changed(row);
+            _quizSyncs.Remove(from.Pc);
+            Log.Info($"Quiz moved from {from.Pc.PcLabel} to {row.Pc.PcLabel} ({row.Answers.Count} answers) by the teacher");
+            Activity = $"انتقل «{row.Name}» من {from.Pc.PcLabel} إلى {row.Pc.PcLabel} مع إجاباته";
+            if (from.Pc.Online) await Send(from.Pc, MsgType.QuizStop, new QuizSubmitPayload { QuizId = quiz.Id });
+            await SendQuizStart(quiz, row);
+        }));
     }
 
     /// <summary>Sends the quiz again to one PC: keeps the answers (the name can be corrected), or starts over.</summary>
@@ -2336,6 +2381,46 @@ public sealed class TeacherController : ObservableObject
         }
         _todo = todo;
         RefreshTodo();
+    }
+
+    /// <summary>
+    /// Each student's correction on their screen, as data (<see cref="QuizReviews"/>): nothing to draw here, and a few
+    /// KB per PC for a quiz without pictures. Returns how many PCs received it.
+    /// </summary>
+    public async Task<int> SendCorrectionAsync(QuizSession quiz, IReadOnlyList<QuizRow> rows)
+    {
+        int sent = 0;
+        foreach (var row in rows)
+        {
+            if (!row.Pc.Online) continue;
+            try
+            {
+                var payload = QuizReviews.For(quiz, row);
+                payload.CloseAfterMinutes = CorrectionMinutes;
+                if (await Send(row.Pc, MsgType.QuizReview, payload)) sent++;
+                Log.Info($"{row.Pc.PcLabel}: quiz correction sent ({payload.Questions.Count} questions, {payload.Images.Count} pictures, " +
+                         $"{payload.Images.Values.Sum(p => p.Length) / 1024} KB of pictures)");
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"{row.Pc.PcLabel}: quiz correction not sent", ex);
+            }
+        }
+        Activity = $"تم إرسال التصحيح إلى {sent} تلميذ";
+        return sent;
+    }
+
+    /// <summary>Minutes a correction stays open on the students' screens unless closed before.</summary>
+    public const int CorrectionMinutes = 10;
+
+    /// <summary>The correction closed on every PC of the quiz (before the next group comes in).</summary>
+    public async Task<int> CloseCorrectionAsync(QuizSession quiz)
+    {
+        var online = quiz.Rows.Where(r => r.Pc.Online).ToList();
+        var results = await Task.WhenAll(online.Select(r => Send(r.Pc, MsgType.QuizReviewClose, new QuizSubmitPayload { QuizId = quiz.Id })));
+        int closed = results.Count(ok => ok);
+        Activity = $"أُغلق التصحيح على {closed} حاسوب";
+        return closed;
     }
 
     public async Task StopQuizAsync()

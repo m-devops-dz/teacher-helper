@@ -91,6 +91,12 @@ public static class MsgType
 
     /// <summary>The teacher got the name, answer or hand-in numbered <see cref="QuizAckPayload.Seq"/> (1.3.18+).</summary>
     public const string QuizAck = "quizAck";
+
+    /// <summary>The student's corrected answers, as the A4 pages of the report (<see cref="QuizReviewPayload"/>, 1.3.51+).</summary>
+    public const string QuizReview = "quizReview";
+
+    /// <summary>The teacher closes the correction (<see cref="QuizSubmitPayload.QuizId"/>; "" = any), before the next group.</summary>
+    public const string QuizReviewClose = "quizReviewClose";
     public const string Restrictions = "restrictions";
     public const string WifiScan = "wifiScan";
     public const string ViewStart = "viewStart";
@@ -725,6 +731,9 @@ public sealed class QuizStartPayload
     public string QuizId { get; set; } = "";
     public string Title { get; set; } = "";
     public bool ShuffleAnswers { get; set; } = true;
+
+    /// <summary>False: the questions in the teacher's order. Teachers older than this field: always random.</summary>
+    public bool ShuffleQuestions { get; set; } = true;
     public List<QuizQuestionPayload> Questions { get; set; } = new();
 
     /// <summary>فرض / امتحان / نشاط, the class (القسم) and the group (الفوج), as the teacher entered them before starting.</summary>
@@ -764,6 +773,72 @@ public sealed class QuizStartPayload
 
     /// <summary>Question id → every answer ticked.</summary>
     public Dictionary<string, List<string>> Selections { get; set; } = new();
+
+    /// <summary>
+    /// The class list from the school's marks file (1.3.49+): the student picks their name instead of typing it.
+    /// Null or empty = the name is typed freely (also by older agents, which ignore these fields).
+    /// </summary>
+    public List<string>? Roster { get; set; }
+
+    /// <summary>The student chooses from the whole list (no typing); otherwise typing shows the names that match.</summary>
+    public bool RosterPickOnly { get; set; }
+
+    /// <summary>A name that is not in <see cref="Roster"/> may be typed (a new student, a name missing from the file).</summary>
+    public bool RosterOthers { get; set; }
+}
+
+/// <summary>Comparing student names typed by hand with those of the school's list.</summary>
+public static class QuizNames
+{
+    /// <summary>
+    /// Without diacritics and tatweel, أ إ آ ٱ → ا, ة → ه, ى → ي, single spaces, lower case: "بن قدّور  آية" and
+    /// "بن قدور اية" are the same name.
+    /// </summary>
+    public static string Normalize(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        var sb = new System.Text.StringBuilder(text!.Length);
+        bool space = false;
+        foreach (var raw in text)
+        {
+            var c = raw;
+            if ((c >= 'ً' && c <= 'ٟ') || c == 'ٰ' || c == 'ـ' || c == '‎' || c == '‏') continue;
+            if (c == 'أ' || c == 'إ' || c == 'آ' || c == 'ٱ') c = 'ا';
+            else if (c == 'ة') c = 'ه';
+            else if (c == 'ى') c = 'ي';
+            if (char.IsWhiteSpace(c) || c == '-' || c == '_')
+            {
+                space = sb.Length > 0;
+                continue;
+            }
+            if (space) sb.Append(' ');
+            space = false;
+            sb.Append(char.ToLowerInvariant(c));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Each word typed starts a different word of the name, in any order: "بن ق" and "اية" both find "بن قدور آية".
+    /// </summary>
+    public static bool Matches(string name, string typed)
+    {
+        var words = Normalize(name).Split(' ').ToList();
+        var parts = Normalize(typed).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return false;
+        // The whole typed text at the start of a word (it may span two words: "بن ق").
+        var full = " " + Normalize(name);
+        if (full.Contains(" " + Normalize(typed))) return true;
+        foreach (var p in parts)
+        {
+            int i = words.FindIndex(w => w.StartsWith(p, StringComparison.Ordinal));
+            if (i < 0) return false;
+            words.RemoveAt(i);
+        }
+        return true;
+    }
+
+    public static bool Same(string a, string b) => Normalize(a) == Normalize(b);
 }
 
 public sealed class QuizNamePayload
@@ -819,6 +894,106 @@ public sealed class QuizTimePayload
 {
     public string QuizId { get; set; } = "";
     public int? SecondsLeft { get; set; }
+}
+
+/// <summary>
+/// The correction of one student, shown on their screen until they close it. Data, not pictures of pages: the
+/// student's program draws the same cards as the teacher's report (<see cref="QuizCards"/>), so only the texts and
+/// each picture once travel on the Wi-Fi (a few KB for a quiz without pictures, against about 0.5 MB as page images).
+/// </summary>
+public sealed class QuizReviewPayload
+{
+    /// <summary>First student program that shows it (older ones ignore the message).</summary>
+    public static readonly Version Since = new(1, 3, 54);
+
+    public string QuizId { get; set; } = "";
+    public string Title { get; set; } = "";
+
+    /// <summary>"فرض — 3 م 2 — الفوج 1    2026/11/23  10:15"</summary>
+    public string Subtitle { get; set; } = "";
+    public string? Name { get; set; }
+
+    /// <summary>Points obtained, out of <see cref="OutOf"/>.</summary>
+    public double Points { get; set; }
+    public double OutOf { get; set; }
+
+    /// <summary>The correction closes by itself after this time (0 = only by the student or the teacher): not left open for the next group.</summary>
+    public int CloseAfterMinutes { get; set; } = 10;
+
+    public List<QuizReviewQuestion> Questions { get; set; } = new();
+
+    /// <summary>Picture key → JPEG in base64; a picture used twice is sent once.</summary>
+    public Dictionary<string, string> Images { get; set; } = new();
+}
+
+/// <summary>One question of a correction, in the teacher's order and numbering.</summary>
+public sealed class QuizReviewQuestion
+{
+    public int Number { get; set; }
+
+    /// <summary>"" = multiple choice, <see cref="QuizKinds.Order"/>, <see cref="QuizKinds.Gaps"/>.</summary>
+    public string Kind { get; set; } = "";
+    public string Text { get; set; } = "";
+
+    /// <summary>Key in <see cref="QuizReviewPayload.Images"/>.</summary>
+    public string? Image { get; set; }
+    public double Points { get; set; }
+    public double Earned { get; set; }
+
+    /// <summary>"correct", "partial", "wrong", or "" (not answered).</summary>
+    public string Mark { get; set; } = "";
+    public bool Multiple { get; set; }
+
+    /// <summary>
+    /// Choice: every answer (<see cref="QuizReviewAnswer.Correct"/>). Order: the items in the right order. Gaps: the
+    /// cards, each with the gap it fills (0 = an extra card).
+    /// </summary>
+    public List<QuizReviewAnswer> Answers { get; set; } = new();
+
+    /// <summary>What the student gave: the answers ticked, the items in their order, or "gap=card" entries.</summary>
+    public List<string> Given { get; set; } = new();
+
+    /// <summary>Gaps: their numbers in reading order; on the picture, the boxes.</summary>
+    public List<int> GapNumbers { get; set; } = new();
+    public bool GapsOnImage { get; set; }
+    public bool GapsKeepPicture { get; set; }
+    public List<QuizGapPayload> Gaps { get; set; } = new();
+
+    /// <summary>Two cards with the same word and picture can take each other's place.</summary>
+    public bool IsRightCard(int gap, string cardId)
+    {
+        var placed = Answers.FirstOrDefault(a => a.Id == cardId);
+        var right = Answers.FirstOrDefault(a => a.Gap == gap);
+        return placed is not null && right is not null && placed.Content == right.Content;
+    }
+
+    /// <summary>
+    /// The links of the student's order and whether each is right: start → first item, each item → the next, last
+    /// item → end (the way order questions are marked).
+    /// </summary>
+    public List<bool> OrderLinks()
+    {
+        var index = Given.Select(id => Answers.FindIndex(a => a.Id == id)).Where(i => i >= 0).ToList();
+        var result = new List<bool>();
+        if (index.Count == 0) return result;
+        result.Add(index[0] == 0);
+        for (int i = 0; i + 1 < index.Count; i++) result.Add(index[i + 1] == index[i] + 1);
+        result.Add(index[index.Count - 1] == Answers.Count - 1);
+        return result;
+    }
+}
+
+public sealed class QuizReviewAnswer
+{
+    public string Id { get; set; } = "";
+    public string Text { get; set; } = "";
+
+    /// <summary>Key in <see cref="QuizReviewPayload.Images"/>.</summary>
+    public string? Image { get; set; }
+    public bool Correct { get; set; }
+    public int Gap { get; set; }
+
+    internal string Content => (Text ?? "").Trim() + "|" + (Image ?? "");
 }
 
 public sealed class QuizScorePayload

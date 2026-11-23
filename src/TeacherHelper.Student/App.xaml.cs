@@ -508,6 +508,19 @@ public partial class App : Application
                     OnQuizAck(env.Data<QuizAckPayload>());
                     return;
 
+                case MsgType.QuizReview:
+                    ShowReview(env.Data<QuizReviewPayload>());
+                    return;
+
+                case MsgType.QuizReviewClose:
+                    var closeReview = env.Data<QuizSubmitPayload>();
+                    if (_review is { } open && (closeReview.QuizId == "" || closeReview.QuizId == open.QuizId))
+                    {
+                        open.Close();
+                        Log.Info("Quiz correction closed by the teacher");
+                    }
+                    return;
+
                 case MsgType.QuizFont:
                     var font = env.Data<QuizFontPayload>();
                     if (_quiz?.QuizId == font.QuizId) _quiz.SetFontPercent(font.FontPercent);
@@ -815,6 +828,7 @@ public partial class App : Application
     void StartQuiz(QuizStartPayload quiz, bool nameDone = false)
     {
         CloseQuiz();
+        _review?.Close(); // a new quiz: the last group's correction must not stay on the screen
         var w = new QuizWindow(quiz, nameDone);
         w.NameEntered += name =>
         {
@@ -921,6 +935,20 @@ public partial class App : Application
         _register = null;
         w.AllowClose = true;
         w.Close();
+    }
+
+    QuizReviewWindow? _review;
+
+    /// <summary>The teacher's correction. The quiz screen of that quiz, already handed in, goes (it stays on top).</summary>
+    void ShowReview(QuizReviewPayload review)
+    {
+        if (_quiz is { IsSubmitted: true } done && done.QuizId == review.QuizId) CloseQuiz();
+        _review?.Close();
+        var w = new QuizReviewWindow(review);
+        w.Closed += (_, _) => { if (_review == w) _review = null; };
+        _review = w;
+        w.Show();
+        Log.Info($"Quiz correction shown ({review.Questions.Count} questions, {review.Images.Count} pictures)");
     }
 
     void CloseQuiz()

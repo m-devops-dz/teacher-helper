@@ -7,11 +7,14 @@
     <Window.Resources>
         <!-- One small square per question: ✓ green, ½ orange (several correct answers, half the points), ✗ red, empty grey -->
         <DataTemplate x:Key="CellTemplate" DataType="{x:Type local:QuizCell}">
-            <Border x:Name="Box" Width="26" Height="26" Margin="2" CornerRadius="3" Background="#E9E9E9" Cursor="Hand"
-                    BorderBrush="Transparent" BorderThickness="3" MouseLeftButtonUp="Cell_Click" ToolTip="اضغط لعرض السؤال وإجابة التلميذ">
+            <!-- Sized by the window: the squares shrink so that every question fits its width (40 on a 1366 px screen) -->
+            <Border x:Name="Box" Width="{Binding CellSize, RelativeSource={RelativeSource AncestorType=local:QuizResultsWindow}}"
+                    Height="{Binding CellSize, RelativeSource={RelativeSource AncestorType=local:QuizResultsWindow}}" Margin="1" CornerRadius="3"
+                    Background="#E9E9E9" Cursor="Hand"
+                    BorderBrush="Transparent" BorderThickness="2" MouseLeftButtonUp="Cell_Click" ToolTip="اضغط لعرض السؤال وإجابة التلميذ">
                 <Grid>
-                    <local:IconView x:Name="Mark" Margin="5" Visibility="Collapsed" Brush="White" />
-                    <TextBlock x:Name="Half" Text="½" FontWeight="Bold" FontSize="15" Foreground="White" HorizontalAlignment="Center"
+                    <local:IconView x:Name="Mark" Margin="3" Visibility="Collapsed" Brush="White" />
+                    <TextBlock x:Name="Half" Text="½" FontWeight="Bold" FontSize="13" Foreground="White" HorizontalAlignment="Center"
                                VerticalAlignment="Center" Visibility="Collapsed" />
                 </Grid>
             </Border>
@@ -43,6 +46,16 @@
                 </MultiDataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+        <!-- Per row: from the "⋯" button, or a right click anywhere on the row -->
+        <ContextMenu x:Key="RowMenu" x:Shared="False" FlowDirection="RightToLeft">
+            <MenuItem Header="إعادة الإرسال" Tag="{Binding}" Click="Resend_Click"
+                      ToolTip="يرسل الاختبار مجدداً مع الإجابات السابقة (بعد إعادة التشغيل، أو لتصحيح الاسم)" />
+            <MenuItem Header="من البداية" Tag="{Binding}" Click="Reset_Click"
+                      ToolTip="يمسح الاسم والإجابات ويعيد الاختبار من البداية" />
+            <Separator />
+            <MenuItem Header="حذف من الاختبار (غير متصل)" Tag="{Binding}" Click="Remove_Click" IsEnabled="{Binding CanRemove}"
+                      ToolTip="حذف هذا الحاسوب غير المتصل من الاختبار والتقرير" />
+        </ContextMenu>
         <ItemsPanelTemplate x:Key="Horizontal">
             <StackPanel Orientation="Horizontal" />
         </ItemsPanelTemplate>
@@ -58,6 +71,15 @@
                     <Button x:Name="BeginButton" DockPanel.Dock="Right" Content="ابدأ الاختبار" Padding="16,5" Margin="0,0,8,0" VerticalAlignment="Center"
                             Background="#2E9E62" Foreground="White" FontWeight="SemiBold" Click="Begin_Click" Visibility="Collapsed"
                             ToolTip="يظهر السؤال الأول عند كل التلاميذ ويبدأ الوقت" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,24,0" VerticalAlignment="Center">
+                        <TextBlock Text="ترتيب:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox x:Name="SortBox" Width="200" VerticalAlignment="Center" SelectionChanged="SortBox_Changed">
+                            <ComboBoxItem Content="حسب الحاسوب" Tag="pc" />
+                            <ComboBoxItem Content="حسب الاسم" Tag="name" />
+                            <ComboBoxItem Content="حسب الحالة (من لم يُنهِ أولاً)" Tag="status" />
+                            <ComboBoxItem Content="حسب النتيجة (الأفضل أولاً)" Tag="score" />
+                        </ComboBox>
+                    </StackPanel>
                     <StackPanel>
                         <TextBlock x:Name="QuizTitle" FontSize="17" FontWeight="Bold" Foreground="#1E5AA8" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="Summary" Foreground="#666" TextTrimming="CharacterEllipsis" />
@@ -79,63 +101,69 @@
                     <Button x:Name="FontUpButton" Content="+" Width="30" FontWeight="Bold" Padding="0,3" Margin="0,0,24,0" Click="FontUp_Click"
                             ToolTip="تكبير الخط" />
                     <Button Content="فتح التقرير" Padding="12,5" Margin="0,0,4,0" Click="Report_Click"
-                            ToolTip="يُحفظ تلقائياً في «المستندات»: صورة لكل تلميذ (إجاباته ونقاطه)، صورة القسم، ملف Excel" />
+                            ToolTip="يُحفظ تلقائياً في «المستندات»: PDF لكل تلميذ جاهز للطباعة (A4: إجاباته ونقاطه)، صورة القسم، ملف Excel" />
+                    <Button x:Name="CorrectionButton" Content="إرسال التصحيح للتلاميذ" Padding="12,5" Margin="0,0,4,0" Click="Correction_Click"
+                            ToolTip="يرى كل تلميذ أنهى الاختبار ورقة تصحيحه على شاشته: إجاباته، الصحيح منها والخاطئ، الإجابات الصحيحة ونقاطه" />
+                    <Button x:Name="CloseCorrectionButton" Content="إغلاق التصحيح" Padding="12,5" Margin="0,0,4,0" Click="CloseCorrection_Click" Visibility="Collapsed"
+                            ToolTip="يغلق صفحة التصحيح عند كل التلاميذ (قبل دخول الفوج التالي). تُغلق وحدها أيضاً بعد 10 دقائق أو عند إرسال اختبار جديد" />
                     <Button Content="حفظ النتائج (Excel)..." Padding="12,5" Margin="0,0,4,0" Click="Export_Click" />
+                    <Button Content="النقاط في ملف المدرسة..." Padding="12,5" Margin="0,0,4,0" Click="Grades_Click"
+                            ToolTip="يكتب النقاط على 20 في عمود الفرض أو الاختبار لملف النقاط (xlsx) المحمّل من موقع المدرسة" />
                     <Button x:Name="RemoveOfflineButton" Content="حذف غير المتصلين" Padding="12,5" Click="RemoveOffline_Click"
                             ToolTip="حذف كل الحواسيب غير المتصلة من الاختبار والتقرير" />
                 </WrapPanel>
             </StackPanel>
         </Border>
 
-        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="10">
+        <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="8,8,4,8">
             <StackPanel>
-                <!-- Header row -->
-                <!-- Header row: computer, name and score sort the rows (click again: the other way) -->
+                <!-- Header row: computer, name, score and status sort the rows (click again: the other way) -->
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4" TextElement.FontWeight="SemiBold">
-                    <TextBlock x:Name="PcHeader" Text="الحاسوب" Width="130" Tag="pc" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                    <TextBlock x:Name="PcHeader" Text="الحاسوب" Width="90" Tag="pc" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
                                ToolTip="ترتيب حسب اسم الحاسوب" Foreground="#1E5AA8" />
-                    <TextBlock x:Name="NameHeader" Text="اسم التلميذ" Width="180" Tag="name" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                    <TextBlock x:Name="NameHeader" Text="اسم التلميذ" Width="160" Tag="name" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
                                ToolTip="ترتيب حسب اسم التلميذ" Foreground="#1E5AA8" />
                     <ItemsControl x:Name="QuestionNumbers" ItemsPanel="{StaticResource Horizontal}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding Number}" ToolTip="{Binding Tip}" Width="30" TextAlignment="Center" />
+                                <TextBlock Text="{Binding Number}" ToolTip="{Binding Tip}" TextAlignment="Center" FontSize="11" VerticalAlignment="Bottom"
+                                           Width="{Binding CellSlot, RelativeSource={RelativeSource AncestorType=local:QuizResultsWindow}}" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock x:Name="ScoreHeader" Text="النتيجة" Width="80" Margin="10,0,0,0" Tag="score" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
-                               ToolTip="ترتيب حسب النتيجة" Foreground="#1E5AA8" />
-                    <TextBlock Text="الحالة" Width="120" />
+                    <TextBlock x:Name="ScoreHeader" Text="النتيجة" Width="66" Margin="8,0,0,0" Tag="score" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                               ToolTip="ترتيب حسب النتيجة (الأفضل أولاً)" Foreground="#1E5AA8" />
+                    <TextBlock x:Name="StatusHeader" Text="الحالة" Width="110" Tag="status" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                               ToolTip="ترتيب حسب الحالة: من لم يُنهِ الاختبار أولاً" Foreground="#1E5AA8" />
                 </StackPanel>
 
                 <ItemsControl x:Name="Rows">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type local:QuizRow}">
-                            <Border Background="White" BorderBrush="#E0E0E0" BorderThickness="0,0,0,1" Padding="0,3">
+                            <Border Background="White" BorderBrush="#E0E0E0" BorderThickness="0,0,0,1" Padding="0,2" ContextMenu="{StaticResource RowMenu}">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding Pc.PcLabel}" Width="130" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding Name}" Width="180" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Pc.PcLabel}" ToolTip="{Binding Pc.PcLabel}" Width="90" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Width="160" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <ItemsControl ItemsSource="{Binding Cells}" ItemsPanel="{StaticResource Horizontal}" ItemTemplate="{StaticResource CellTemplate}" />
-                                    <TextBlock Text="{Binding ScoreText}" Width="80" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="Bold"
+                                    <TextBlock Text="{Binding ScoreText}" Width="66" Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="Bold"
                                                FlowDirection="LeftToRight" TextAlignment="Right" />
-                                    <TextBlock Text="{Binding Status}" Width="120" VerticalAlignment="Center" Foreground="#555" />
-                                    <Button Content="إعادة الإرسال" Padding="8,2" Margin="0,0,6,0" Tag="{Binding}" Click="Resend_Click"
-                                            ToolTip="يرسل الاختبار مجدداً مع الإجابات السابقة (بعد إعادة التشغيل، أو لتصحيح الاسم)" />
-                                    <Button Content="من البداية" Padding="8,2" Tag="{Binding}" Click="Reset_Click"
-                                            ToolTip="يمسح الاسم والإجابات ويعيد الاختبار من البداية" />
-                                    <Button Content="حذف" Padding="8,2" Margin="6,0,0,0" Tag="{Binding}" Click="Remove_Click"
-                                            Foreground="#D9534F" ToolTip="حذف هذا الحاسوب غير المتصل من الاختبار والتقرير">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                                <Setter Property="Visibility" Value="Collapsed" />
+                                    <TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" Width="110" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#555" />
                                                 <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding CanRemove}" Value="True">
-                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    <!-- The same name on another PC -->
+                                                    <DataTrigger Binding="{Binding Duplicate}" Value="True">
+                                                        <Setter Property="Foreground" Value="#D9534F" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </Button.Style>
-                                    </Button>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <Button Content="⋯" Width="28" Padding="0,0,0,2" Margin="4,0,0,0" FontWeight="Bold" VerticalAlignment="Center"
+                                            ContextMenu="{StaticResource RowMenu}" Click="RowMenu_Click"
+                                            ToolTip="إعادة الإرسال، من البداية، حذف (أو زر الفأرة الأيمن على السطر)" />
                                 </StackPanel>
                             </Border>
                         </DataTemplate>

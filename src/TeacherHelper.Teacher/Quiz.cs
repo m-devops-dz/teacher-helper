@@ -39,7 +39,20 @@ public sealed class QuizGap
 
 public sealed class QuizQuestion
 {
+    /// <summary>Quick choices in the editor; any other value in quarter points can be typed (4.5, 0.75, 6).</summary>
     public static readonly double[] PointChoices = { 0.5, 1, 1.5, 2 };
+    public const double MaxPoints = 100;
+
+    /// <summary>More than 0, at most <see cref="MaxPoints"/>, in quarter points.</summary>
+    public static bool ValidPoints(double p) => p > 0 && p <= MaxPoints && Math.Abs(p * 4 - Math.Round(p * 4)) < 1e-9;
+
+    /// <summary>"4.5", "4,5", "4.5 ن": null when it is not a valid number of points.</summary>
+    public static double? ParsePoints(string? text)
+    {
+        var t = new string((text ?? "").Trim().Replace('،', '.').Replace(',', '.').TakeWhile(c => char.IsDigit(c) || c == '.').ToArray());
+        if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var p)) return null;
+        return ValidPoints(p) ? p : null;
+    }
     public const int MaxGaps = 4, MaxCards = 8, MaxItems = 8;
 
     /// <summary>First student program that knows the order and gaps questions.</summary>
@@ -53,7 +66,7 @@ public sealed class QuizQuestion
     /// <summary>Several correct answers: the student ticks boxes instead of choosing one.</summary>
     public bool Multiple { get; set; }
 
-    /// <summary>What the question is worth (<see cref="PointChoices"/>).</summary>
+    /// <summary>What the question is worth (<see cref="ValidPoints"/>).</summary>
     public double Points { get; set; } = 1;
 
     /// <summary>
@@ -99,6 +112,9 @@ public sealed class Quiz
     public string Title { get; set; } = "اختبار";
     public bool ShuffleAnswers { get; set; } = true;
 
+    /// <summary>The questions in a different order on each PC (quiz files without this setting: random, as before).</summary>
+    public bool ShuffleQuestions { get; set; } = true;
+
     /// <summary>Show the score to the student right after they finish.</summary>
     public bool ShowScore { get; set; } = true;
 
@@ -130,7 +146,7 @@ public sealed class Quiz
             var q = Questions[i];
             var n = $"السؤال {i + 1}: ";
             if (string.IsNullOrWhiteSpace(q.Text) && q.Image is null) return n + "اكتب نص السؤال أو أضف صورة.";
-            if (!QuizQuestion.PointChoices.Contains(q.Points)) return n + "اختر نقاط السؤال: 0.5 أو 1 أو 1.5 أو 2.";
+            if (!QuizQuestion.ValidPoints(q.Points)) return n + "نقاط السؤال: عدد أكبر من 0 بأرباع النقطة (مثال: 0.5 أو 2 أو 4.5).";
             if (q.Kind != QuizKind.Choice)
             {
                 if (KindProblem(q) is { } p) return n + p;
@@ -259,6 +275,7 @@ public sealed class Quiz
         QuizId = quizId,
         Title = Title,
         ShuffleAnswers = ShuffleAnswers,
+        ShuffleQuestions = ShuffleQuestions,
         Questions = Questions.Select(q => new QuizQuestionPayload
         {
             Id = q.Id,
@@ -307,6 +324,23 @@ public sealed class QuizSetup
 
     /// <summary>The students type their names and wait; the teacher starts the questions and the clock for everyone.</summary>
     public bool WaitForStart { get; set; } = true;
+
+    /// <summary>The students pick their names from the class list of the school's marks file (<see cref="GradeBook"/>).</summary>
+    public bool UseRoster { get; set; }
+    public string RosterFile { get; set; } = "";
+
+    /// <summary>Name of the sheet (tab) of the class group in <see cref="RosterFile"/>.</summary>
+    public string RosterSheet { get; set; } = "";
+
+    /// <summary>Choose from the whole list; otherwise type the first letters and pick among the names that match.</summary>
+    public bool RosterPickOnly { get; set; }
+
+    /// <summary>A name that is not in the list is accepted too.</summary>
+    public bool RosterOthers { get; set; }
+
+    /// <summary>The names sent to the students (read from the file when the quiz starts; not saved in the settings).</summary>
+    [System.Web.Script.Serialization.ScriptIgnore]
+    public List<string> Roster { get; set; } = new();
 
     /// <summary>"فرض — 3 م 2 — الفوج 1"</summary>
     public string Describe() =>
@@ -365,6 +399,7 @@ static class QuizStore
         {
             Title = Path.GetFileNameWithoutExtension(path),
             ShuffleAnswers = from.ShuffleAnswers,
+            ShuffleQuestions = from.ShuffleQuestions,
             ShowScore = from.ShowScore,
             PrefillName = from.PrefillName,
             DurationMinutes = from.DurationMinutes,
@@ -540,7 +575,13 @@ public sealed class QuizRow : ObservableObject
 
     public string ScoreText => QuizText.Fraction(Score, OutOf);
 
-    public string Status =>
+    /// <summary>Another PC of the quiz has the same student name (<see cref="QuizSession.MarkDuplicates"/>).</summary>
+    public bool Duplicate { get => _duplicate; internal set { if (Set(ref _duplicate, value)) Raise(nameof(Status)); } }
+    bool _duplicate;
+
+    public string Status => (Duplicate ? "اسم مكرر! — " : "") + PlainStatus;
+
+    string PlainStatus =>
         Submitted ? (TimedOut ? "انتهى وقته" : "أنهى")
         : !Pc.Online ? "غير متصل"
         : Name is null ? "يكتب اسمه..."
@@ -654,6 +695,7 @@ public sealed class QuizSession
     {
         if (!Rows.Remove(row)) return;
         Report.Removed(row);
+        MarkDuplicates();
     }
 
     /// <summary>The quiz for one PC, with what that student already answered (resent after a reboot).</summary>
@@ -668,6 +710,12 @@ public sealed class QuizSession
         p.Group = Setup.Group;
         p.Acks = true;
         p.FontPercent = Setup.FontPercent;
+        if (Setup.Roster.Count > 0)
+        {
+            p.Roster = Setup.Roster;
+            p.RosterPickOnly = Setup.RosterPickOnly;
+            p.RosterOthers = Setup.RosterOthers;
+        }
         p.Name = row.Name ?? (Quiz.PrefillName ? row.Pc.StudentNames : null);
         p.SecondsLeft = SecondsLeft;
         foreach (var a in row.Answers)
@@ -709,6 +757,32 @@ public sealed class QuizSession
         return map.Select(kv => QuizKinds.GapAnswer(kv.Key, kv.Value)).ToList();
     }
 
+    /// <summary>Flags the rows whose student name is also on another PC.</summary>
+    public void MarkDuplicates()
+    {
+        var counts = Rows.Where(r => !string.IsNullOrWhiteSpace(r.Name)).GroupBy(r => QuizNames.Normalize(r.Name))
+            .ToDictionary(g => g.Key, g => g.Count());
+        foreach (var r in Rows)
+            r.Duplicate = !string.IsNullOrWhiteSpace(r.Name) && counts.TryGetValue(QuizNames.Normalize(r.Name), out int n) && n > 1;
+    }
+
+    /// <summary>
+    /// The PC <paramref name="to"/> just got a name that another, unfinished row has: the student left a PC that stopped
+    /// working for an empty one. Null when it is not that case (a plain duplicate, or <paramref name="to"/> already answered).
+    /// </summary>
+    public QuizRow? MovedFrom(QuizRow to)
+    {
+        if (string.IsNullOrWhiteSpace(to.Name) || to.Submitted || to.Answers.Count > 0) return null;
+        return Rows.FirstOrDefault(r => r != to && !r.Submitted && r.Name is not null && QuizNames.Same(r.Name, to.Name!));
+    }
+
+    /// <summary>The answers of <paramref name="from"/> go to <paramref name="to"/>, and <paramref name="from"/> leaves the quiz.</summary>
+    public void Move(QuizRow from, QuizRow to)
+    {
+        foreach (var a in from.Answers.ToList()) Answer(to, a.Key, a.Value);
+        RemoveRow(from);
+    }
+
     public void Reset(QuizRow row)
     {
         row.Answers.Clear();
@@ -720,6 +794,7 @@ public sealed class QuizSession
         row.Score = 0;
         row.SetCurrent("");
         row.Name = null;
+        MarkDuplicates();
         row.ResetAt = DateTime.Now;
         row.Submitted = false;
         row.TimedOut = false;

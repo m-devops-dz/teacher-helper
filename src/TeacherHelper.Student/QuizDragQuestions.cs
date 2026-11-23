@@ -203,14 +203,19 @@ sealed partial class QuizWindow
         if (_pickedFor != q.Id) _picked = null;
         var map = GapMap(q);
         var panel = new StackPanel();
+        var bank = CardBank(q, map);
         if (q.GapsOnImage)
         {
             if (!string.IsNullOrWhiteSpace(q.Text))
                 panel.Children.Add(new TextBlock { Text = q.Text, FontSize = F(26), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 12), LineHeight = F(26) * 1.45 });
             panel.Children.Add(GapPicture(q, map));
+            bank.Margin = new Thickness(0, 18, 0, 0);
+            panel.Children.Add(bank);
         }
         else
         {
+            bank.Margin = new Thickness(0, 14, 0, 0);
+            panel.Children.Add(bank);
             // The text with its gaps inside (the gaps wrap with the words, mixed Arabic / Latin text keeps its order).
             var text = new TextBlock { FontSize = F(26), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 12) };
             int last = 0;
@@ -226,31 +231,46 @@ sealed partial class QuizWindow
             panel.Children.Add(text);
             if (Picture(q.Image, 320) is { } picture) panel.Children.Add(picture);
         }
+        return panel;
+    }
 
-        // The cards not placed yet
+    /// <summary>The cards not placed yet, with what to do and how many gaps are filled; a card dropped here comes back.</summary>
+    Border CardBank(QuizQuestionPayload q, Dictionary<int, string> map)
+    {
         var cards = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var card in _choiceOrder[q.Id].Where(c => !map.ContainsValue(c.Id))) cards.Children.Add(CardChip(q, card));
-        var inside = new StackPanel();
-        inside.Children.Add(new TextBlock
+        int gaps = q.GapsOnImage ? q.Gaps.Count : QuizKinds.TextGaps(q.Text).Count;
+        var head = new DockPanel { Margin = new Thickness(4, 0, 4, 6) };
+        var count = new TextBlock
+        {
+            Text = $"الفراغات المملوءة: {map.Count} من {gaps}", FontSize = F(15), FontWeight = FontWeights.SemiBold,
+            Foreground = map.Count >= gaps ? Green : Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0),
+        };
+        head.Children.Add(Docked(count, Dock.Right));
+        head.Children.Add(new TextBlock
         {
             Text = cards.Children.Count == 0 ? "وضعت كل البطاقات. لإرجاع بطاقة: انقرها في فراغها أو اسحبها إلى هنا."
                 : _picked is not null ? "انقر الآن الفراغ الذي تضع فيه البطاقة المختارة."
-                : q.GapsOnImage && q.GapsKeepPicture ? "اسحب كل بطاقة إلى الزر الذي يناسبها، أو انقر البطاقة ثم انقر الزر."
-                : "اسحب كل بطاقة إلى فراغها، أو انقر البطاقة ثم انقر الفراغ.",
-            FontSize = F(15), Foreground = _picked is not null ? Amber : Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 0, 4, 6),
+                : map.Count >= gaps ? "ملأت كل الفراغات. البطاقات الباقية زائدة. يمكنك تبديل بطاقة بسحبها إلى فراغ آخر."
+                : q.GapsOnImage && q.GapsKeepPicture ? "البطاقات: اسحب كل بطاقة إلى الزر الذي يناسبها، أو انقر البطاقة ثم انقر الزر."
+                : q.GapsOnImage ? "البطاقات: اسحب كل بطاقة إلى المربع الأبيض الذي يناسبها، أو انقر البطاقة ثم انقر المربع."
+                : "البطاقات: اسحب كل بطاقة إلى فراغها في الجملة، أو انقر البطاقة ثم انقر الفراغ.",
+            FontSize = F(15), FontWeight = _picked is not null ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = _picked is not null ? Amber : Muted, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
         });
+        var inside = new StackPanel();
+        inside.Children.Add(head);
         inside.Children.Add(cards);
         var bank = new Border
         {
             Background = Tile, BorderBrush = Line, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(16),
-            Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 18, 0, 0), MinHeight = F(90), Child = inside,
+            Padding = new Thickness(12, 10, 12, 10), MinHeight = F(90), Child = inside,
         };
         DropTarget(bank, on => bank.Background = on ? DropHover : Tile, data =>
         {
             if (data.StartsWith("gap:", StringComparison.Ordinal) && DraggedCard(data) is { } id) PlaceCard(q, id, 0);
         });
-        panel.Children.Add(bank);
-        return panel;
+        return bank;
     }
 
     /// <summary>
@@ -320,6 +340,18 @@ sealed partial class QuizWindow
             grid.MinHeight = F(44);
         }
         grid.Children.Add(frame);
+        grid.ToolTip = card is not null ? "انقر لإرجاع البطاقة، أو اسحبها إلى فراغ آخر" : "اسحب بطاقة إلى هنا، أو انقر بطاقة ثم انقر هنا";
+        if (card is null && !keep)
+        {
+            var mark = new TextBlock
+            {
+                Text = waiting ? "هنا" : number.ToString(System.Globalization.CultureInfo.InvariantCulture), FontSize = F(16), FontWeight = FontWeights.SemiBold,
+                Foreground = waiting ? Amber : Muted, Opacity = waiting ? 1 : 0.6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+            grid.Children.Add(height is { } boxHeight
+                ? new Viewbox { Child = mark, MaxHeight = Math.Max(12, Math.Min(26, boxHeight - 8)), StretchDirection = StretchDirection.DownOnly }
+                : mark);
+        }
         if (card is not null && !keep)
         {
             var content = CardContent(card, width is null ? F(44) : 400, F(21));

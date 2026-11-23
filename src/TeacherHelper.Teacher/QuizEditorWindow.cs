@@ -31,6 +31,7 @@ sealed class QuizEditorWindow : Window
     readonly TextBlock _info = new() { Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
 
     // Settings tab
+    readonly CheckBox _shuffleQuestions = new() { Content = "ترتيب الأسئلة عشوائي (يختلف من حاسوب لآخر)", Margin = new Thickness(0, 4, 0, 4) };
     readonly CheckBox _shuffle = new() { Content = "ترتيب الأجوبة عشوائي (يختلف من حاسوب لآخر)", Margin = new Thickness(0, 4, 0, 4) };
     readonly CheckBox _showScore = new() { Content = "إظهار النتيجة للتلميذ في النهاية", Margin = new Thickness(0, 4, 0, 4) };
     readonly CheckBox _prefillName = new() { Content = "كتابة اسم التلميذ تلقائياً (من قائمة القسم) ليؤكده فقط", Margin = new Thickness(0, 4, 0, 4) };
@@ -84,11 +85,12 @@ sealed class QuizEditorWindow : Window
                 Small("جديد", (_, _) => { if (ConfirmDiscard()) Load(NewQuiz(), null); }),
                 Small("فتح...", (_, _) => Open()),
                 Small("حفظ", (_, _) => Save()),
+                Small("معاينة", (_, _) => QuizPreview.Show(this, _quiz, _current, PreviewFont), "الاختبار كما يراه التلميذ على شاشته، من السؤال المعروض (لا يُرسل شيء)"),
                 new Border { Width = 12 },
                 Small("استيراد أسئلة...", (_, _) => Import(), "إضافة أسئلة من اختبار آخر إلى هذا الاختبار"),
                 Small("أسئلة من الذكاء الاصطناعي...", (_, _) => ImportAi(), "ChatGPT أو Claude ينشئ أسئلة من درسك (نص أو ملف Word) وتضيفها هنا"),
                 Small("تصدير أسئلة...", (_, _) => Export(), "حفظ بعض أسئلة هذا الاختبار في ملف جديد"),
-                Small("التقارير السابقة", (_, _) => OpenReports(), "التقارير المحفوظة تلقائياً: صورة لكل تلميذ، صورة القسم، ملف Excel"),
+                Small("التقارير السابقة", (_, _) => OpenReports(), "التقارير المحفوظة تلقائياً: PDF لكل تلميذ (A4)، صورة القسم، ملف Excel"),
             },
         });
         _title.TextChanged += (_, _) => _quiz.Title = _title.Text;
@@ -166,6 +168,7 @@ sealed class QuizEditorWindow : Window
         _path = path;
         _title.Text = quiz.Title;
         _shuffle.IsChecked = quiz.ShuffleAnswers;
+        _shuffleQuestions.IsChecked = quiz.ShuffleQuestions;
         _showScore.IsChecked = quiz.ShowScore;
         _prefillName.IsChecked = quiz.PrefillName;
         _duration.Text = quiz.DurationMinutes.ToString();
@@ -220,6 +223,8 @@ sealed class QuizEditorWindow : Window
 
     UIElement SettingsPage()
     {
+        _shuffleQuestions.Checked += (_, _) => _quiz.ShuffleQuestions = true;
+        _shuffleQuestions.Unchecked += (_, _) => _quiz.ShuffleQuestions = false;
         _shuffle.Checked += (_, _) => _quiz.ShuffleAnswers = true;
         _shuffle.Unchecked += (_, _) => _quiz.ShuffleAnswers = false;
         _showScore.Checked += (_, _) => _quiz.ShowScore = true;
@@ -252,10 +257,11 @@ sealed class QuizEditorWindow : Window
                 new TextBlock { Text = "دقيقة (0 = بدون وقت محدد)", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) },
             },
         });
+        page.Children.Add(_shuffleQuestions);
         page.Children.Add(_shuffle);
         page.Children.Add(_showScore);
         page.Children.Add(_prefillName);
-        page.Children.Add(Note("ترتيب الأسئلة عشوائي دائماً. يُطلب نوع الاختبار (فرض، امتحان، نشاط) والقسم والفوج وحجم الخط عند الإرسال."));
+        page.Children.Add(Note("بدون ترتيب عشوائي تظهر الأسئلة بترتيبها هنا. يُطلب نوع الاختبار (فرض، امتحان، نشاط) والقسم والفوج وحجم الخط عند الإرسال."));
 
         page.Children.Add(Section("الأسئلة ذات عدة إجابات صحيحة"));
         page.Children.Add(Question("إذا اختار التلميذ بعض الإجابات الصحيحة فقط (نسي إجابة صحيحة) دون أي إجابة خاطئة:"));
@@ -274,8 +280,24 @@ sealed class QuizEditorWindow : Window
                                "(مثلاً 3 فراغات صحيحة من 4 في سؤال بنقطتين = 1.5)."));
 
         page.Children.Add(Section("النقاط"));
-        page.Children.Add(Note("نقاط كل سؤال (0.5 أو 1 أو 1.5 أو 2) تُختار في صفحة السؤال. التقرير يعطي النتيجة على المجموع وعلى 20."));
+        page.Children.Add(Note("نقاط كل سؤال (0.5 أو 1 أو 1.5 أو 2، أو عدد آخر) تُختار في صفحة السؤال. التقرير يعطي النتيجة على المجموع وعلى 20."));
         page.Children.Add(_totals);
+
+        // Not a setting of the quiz file: of this teacher's reports.
+        page.Children.Add(Section("التقرير"));
+        var pictures = new CheckBox
+        {
+            Content = "حفظ صورة طويلة (PNG) لكل تلميذ أيضاً", IsChecked = _settings.QuizReportPictures, Margin = new Thickness(0, 4, 0, 4),
+            ToolTip = "مع ملف PDF. الصورة يصعب طبعها إذا كثرت الأسئلة.",
+        };
+        pictures.Click += (_, _) =>
+        {
+            _settings.QuizReportPictures = pictures.IsChecked == true;
+            _settings.Save();
+        };
+        page.Children.Add(pictures);
+        page.Children.Add(Note("يُحفظ لكل تلميذ ملف PDF جاهز للطباعة على ورق A4 (الأسئلة في عمودين)، يُرسم مرة واحدة عند تسليمه. " +
+                               "يسري هذا الخيار على الاختبارات القادمة."));
 
         return new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Background = Brushes.White, Margin = new Thickness(0, 8, 0, 8), Child = page } };
 
@@ -320,7 +342,16 @@ sealed class QuizEditorWindow : Window
         int index = _quiz.Questions.IndexOf(q);
         bool gaps = q.Kind == QuizKind.Gaps, textGaps = gaps && !q.GapsOnImage;
 
-        _editor.Children.Add(new TextBlock { Text = $"السؤال {index + 1}", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Accent });
+        var head = new DockPanel();
+        var preview = Small("معاينة كما يراه التلميذ", (_, _) => QuizPreview.Show(this, _quiz, q, PreviewFont),
+            "هذا السؤال على شاشة التلميذ كما سيظهر له تماماً؛ جرّب الإجابة (لا يُرسل شيء)");
+        preview.Background = Accent;
+        preview.Foreground = Brushes.White;
+        preview.FontWeight = FontWeights.SemiBold;
+        preview.Padding = new Thickness(14, 4, 14, 5);
+        head.Children.Add(Docked(preview, Dock.Right));
+        head.Children.Add(new TextBlock { Text = $"السؤال {index + 1}", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center });
+        _editor.Children.Add(head);
 
         // Kind of question
         var kinds = new WrapPanel { Margin = new Thickness(0, 8, 0, 4) };
@@ -386,14 +417,19 @@ sealed class QuizEditorWindow : Window
         _editor.Children.Add(Hint(q.Kind switch
         {
             QuizKind.Order => "اكتب التعليمة (مثلاً: رتّب خطوات حفظ ملف). العناصر تُكتب أسفله بالترتيب الصحيح.",
-            QuizKind.Gaps when textGaps => "اكتب الجملة كاملة، ثم حدد بالفأرة الكلمة التي تصبح فراغاً واضغط «اجعل المحدد فراغاً». " +
-                                           "يظهر الفراغ في النص هكذا: [1]. لفراغ تملؤه صورة (أيقونة) ضع المؤشر مكانه واضغط «فراغ لصورة».",
-            QuizKind.Gaps when q.GapsKeepPicture => "اكتب التعليمة (مثلاً: ضع اسم كل زر عليه)، ثم اختر صورة أو التقطها من الشاشة وارسم مستطيلاً حول كل زر.",
-            QuizKind.Gaps => "اكتب التعليمة (مثلاً: اسحب كل زر إلى مكانه)، ثم اختر صورة أو التقطها من الشاشة وارسم عليها الفراغات.",
             _ => "",
         }));
+        if (gaps)
+            _editor.Children.Add(Step(textGaps ? "① اكتب الجملة كاملة بكل كلماتها (الكلمات التي ستصبح فراغات أيضاً):"
+                : q.GapsKeepPicture ? "① اكتب التعليمة للتلميذ (مثلاً: ضع اسم كل زر عليه):"
+                : "① اكتب التعليمة للتلميذ (مثلاً: اسحب كل زر إلى مكانه):"));
 
         StackPanel? cards = null;
+        var sentence = new Border(); // text gaps: the sentence as the student reads it, with the right answer in each gap
+        void Changed() // a card's word or picture changed
+        {
+            if (textGaps) sentence.Child = Sentence(q);
+        }
         var gapsNow = string.Join(",", q.GapNumbers());
         var text = new TextBox { Text = q.Text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60, FontSize = 16, Margin = new Thickness(0, 6, 0, 6) };
         text.TextChanged += (_, _) =>
@@ -401,22 +437,35 @@ sealed class QuizEditorWindow : Window
             q.Text = text.Text;
             RenameEntry(index);
             if (!textGaps || cards is null) return;
+            Changed();
             var now = string.Join(",", q.GapNumbers());
             if (now == gapsNow) return;
             gapsNow = now;
-            FillCards(q, cards); // the gaps' list in the cards follows the text
+            FillCards(q, cards, Changed); // the gaps' answers follow the text
         };
         _editor.Children.Add(text);
         if (textGaps)
         {
+            _editor.Children.Add(Step("② حدد بالفأرة كلمة (أو كلمات) في الجملة، ثم اضغط:"));
+            var make = Small("اجعل المحدد فراغاً", (_, _) => MakeTextGap(q, text, word: true), "الكلمة أو الكلمات المحددة تصبح فراغاً، وتصير هي جوابه");
+            make.FontWeight = FontWeights.SemiBold;
+            make.BorderBrush = Orange;
             _editor.Children.Add(new WrapPanel
             {
                 Children =
                 {
-                    Small("اجعل المحدد فراغاً", (_, _) => MakeTextGap(q, text, word: true), "الكلمة أو الكلمات المحددة تصبح فراغاً، وتُضاف بطاقتها"),
-                    Small("فراغ لصورة / أيقونة", (_, _) => MakeTextGap(q, text, word: false), "فراغ مكان المؤشر، تملؤه بطاقة صورة (التقطها من الشاشة)"),
+                    make,
+                    Small("فراغ تملؤه صورة", (_, _) => MakeTextGap(q, text, word: false), "فراغ مكان المؤشر، جوابه صورة (أيقونة تلتقطها من الشاشة)"),
+                    new TextBlock
+                    {
+                        Text = "(يُكتب الفراغ في النص هكذا: [1]، [2]...)", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(10, 0, 0, 0),
+                    },
                 },
             });
+            sentence.Child = Sentence(q);
+            sentence.Margin = new Thickness(0, 8, 0, 0);
+            _editor.Children.Add(sentence);
         }
         // Picture suggested by the AI assistant, until one is added
         if (!string.IsNullOrWhiteSpace(q.ImageHint) && q.Image is null)
@@ -441,12 +490,25 @@ sealed class QuizEditorWindow : Window
                 Edit(q);
             }
         }
-        if (gaps && q.GapsOnImage) _editor.Children.Add(GapPicture(q));
+        if (gaps && q.GapsOnImage)
+        {
+            _editor.Children.Add(Step("② اختر صورة أو التقطها من الشاشة، ثم ارسم بالفأرة مستطيلاً حول كل زر أو كلمة يصبح فراغاً:"));
+            _editor.Children.Add(GapPicture(q));
+        }
         else _editor.Children.Add(ImageRow(() => q.Image, v => q.Image = v, 200, PictureChanged));
 
         // Points and "several correct answers"
         var options = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
         options.Children.Add(new TextBlock { Text = "النقاط:", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        bool custom = !QuizQuestion.PointChoices.Contains(q.Points);
+        var other = new TextBox
+        {
+            Text = custom ? QuizText.Number(q.Points) : "", Width = 52, FontSize = 14, Padding = new Thickness(2, 1, 2, 1),
+            VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
+            ToolTip = "نقاط أخرى، مثلاً 4.5 أو 0.75 (بأرباع النقطة)",
+        };
+        var radios = new List<RadioButton>();
+        bool settingRadio = false;
         foreach (var p in QuizQuestion.PointChoices)
         {
             var points = p;
@@ -457,12 +519,39 @@ sealed class QuizEditorWindow : Window
             };
             radio.Checked += (_, _) =>
             {
+                if (settingRadio) return;
                 q.Points = points;
+                other.Text = "";
+                other.Background = Brushes.White;
                 RenameEntry(index);
                 UpdateInfo(_path is null ? " — غير محفوظ" : "");
             };
+            radios.Add(radio);
             options.Children.Add(radio);
         }
+        options.Children.Add(new TextBlock { Text = "أخرى:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+        other.TextChanged += (_, _) =>
+        {
+            if (other.Text.Trim().Length == 0)
+            {
+                other.Background = Brushes.White;
+                return;
+            }
+            if (QuizQuestion.ParsePoints(other.Text) is not { } value)
+            {
+                other.Background = new SolidColorBrush(Color.FromRgb(0xFB, 0xE6, 0xE5));
+                return;
+            }
+            other.Background = Brushes.White;
+            if (q.Points == value) return;
+            q.Points = value;
+            settingRadio = true;
+            foreach (var r in radios) r.IsChecked = QuizQuestion.PointChoices.Contains(value) && (string)r.Content == QuizText.Number(value);
+            settingRadio = false;
+            RenameEntry(index);
+            UpdateInfo(_path is null ? " — غير محفوظ" : "");
+        };
+        options.Children.Add(other);
         if (q.Kind == QuizKind.Choice)
         {
             var multiple = new CheckBox
@@ -494,13 +583,8 @@ sealed class QuizEditorWindow : Window
                 OrderItems(q);
                 break;
             case QuizKind.Gaps:
-                _editor.Children.Add(new TextBlock
-                {
-                    Text = "البطاقات التي يسحبها التلميذ (لكل فراغ بطاقته؛ أضف بطاقات زائدة للتمويه إن شئت):",
-                    FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 6), TextWrapping = TextWrapping.Wrap,
-                });
                 cards = new StackPanel();
-                FillCards(q, cards);
+                FillCards(q, cards, Changed);
                 _editor.Children.Add(cards);
                 break;
             default:
@@ -508,6 +592,15 @@ sealed class QuizEditorWindow : Window
                 break;
         }
     }
+
+    /// <summary>The text size of the last quiz sent: the preview looks like the students' screens.</summary>
+    int PreviewFont => _settings.LastQuizSetup?.FontPercent ?? 100;
+
+    /// <summary>A numbered step of the gaps editor.</summary>
+    static TextBlock Step(string text) => new()
+    {
+        Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 4), TextWrapping = TextWrapping.Wrap,
+    };
 
     static TextBlock Hint(string text) => new()
     {
@@ -646,48 +739,149 @@ sealed class QuizEditorWindow : Window
         }
     }
 
-    /// <summary>The cards of a gaps question: a word and/or a picture, and the gap each one fills (or none: an extra card).</summary>
-    void FillCards(QuizQuestion q, StackPanel host)
+    /// <summary>
+    /// The answers of a gaps question: first one card per gap (the word and / or picture that goes there; each gap
+    /// gets its card at once), then the extra cards that fit nowhere. Cards of a gap taken out of the text are shown
+    /// apart, to keep or delete.
+    /// </summary>
+    void FillCards(QuizQuestion q, StackPanel host, Action changed)
     {
         host.Children.Clear();
         var gaps = q.GapNumbers();
-        foreach (var c in q.Answers)
+        foreach (var g in gaps)
+            if (!q.Answers.Any(a => a.Gap == g)) q.Answers.Add(new QuizChoice { Gap = g });
+        void Again()
         {
-            var card = c;
-            var place = new ComboBox { Width = 150, VerticalAlignment = VerticalAlignment.Center, ToolTip = "الفراغ الذي تملؤه هذه البطاقة" };
-            place.Items.Add(new ComboBoxItem { Content = "زائدة (للتمويه)", Tag = 0 });
-            foreach (var g in gaps) place.Items.Add(new ComboBoxItem { Content = "الفراغ " + g, Tag = g });
-            if (card.Gap != 0 && !gaps.Contains(card.Gap))
-                place.Items.Add(new ComboBoxItem { Content = $"الفراغ {card.Gap} (غير موجود)", Tag = card.Gap, Foreground = Brushes.Red });
-            place.SelectedItem = place.Items.Cast<ComboBoxItem>().First(i => (int)i.Tag == card.Gap);
-            place.SelectionChanged += (_, _) =>
+            FillCards(q, host, changed);
+            changed();
+        }
+
+        host.Children.Add(Step("③ جواب كل فراغ: الكلمة أو الصورة الصحيحة (يجدها التلميذ بطاقةً يسحبها إلى الفراغ):"));
+        if (gaps.Count == 0)
+            host.Children.Add(Hint(q.GapsOnImage ? "لا يوجد فراغ بعد: ارسم مستطيلاً على الصورة." : "لا يوجد فراغ بعد: حدد كلمة في الجملة واضغط «اجعل المحدد فراغاً»."));
+        foreach (var g in gaps)
+        {
+            int gap = g;
+            foreach (var card in q.Answers.Where(a => a.Gap == gap).ToList()) // one, unless the file was edited by hand
             {
-                if (place.SelectedItem is ComboBoxItem { Tag: int g }) card.Gap = g;
-            };
-            var box = new TextBox { Text = card.Text, FontSize = 15, Margin = new Thickness(8, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "الكلمة (أو اتركها فارغة واستعمل صورة)" };
-            box.TextChanged += (_, _) => card.Text = box.Text;
-            var remove = Small("×", (_, _) =>
-            {
-                q.Answers.Remove(card);
-                FillCards(q, host);
-            }, "حذف البطاقة");
-            var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
-            row.Children.Add(Docked(place, Dock.Left));
-            row.Children.Add(Docked(remove, Dock.Right));
-            row.Children.Add(Docked(ImageRow(() => card.Image, v => card.Image = v, 50), Dock.Right));
-            row.Children.Add(box);
-            host.Children.Add(row);
+                var remove = Small("إلغاء الفراغ", (_, _) => RemoveGap(q, gap), q.GapsOnImage ? "حذف هذا الفراغ من الصورة" : "تعود الكلمة إلى مكانها في الجملة");
+                host.Children.Add(CardRow(card, Badge("الفراغ " + gap, Orange), remove, changed));
+            }
+        }
+        foreach (var lost in q.Answers.Where(a => a.Gap != 0 && !gaps.Contains(a.Gap)).ToList())
+        {
+            var card = lost;
+            var keep = Small("اجعلها زائدة", (_, _) => { card.Gap = 0; Again(); }, "تبقى بطاقة للتمويه");
+            var remove = Small("×", (_, _) => { q.Answers.Remove(card); Again(); }, "حذف البطاقة");
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { keep, remove } };
+            host.Children.Add(CardRow(card, Badge($"الفراغ {card.Gap} محذوف", Brushes.IndianRed), buttons, changed));
+        }
+
+        host.Children.Add(Step("④ بطاقات زائدة للتمويه (اختياري): كلمات أو صور لا مكان لها، تصعّب التخمين:"));
+        foreach (var extra in q.Answers.Where(a => a.Gap == 0).ToList())
+        {
+            var card = extra;
+            host.Children.Add(CardRow(card, Badge("زائدة", Brushes.Gray), Small("×", (_, _) => { q.Answers.Remove(card); Again(); }, "حذف البطاقة"), changed));
         }
         if (q.Answers.Count < QuizQuestion.MaxCards)
         {
-            var add = Small("+ بطاقة", (_, _) =>
+            var add = Small("+ بطاقة زائدة", (_, _) =>
             {
                 q.Answers.Add(new QuizChoice());
-                FillCards(q, host);
+                Again();
             });
             add.HorizontalAlignment = HorizontalAlignment.Left;
             host.Children.Add(add);
         }
+        host.Children.Add(Hint($"الحد: {QuizQuestion.MaxGaps} فراغات و{QuizQuestion.MaxCards} بطاقات في السؤال (مع الزائدة). " +
+                               "اضغط «معاينة كما يراه التلميذ» أعلاه لتجرب السؤال."));
+    }
+
+    /// <summary>A card: its badge (which gap, or extra), the word, the picture buttons, and what removes it.</summary>
+    DockPanel CardRow(QuizChoice card, UIElement badge, UIElement remove, Action changed)
+    {
+        var box = new TextBox
+        {
+            Text = card.Text, FontSize = 15, Margin = new Thickness(8, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center,
+            ToolTip = "الكلمة (أو اتركها فارغة واستعمل صورة)",
+        };
+        box.TextChanged += (_, _) =>
+        {
+            card.Text = box.Text;
+            changed();
+        };
+        var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+        row.Children.Add(Docked(badge, Dock.Left));
+        row.Children.Add(Docked(remove, Dock.Right));
+        row.Children.Add(Docked(ImageRow(() => card.Image, v => card.Image = v, 40, changed), Dock.Right));
+        row.Children.Add(box);
+        return row;
+    }
+
+    static Border Badge(string text, Brush back) => new()
+    {
+        Background = back, CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 2, 10, 3), MinWidth = 96, VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock { Text = text, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center },
+    };
+
+    /// <summary>A gap out: in a text its word goes back in its place; on the picture the box goes. Its card goes too.</summary>
+    void RemoveGap(QuizQuestion q, int gap)
+    {
+        var card = q.Answers.FirstOrDefault(a => a.Gap == gap);
+        if (q.GapsOnImage) q.Gaps.RemoveAll(g => g.Number == gap);
+        else q.Text = q.Text.Replace($"[{gap}]", card is null || string.IsNullOrWhiteSpace(card.Text) ? "" : card.Text.Trim());
+        q.Answers.RemoveAll(a => a.Gap == gap);
+        RenameEntry(_quiz.Questions.IndexOf(q));
+        Edit(q);
+    }
+
+    /// <summary>The sentence as the student reads it: each gap a box with its number, and here its right answer in green.</summary>
+    static UIElement Sentence(QuizQuestion q)
+    {
+        var line = new TextBlock { FontSize = 16, TextWrapping = TextWrapping.Wrap, LineHeight = 34 };
+        int last = 0;
+        var text = q.Text ?? "";
+        foreach (System.Text.RegularExpressions.Match m in QuizKinds.Marker.Matches(text))
+        {
+            if (m.Index > last) line.Inlines.Add(new System.Windows.Documents.Run(text.Substring(last, m.Index - last)));
+            int gap = m.Groups[1].Value[0] - '0';
+            var card = q.Answers.FirstOrDefault(a => a.Gap == gap);
+            bool empty = card is null || (string.IsNullOrWhiteSpace(card.Text) && card.Image is null);
+            var inside = new StackPanel { Orientation = Orientation.Horizontal };
+            inside.Children.Add(new Border
+            {
+                Background = Orange, CornerRadius = new CornerRadius(8), Padding = new Thickness(5, 0, 5, 1), Margin = new Thickness(0, 0, 5, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock { Text = gap.ToString(), Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.Bold },
+            });
+            if (QuizImages.Decode(card?.Image) is { } img)
+                inside.Children.Add(new Image { Source = img, Height = 22, Stretch = Stretch.Uniform, FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(0, 0, 4, 0) });
+            inside.Children.Add(new TextBlock
+            {
+                Text = empty ? "؟ بدون جواب" : card!.Text.Trim(), Foreground = empty ? Brushes.IndianRed : Brushes.SeaGreen,
+                FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            });
+            line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(new Border
+            {
+                BorderBrush = Orange, BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(6), Background = Brushes.White,
+                Padding = new Thickness(6, 1, 8, 2), Margin = new Thickness(2, 0, 2, 0), Child = inside,
+            }) { BaselineAlignment = BaselineAlignment.Center });
+            last = m.Index + m.Length;
+        }
+        if (last < text.Length) line.Inlines.Add(new System.Windows.Documents.Run(text.Substring(last)));
+        var panel = new StackPanel
+        {
+            Children =
+            {
+                new TextBlock { Text = "الجملة بفراغاتها (الجواب الصحيح بالأخضر؛ التلميذ يرى الفراغ فارغاً):", Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 4) },
+                line,
+            },
+        };
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0xFD, 0xF7, 0xEC)), BorderBrush = new SolidColorBrush(Color.FromRgb(0xF0, 0xD9, 0xB0)),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 8), Child = panel,
+        };
     }
 
     /// <summary>The lowest gap number free in the question (also not held by a card of a gap deleted from the text).</summary>

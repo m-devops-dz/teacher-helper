@@ -48,7 +48,13 @@ sealed partial class QuizWindow : Window
     readonly List<QuizQuestionPayload> _order;
     readonly Dictionary<string, List<string>> _answers = new();
     readonly Dictionary<string, List<QuizAnswerChoice>> _choiceOrder = new();
-    readonly Rect _bounds = Screen.PrimaryScreen.Bounds;
+    readonly Rect _bounds;
+
+    /// <summary>
+    /// The teacher's preview (this file is compiled into the teacher program too): an ordinary window over the editor,
+    /// nothing sent, not kept in front.
+    /// </summary>
+    readonly bool _preview;
     readonly DispatcherTimer _topmost = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly ContentControl _page = new() { IsTabStop = false, Focusable = false };
     readonly ScrollViewer _scroll;
@@ -81,8 +87,13 @@ sealed partial class QuizWindow : Window
     /// The same quiz sent again while the student had already typed the name: straight to the questions (or the
     /// waiting page), not back to the name page.
     /// </param>
-    public QuizWindow(QuizStartPayload quiz, bool nameDone = false)
+    public QuizWindow(QuizStartPayload quiz, bool nameDone = false, bool preview = false)
     {
+        _preview = preview;
+        var area = SystemParameters.WorkArea;
+        _bounds = preview
+            ? new Rect(0, 0, (int)Math.Min(1280, area.Width * 0.92), (int)Math.Min(860, area.Height * 0.92))
+            : Screen.PrimaryScreen.Bounds;
         _quiz = quiz;
         _waiting = quiz.Waiting;
         _typedName = quiz.Name ?? "";
@@ -95,22 +106,33 @@ sealed partial class QuizWindow : Window
             foreach (var a in quiz.Answers ?? new Dictionary<string, string>()) _answers[a.Key] = new List<string> { a.Value };
         }
         var random = new Random();
-        _order = quiz.Questions.OrderBy(_ => random.Next()).ToList();
+        _order = quiz.ShuffleQuestions ? quiz.Questions.OrderBy(_ => random.Next()).ToList() : quiz.Questions.ToList();
         foreach (var q in quiz.Questions)
             _choiceOrder[q.Id] = quiz.ShuffleAnswers && string.IsNullOrEmpty(q.Kind) ? q.Answers.OrderBy(_ => random.Next()).ToList() : q.Answers.ToList(); // order / gaps: mixed by the teacher
         SetScale(quiz.FontPercent);
 
-        Title = quiz.Title;
-        WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
-        Topmost = true;
-        ShowInTaskbar = false;
+        Title = preview ? "معاينة: كما يراه التلميذ — " + quiz.Title : quiz.Title;
+        if (preview)
+        {
+            AllowClose = true;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        }
+        else
+        {
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            Topmost = true;
+            ShowInTaskbar = false;
+        }
         FlowDirection = FlowDirection.RightToLeft;
         FontFamily = new FontFamily("Segoe UI, Tahoma");
         Foreground = Ink;
         Background = new LinearGradientBrush(Color.FromRgb(0xF0, 0xF4, 0xFA), Color.FromRgb(0xE1, 0xE8, 0xF2), 90);
-        Left = _bounds.X;
-        Top = _bounds.Y;
+        if (!preview)
+        {
+            Left = _bounds.X;
+            Top = _bounds.Y;
+        }
         Width = _bounds.Width;
         Height = _bounds.Height;
 
@@ -182,7 +204,7 @@ sealed partial class QuizWindow : Window
         _topmost.Tick += (_, _) => KeepInFront();
         Loaded += (_, _) =>
         {
-            _topmost.Start();
+            if (!_preview) _topmost.Start();
             _clock.Start();
             UpdateClock(); // time already over (PC rebooted after the end): hands in at once
         };
@@ -213,6 +235,15 @@ sealed partial class QuizWindow : Window
     }
 
     public string QuizId => _quiz.QuizId;
+
+    /// <summary>Preview: straight to that question (the name page is skipped).</summary>
+    public void ShowAt(string questionId)
+    {
+        int i = _order.FindIndex(q => q.Id == questionId);
+        if (i < 0) return;
+        _index = i;
+        ShowQuestion(top: true);
+    }
     public string? StudentName { get; private set; }
 
     /// <summary>The question on the screen ("" = none).</summary>
@@ -354,39 +385,17 @@ sealed partial class QuizWindow : Window
         stats.Children.Add(limit is { } s ? Stat(((s + 59) / 60).ToString(), "دقيقة") : Stat("—", "بدون وقت محدد"));
         body.Children.Add(stats);
 
-        body.Children.Add(new TextBlock { Text = "اكتب اسمك ولقبك:", FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
-        var box = new TextBox
+        void Accept(string name)
         {
-            Text = _typedName, FontSize = F(26), BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-            Padding = new Thickness(6, 4, 6, 4), Foreground = Ink,
-        };
-        var frame = new Border { BorderBrush = Line, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(12), Padding = new Thickness(6), Background = Brushes.White, Child = box };
-        box.GotKeyboardFocus += (_, _) => frame.BorderBrush = Accent;
-        box.LostKeyboardFocus += (_, _) => frame.BorderBrush = Line;
-        box.TextChanged += (_, _) => _typedName = box.Text;
-        body.Children.Add(frame);
-
-        var start = Primary("ابدأ الاختبار");
-        start.HorizontalAlignment = HorizontalAlignment.Stretch;
-        start.Margin = new Thickness(0, 20, 0, 0);
-        void Go()
-        {
-            var name = box.Text.Trim();
-            if (name.Length < 2)
-            {
-                frame.BorderBrush = ClockLow;
-                box.Focus();
-                return;
-            }
             StudentName = name;
+            _typedName = name;
             NameEntered?.Invoke(name);
             _index = 0;
             if (_waiting) ShowWaitPage();
             else ShowQuestion(top: true);
         }
-        start.Click += (_, _) => Go();
-        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
-        body.Children.Add(start);
+        var roster = (_quiz.Roster ?? new List<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+        Action focus = roster.Count > 0 ? RosterInput(body, roster, Accept) : TypedNameInput(body, Accept);
 
         if (_quiz.Questions.Any(q => q.Multiple))
             body.Children.Add(new TextBlock
@@ -396,7 +405,236 @@ sealed partial class QuizWindow : Window
             });
 
         _page.Content = Card(body, 700);
-        Dispatcher.BeginInvoke(new Action(() => { box.Focus(); box.CaretIndex = box.Text.Length; }), DispatcherPriority.Input);
+        Dispatcher.BeginInvoke(focus, DispatcherPriority.Input);
+    }
+
+    /// <summary>The name typed freely (no class list). Returns what to focus.</summary>
+    Action TypedNameInput(StackPanel body, Action<string> accept)
+    {
+        body.Children.Add(new TextBlock { Text = "اكتب اسمك ولقبك:", FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        var box = NameBox(out var frame);
+        body.Children.Add(frame);
+        var start = StartButton();
+        void Go()
+        {
+            var name = box.Text.Trim();
+            if (name.Length < 2)
+            {
+                frame.BorderBrush = ClockLow;
+                box.Focus();
+                return;
+            }
+            accept(name);
+        }
+        start.Click += (_, _) => Go();
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
+        body.Children.Add(start);
+        return () => { box.Focus(); box.CaretIndex = box.Text.Length; };
+    }
+
+    TextBox NameBox(out Border frame)
+    {
+        var box = new TextBox
+        {
+            Text = _typedName, FontSize = F(26), BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+            Padding = new Thickness(6, 4, 6, 4), Foreground = Ink,
+        };
+        var border = new Border { BorderBrush = Line, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(12), Padding = new Thickness(6), Background = Brushes.White, Child = box };
+        box.GotKeyboardFocus += (_, _) => border.BorderBrush = Accent;
+        box.LostKeyboardFocus += (_, _) => border.BorderBrush = Line;
+        box.TextChanged += (_, _) => _typedName = box.Text;
+        frame = border;
+        return box;
+    }
+
+    Button StartButton()
+    {
+        var start = Primary("ابدأ الاختبار");
+        start.HorizontalAlignment = HorizontalAlignment.Stretch;
+        start.Margin = new Thickness(0, 20, 0, 0);
+        return start;
+    }
+
+    /// <summary>
+    /// The class list from the teacher: the student types the first letters and picks among the names that match,
+    /// or (<see cref="QuizStartPayload.RosterPickOnly"/>) picks from the whole list. A name not in the list only when
+    /// the teacher allows it. The lists are inline, not drop-downs: this window is put back on top every second and
+    /// would cover a drop-down. Returns what to focus.
+    /// </summary>
+    Action RosterInput(StackPanel body, List<string> roster, Action<string> accept)
+    {
+        bool others = _quiz.RosterOthers;
+        var error = new TextBlock { FontSize = F(16), Foreground = ClockLow, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
+        void Fail(string text)
+        {
+            error.Text = text;
+            error.Visibility = Visibility.Visible;
+        }
+        string? InList(string name) => roster.FirstOrDefault(n => QuizNames.Same(n, name));
+
+        var itemStyle = new Style(typeof(ListBoxItem));
+        itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 7, 12, 7)));
+        itemStyle.Setters.Add(new Setter(FrameworkElement.CursorProperty, Cursors.Hand));
+        var list = new ListBox
+        {
+            FontSize = F(22), BorderBrush = Line, BorderThickness = new Thickness(2), Background = Brushes.White, Foreground = Ink,
+            ItemContainerStyle = itemStyle, MaxHeight = F(22) * 2.05 * 6, Margin = new Thickness(0, 6, 0, 0),
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        var start = StartButton();
+
+        if (_quiz.RosterPickOnly)
+        {
+            body.Children.Add(new TextBlock { Text = "اختر اسمك من القائمة:", FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) });
+            body.Children.Add(new TextBlock { Text = "اكتب أول حرف من لقبك للوصول إليه بسرعة.", FontSize = F(15), Foreground = Muted });
+            list.IsTextSearchEnabled = true;
+            list.MaxHeight = F(22) * 2.05 * 4.5; // half a row shows there is more below
+            foreach (var n in roster) list.Items.Add(n);
+            list.SelectedItem = InList(_typedName);
+            body.Children.Add(list);
+
+            TextBox? box = null;
+            if (others)
+            {
+                // A link, not a big button: the page must fit a 768-px high screen with the list and the start button.
+                var notHere = new TextBlock
+                {
+                    Text = "اسمي غير موجود في القائمة", FontSize = F(16), Foreground = Accent, Cursor = Cursors.Hand,
+                    TextDecorations = TextDecorations.Underline, Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+                };
+                bool typed = _typedName.Trim().Length > 0 && InList(_typedName) is null;
+                var typedBox = NameBox(out var frame);
+                box = typedBox;
+                if (!typed) typedBox.Text = "";
+                var typedPanel = new StackPanel { Visibility = typed ? Visibility.Visible : Visibility.Collapsed, Margin = new Thickness(0, 10, 0, 0) };
+                typedPanel.Children.Add(new TextBlock { Text = "اكتب اسمك ولقبك:", FontSize = F(19), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+                typedPanel.Children.Add(frame);
+                notHere.MouseLeftButtonUp += (_, _) =>
+                {
+                    typedPanel.Visibility = Visibility.Visible;
+                    notHere.Visibility = Visibility.Collapsed;
+                    list.SelectedItem = null;
+                    typedBox.Focus();
+                };
+                if (typed) notHere.Visibility = Visibility.Collapsed;
+                typedBox.GotKeyboardFocus += (_, _) => list.SelectedItem = null;
+                list.SelectionChanged += (_, _) => { if (list.SelectedItem is not null) typedBox.Text = ""; };
+                body.Children.Add(notHere);
+                body.Children.Add(typedPanel);
+            }
+            void GoPicked()
+            {
+                error.Visibility = Visibility.Collapsed;
+                if (list.SelectedItem is string picked)
+                {
+                    accept(picked);
+                    return;
+                }
+                var name = box?.Text.Trim() ?? "";
+                if (box is not null && name.Length >= 2)
+                {
+                    accept(InList(name) ?? name);
+                    return;
+                }
+                Fail("اضغط على اسمك في القائمة ثم «ابدأ الاختبار».");
+            }
+            start.Click += (_, _) => GoPicked();
+            list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is not null) GoPicked(); };
+            list.KeyDown += (_, e) => { if (e.Key == Key.Enter) GoPicked(); };
+            if (box is not null) box.KeyDown += (_, e) => { if (e.Key == Key.Enter) GoPicked(); };
+            body.Children.Add(error);
+            body.Children.Add(start);
+            return () =>
+            {
+                if (box is not null && box.IsVisible) box.Focus();
+                else
+                {
+                    list.Focus();
+                    if (list.SelectedItem is { } sel) list.ScrollIntoView(sel);
+                }
+            };
+        }
+
+        // Type the first letters, pick among the names that match
+        body.Children.Add(new TextBlock { Text = "اكتب أول حروف اسمك أو لقبك، ثم اختر اسمك:", FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        var nameBox = NameBox(out var nameFrame);
+        body.Children.Add(nameFrame);
+        list.Visibility = Visibility.Collapsed;
+        body.Children.Add(list);
+        bool filling = false;
+        void Filter()
+        {
+            if (filling) return;
+            error.Visibility = Visibility.Collapsed;
+            var text = nameBox.Text.Trim();
+            list.Items.Clear();
+            if (text.Length == 0 || InList(text) is not null)
+            {
+                list.Visibility = Visibility.Collapsed;
+                return;
+            }
+            foreach (var n in roster.Where(n => QuizNames.Matches(n, text))) list.Items.Add(n);
+            list.Visibility = list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (list.Items.Count == 1) list.SelectedIndex = 0;
+            if (list.Items.Count == 0)
+                Fail(others ? "لا يوجد اسم يبدأ بهذه الحروف. تأكد من الكتابة، أو اكتب اسمك ولقبك كاملين." : "لا يوجد اسم يبدأ بهذه الحروف. تأكد من الكتابة.");
+        }
+        void Pick(string name)
+        {
+            filling = true;
+            nameBox.Text = name;
+            nameBox.CaretIndex = name.Length;
+            filling = false;
+            list.Items.Clear();
+            list.Visibility = Visibility.Collapsed;
+            error.Visibility = Visibility.Collapsed;
+            nameFrame.BorderBrush = Accent;
+            nameBox.Focus();
+        }
+        void Go()
+        {
+            error.Visibility = Visibility.Collapsed;
+            if (list.IsVisible && list.SelectedItem is string sel)
+            {
+                Pick(sel);
+                accept(sel);
+                return;
+            }
+            var name = nameBox.Text.Trim();
+            if (InList(name) is { } known)
+            {
+                accept(known);
+                return;
+            }
+            if (others && name.Length >= 2)
+            {
+                accept(name);
+                return;
+            }
+            nameFrame.BorderBrush = ClockLow;
+            Fail(list.Items.Count > 0 ? "اضغط على اسمك في القائمة." : "اكتب أول حروف اسمك ثم اختره من القائمة. إذا لم تجده فنادِ الأستاذ.");
+            nameBox.Focus();
+        }
+        nameBox.TextChanged += (_, _) => Filter();
+        nameBox.PreviewKeyDown += (_, e) =>
+        {
+            if (!list.IsVisible || list.Items.Count == 0) return;
+            if (e.Key == Key.Down || e.Key == Key.Up)
+            {
+                int i = list.SelectedIndex + (e.Key == Key.Down ? 1 : -1);
+                list.SelectedIndex = Math.Max(0, Math.Min(list.Items.Count - 1, i));
+                list.ScrollIntoView(list.SelectedItem);
+                e.Handled = true;
+            }
+        };
+        nameBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) Go(); };
+        list.PreviewMouseLeftButtonUp += (_, _) => { if (list.SelectedItem is string n) Pick(n); };
+        list.KeyDown += (_, e) => { if (e.Key == Key.Enter && list.SelectedItem is string n) { Pick(n); e.Handled = true; } };
+        start.Click += (_, _) => Go();
+        body.Children.Add(error);
+        body.Children.Add(start);
+        Filter();
+        return () => { nameBox.Focus(); nameBox.CaretIndex = nameBox.Text.Length; };
     }
 
     /// <summary>Name sent; the questions come when the teacher starts the quiz for the whole class.</summary>
@@ -633,7 +871,7 @@ sealed partial class QuizWindow : Window
         var body = new StackPanel { Children = { circle } };
         if (TimedOut)
             body.Children.Add(new TextBlock { Text = "انتهى الوقت", FontSize = F(32), FontWeight = FontWeights.Bold, Foreground = ClockLow, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 6) });
-        body.Children.Add(new TextBlock { Text = "تم إرسال إجاباتك إلى الأستاذ", FontSize = F(28), HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(new TextBlock { Text = _preview ? "انتهت المعاينة (لم يُرسل شيء)" : "تم إرسال إجاباتك إلى الأستاذ", FontSize = F(28), HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
         if (StudentName is not null)
             body.Children.Add(new TextBlock { Text = StudentName, FontSize = F(18), Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
         body.Children.Add(new TextBlock
@@ -805,6 +1043,7 @@ sealed partial class QuizWindow : Window
 
     void Reassert()
     {
+        if (_preview) return;
         var h = Handle;
         if (h == IntPtr.Zero) return;
         Native.SetWindowPos(h, Native.HWND_TOPMOST, _bounds.X, _bounds.Y, _bounds.Width, _bounds.Height,

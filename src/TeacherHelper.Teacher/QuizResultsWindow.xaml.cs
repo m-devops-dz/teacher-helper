@@ -6,6 +6,7 @@ using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using TeacherHelper.Shared;
 
 namespace TeacherHelper.Teacher;
 
@@ -32,6 +33,9 @@ public partial class QuizResultsWindow : Window
             Tip = $"{QuizText.Number(q.Points)} ن" + QuizText.KindNote(q),
         }).ToList();
         UpdateFont();
+        // Wide enough for every question at full size, as far as the screen allows (then the squares shrink).
+        Width = Math.Min(Math.Max(Width, FixedColumns + 40 + session.Quiz.Questions.Count * (MaxCell + 2)), SystemParameters.WorkArea.Width - 20);
+        Scroller.SizeChanged += (_, _) => FitCells();
         _view = new ListCollectionView(session.Rows);
         Rows.ItemsSource = _view;
         ApplySort();
@@ -75,21 +79,61 @@ public partial class QuizResultsWindow : Window
         UpdateSummary();
     }
 
+    // ---------------------------------------------------------------- square size: every question fits the width
+
+    const double MaxCell = 26, MinCell = 14;
+
+    /// <summary>Computer, name, score, status and the "⋯" button, plus the margins and the scroll bar.</summary>
+    const double FixedColumns = 90 + 160 + 8 + 66 + 110 + 4 + 28 + 12 + SystemScrollBar;
+    const double SystemScrollBar = 18;
+
+    public static readonly DependencyProperty CellSizeProperty =
+        DependencyProperty.Register(nameof(CellSize), typeof(double), typeof(QuizResultsWindow), new PropertyMetadata(MaxCell));
+    public static readonly DependencyProperty CellSlotProperty =
+        DependencyProperty.Register(nameof(CellSlot), typeof(double), typeof(QuizResultsWindow), new PropertyMetadata(MaxCell + 2));
+
+    /// <summary>Side of a question's square.</summary>
+    public double CellSize { get => (double)GetValue(CellSizeProperty); set => SetValue(CellSizeProperty, value); }
+
+    /// <summary>Width a square takes with its margins (the question numbers over them).</summary>
+    public double CellSlot { get => (double)GetValue(CellSlotProperty); set => SetValue(CellSlotProperty, value); }
+
+    void FitCells()
+    {
+        int n = Math.Max(1, _session.Quiz.Questions.Count);
+        double free = Scroller.ActualWidth - FixedColumns;
+        double size = Math.Floor(Math.Max(MinCell, Math.Min(MaxCell, free / n - 2)));
+        if (size == CellSize) return;
+        CellSize = size;
+        CellSlot = size + 2;
+    }
+
     // ---------------------------------------------------------------- sorting (kept for the next quiz of this session)
 
     readonly ListCollectionView _view;
     static string? _sortBy; // null = the order the PCs were sent the quiz
     static bool _sortDescending;
+    bool _showingSort;
 
     void SortHeader_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not string by) return;
         if (_sortBy == by) _sortDescending = !_sortDescending;
-        else
-        {
-            _sortBy = by;
-            _sortDescending = by == "score"; // best results first
-        }
+        else SortBy(by);
+        ApplySort();
+    }
+
+    /// <summary>Score: the best first. Status: who has not finished first.</summary>
+    static void SortBy(string by)
+    {
+        _sortBy = by;
+        _sortDescending = by == "score";
+    }
+
+    void SortBox_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_showingSort || (SortBox.SelectedItem as FrameworkElement)?.Tag is not string by || _view is null) return;
+        SortBy(by);
         ApplySort();
     }
 
@@ -100,6 +144,18 @@ public partial class QuizResultsWindow : Window
         PcHeader.Text = "الحاسوب" + Arrow("pc");
         NameHeader.Text = "اسم التلميذ" + Arrow("name");
         ScoreHeader.Text = "النتيجة" + Arrow("score");
+        StatusHeader.Text = "الحالة" + Arrow("status");
+        _showingSort = true;
+        SortBox.SelectedItem = SortBox.Items.OfType<FrameworkElement>().FirstOrDefault(i => (string)i.Tag == (_sortBy ?? "pc"));
+        _showingSort = false;
+    }
+
+    void RowMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { ContextMenu: { } menu } button) return;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
     /// <summary>Scores and names change during the quiz: the rows move once a second, only when the order changed.</summary>
@@ -124,6 +180,8 @@ public partial class QuizResultsWindow : Window
             int c = _by switch
             {
                 "score" => _d * a.Score.CompareTo(b.Score),
+                // Not finished first (ascending): not connected, typing the name, waiting, the fewest answers, then done.
+                "status" => _d * StatusRank(a).CompareTo(StatusRank(b)),
                 // Names not typed yet at the end, either way.
                 "name" => a.Name is null || b.Name is null ? (a.Name is null ? 1 : 0) - (b.Name is null ? 1 : 0)
                           : _d * NaturalComparer.Instance.Compare(a.Name, b.Name),
@@ -131,6 +189,12 @@ public partial class QuizResultsWindow : Window
             };
             return c != 0 ? c : NaturalComparer.Instance.Compare(a.Pc.PcLabel, b.Pc.PcLabel);
         }
+
+        static int StatusRank(QuizRow r) =>
+            r.Submitted ? 10000 + (r.TimedOut ? 0 : 1)
+            : !r.Pc.Online ? 0
+            : r.Name is null ? 1
+            : 2 + r.Answers.Count;
     }
 
     void Cell_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -293,6 +357,72 @@ public partial class QuizResultsWindow : Window
         {
             Dialogs.Warn("تعذر الحفظ: " + ex.Message);
         }
+    }
+
+    /// <summary>The marks of the students who typed / picked their name, into the school's marks file.</summary>
+    void Grades_Click(object sender, RoutedEventArgs e)
+    {
+        var entries = _session.Rows.Where(r => !string.IsNullOrWhiteSpace(r.Name)).Select(r => new GradeEntry
+        {
+            Name = r.Name!.Trim(), Score = r.Score, OutOf = r.OutOf, Status = r.Status, Finished = r.Submitted,
+        }).ToList();
+        var setup = _session.Setup;
+        var last = _ctl.Settings.LastQuizSetup;
+        var file = setup.RosterFile.Length > 0 ? setup.RosterFile : last?.RosterFile;
+        var sheet = setup.RosterFile.Length > 0 ? setup.RosterSheet : last?.RosterSheet;
+        GradesWindow.Show(this, entries, setup.Kind, file, sheet);
+    }
+
+    /// <summary>
+    /// Each student who handed in (all who typed a name, once the quiz is over) sees their correction. Sent during the
+    /// quiz, those still answering could read it on a neighbour's screen: the teacher is warned.
+    /// </summary>
+    async void Correction_Click(object sender, RoutedEventArgs e)
+    {
+        bool over = _stopped || _ctl.Quiz != _session;
+        var ready = _session.Rows.Where(r => r.Name is not null && (r.Submitted || over)).ToList();
+        if (ready.Count == 0)
+        {
+            Dialogs.Info("لم يُنهِ أي تلميذ الاختبار بعد.");
+            return;
+        }
+        var online = ready.Where(r => r.Pc.Online).ToList();
+        if (online.Count == 0)
+        {
+            Dialogs.Warn("حواسيب التلاميذ الذين أنهوا الاختبار غير متصلة الآن.");
+            return;
+        }
+        var old = online.Where(r => !Version.TryParse(r.Pc.Version ?? "", out var v) || v < QuizReviewPayload.Since).ToList();
+        int answering = over ? 0 : _session.Rows.Count(r => !r.Submitted && r.Pc.Online);
+        var text = $"إرسال التصحيح إلى {online.Count} تلميذ؟\nيرى كل تلميذ على شاشته إجاباته (الصحيحة والخاطئة) والإجابات الصحيحة ونقاطه.\n" +
+                   $"تُغلق الصفحة وحدها بعد {TeacherController.CorrectionMinutes} دقائق، أو عند إرسال اختبار جديد، أو بزر «إغلاق التصحيح».";
+        if (answering > 0)
+            text += $"\n\nتنبيه: {answering} تلميذ لم يُنهِ الاختبار بعد، وقد يرى التصحيح على شاشة زميله. الأفضل الإرسال بعد «إنهاء الاختبار».";
+        if (ready.Count > online.Count) text += $"\n\n{ready.Count - online.Count} حاسوب غير متصل: لن يصله التصحيح.";
+        if (old.Count > 0)
+            text += $"\n\n{old.Count} حاسوب ببرنامج تلميذ أقدم من {QuizReviewPayload.Since} لا يعرض التصحيح ({string.Join("، ", old.Take(4).Select(r => r.Pc.PcLabel))}{(old.Count > 4 ? "…" : "")}): حدّثه أولاً.";
+        if (!Dialogs.Confirm(text)) return;
+        CorrectionButton.IsEnabled = false;
+        var label = CorrectionButton.Content;
+        CorrectionButton.Content = "جارٍ إرسال التصحيح...";
+        try
+        {
+            int sent = await _ctl.SendCorrectionAsync(_session, online.Except(old).ToList());
+            if (sent > 0) CloseCorrectionButton.Visibility = Visibility.Visible;
+            if (sent < online.Count - old.Count) Dialogs.Warn($"وصل التصحيح إلى {sent} من {online.Count - old.Count} حاسوب.");
+        }
+        finally
+        {
+            CorrectionButton.Content = label;
+            CorrectionButton.IsEnabled = true;
+        }
+    }
+
+    async void CloseCorrection_Click(object sender, RoutedEventArgs e)
+    {
+        CloseCorrectionButton.IsEnabled = false;
+        try { await _ctl.CloseCorrectionAsync(_session); }
+        finally { CloseCorrectionButton.IsEnabled = true; }
     }
 
     async void Stop_Click(object sender, RoutedEventArgs e)

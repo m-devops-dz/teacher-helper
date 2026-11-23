@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using TeacherHelper.Shared;
 
 namespace TeacherHelper.Teacher;
 
@@ -15,6 +16,20 @@ sealed class QuizStartDialog : Window
     readonly ComboBox _group = new() { IsEditable = true, FontSize = 15, Padding = new Thickness(4, 3, 4, 3) };
     readonly ComboBox _font = new() { FontSize = 14 };
     readonly CheckBox _wait = new() { Margin = new Thickness(0, 14, 0, 0), FontSize = 14 };
+
+    // Class list from the school's marks file
+    readonly CheckBox _useRoster = new() { Margin = new Thickness(0, 14, 0, 0), FontSize = 14, Content = "أسماء التلاميذ من ملف النقاط (Excel) — يختار التلميذ اسمه" };
+    readonly StackPanel _rosterPanel = new() { Margin = new Thickness(22, 6, 0, 0) };
+    readonly TextBlock _rosterFile = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.RightToLeft };
+    readonly ComboBox _rosterSheet = new() { FontSize = 14, Margin = new Thickness(0, 6, 0, 0) };
+    readonly RadioButton _rosterSuggest = new() { GroupName = "roster", Content = "يكتب أول الحروف ثم يختار من الاقتراحات", Margin = new Thickness(0, 8, 0, 0) };
+    readonly RadioButton _rosterPick = new() { GroupName = "roster", Content = "يختار اسمه من القائمة فقط (بدون كتابة)", Margin = new Thickness(0, 4, 0, 0) };
+    readonly CheckBox _rosterOthers = new() { Content = "السماح بأسماء غير موجودة في القائمة", Margin = new Thickness(0, 6, 0, 0) };
+    GradeBook? _book;
+
+    /// <summary>The teacher typed or chose a class in this dialog: choosing a sheet no longer replaces it.</summary>
+    bool _classTyped;
+    bool _settingClass;
 
     QuizStartDialog(Window owner, Quiz quiz, string targets, TeacherSettings settings)
     {
@@ -66,7 +81,7 @@ sealed class QuizStartDialog : Window
         grid.Children.Add(groupPanel);
         panel.Children.Add(grid);
         foreach (var c in settings.RecentQuizClasses) _class.Items.Add(c);
-        _class.Text = last.ClassName;
+        SetClass(last.ClassName);
         foreach (var g in new[] { "1", "2", "3" }) _group.Items.Add(g);
         _group.Text = last.Group.Length > 0 ? last.Group : "1";
 
@@ -88,6 +103,52 @@ sealed class QuizStartDialog : Window
             TextWrapping = TextWrapping.Wrap,
         };
         panel.Children.Add(_wait);
+
+        // --- names from the marks file
+        _useRoster.IsChecked = last.UseRoster && File.Exists(last.RosterFile);
+        panel.Children.Add(_useRoster);
+        var browse = new Button { Content = "اختيار الملف...", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(8, 0, 0, 0) };
+        var fileLine = new DockPanel();
+        DockPanel.SetDock(browse, Dock.Right);
+        fileLine.Children.Add(browse);
+        fileLine.Children.Add(_rosterFile);
+        _rosterPanel.Children.Add(fileLine);
+        _rosterPanel.Children.Add(_rosterSheet);
+        _rosterPanel.Children.Add(_rosterSuggest);
+        _rosterPanel.Children.Add(_rosterPick);
+        _rosterPanel.Children.Add(_rosterOthers);
+        _rosterPanel.Children.Add(new TextBlock
+        {
+            Text = "بعد الاختبار: «النقاط في ملف المدرسة» في نافذة النتائج يكتب النقاط في نفس الملف.",
+            Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
+        });
+        panel.Children.Add(_rosterPanel);
+        _rosterPick.IsChecked = last.RosterPickOnly;
+        _rosterSuggest.IsChecked = !last.RosterPickOnly;
+        _rosterOthers.IsChecked = last.RosterOthers;
+        browse.Click += (_, _) => BrowseRoster();
+        _useRoster.Click += (_, _) =>
+        {
+            if (_useRoster.IsChecked == true && _book is null
+                && !(File.Exists(last.RosterFile) && LoadRoster(last.RosterFile, last.RosterSheet)) && !BrowseRoster())
+                _useRoster.IsChecked = false;
+            UpdateRoster();
+        };
+        _rosterSheet.SelectionChanged += (_, _) =>
+        {
+            // The class from the sheet's name, unless the teacher wrote another one here (or the box is empty).
+            if (_rosterSheet.SelectedItem is GradeSheet sh && (!_classTyped || _class.Text.Trim().Length == 0)) SetClass(sh.Title);
+        };
+        _class.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
+            new TextChangedEventHandler((_, _) => { if (!_settingClass && _class.IsKeyboardFocusWithin) _classTyped = true; }));
+        _class.SelectionChanged += (_, _) => { if (!_settingClass && _class.IsDropDownOpen) _classTyped = true; };
+        if (_useRoster.IsChecked == true)
+        {
+            LoadRoster(last.RosterFile, last.RosterSheet);
+            // The same sheet as last time: the class written then is kept (it may have been changed by hand).
+            if ((_rosterSheet.SelectedItem as GradeSheet)?.Name == last.RosterSheet && last.ClassName.Length > 0) SetClass(last.ClassName);
+        }
+        UpdateRoster();
 
         panel.Children.Add(new TextBlock { Text = "سيُرسل إلى: " + targets, Margin = new Thickness(0, 14, 0, 0), TextWrapping = TextWrapping.Wrap });
 
@@ -114,6 +175,59 @@ sealed class QuizStartDialog : Window
 
     QuizSetup? Result { get; set; }
 
+    void SetClass(string text)
+    {
+        _settingClass = true;
+        _class.Text = text;
+        _settingClass = false;
+    }
+
+    void UpdateRoster()
+    {
+        _rosterPanel.Visibility = _useRoster.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        _rosterFile.Text = _book is null ? "لم يُختر ملف" : Path.GetFileName(_book.Path);
+        _rosterFile.ToolTip = _book?.Path;
+    }
+
+    bool BrowseRoster()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "ملف النقاط من موقع المدرسة",
+            Filter = "Excel (*.xlsx)|*.xlsx",
+            FileName = _book?.Path ?? "",
+        };
+        if (_book is not null) dlg.InitialDirectory = Path.GetDirectoryName(_book.Path);
+        if (dlg.ShowDialog(this) != true) return false;
+        bool ok = LoadRoster(dlg.FileName, (_rosterSheet.SelectedItem as GradeSheet)?.Name);
+        UpdateRoster();
+        return ok;
+    }
+
+    bool LoadRoster(string path, string? sheet)
+    {
+        try
+        {
+            var book = GradeBook.Load(path);
+            if (book.Sheets.Count == 0)
+            {
+                Dialogs.Warn("لم أجد في هذا الملف قائمة تلاميذ (سطر «اللقب» و«الاسم»).");
+                return false;
+            }
+            _book = book;
+            _rosterSheet.Items.Clear();
+            foreach (var s in book.Sheets) _rosterSheet.Items.Add(s);
+            _rosterSheet.SelectedItem = book.Sheets.FirstOrDefault(s => s.Name == sheet) ?? book.Sheets[0];
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Reading the marks file {path} failed", ex);
+            Dialogs.Warn("تعذرت قراءة الملف: " + ex.Message);
+            return false;
+        }
+    }
+
     void Accept()
     {
         var className = _class.Text.Trim();
@@ -123,6 +237,13 @@ sealed class QuizStartDialog : Window
             _class.Focus();
             return;
         }
+        var sheet = _useRoster.IsChecked == true ? _rosterSheet.SelectedItem as GradeSheet : null;
+        if (_useRoster.IsChecked == true && (_book is null || sheet is null))
+        {
+            Dialogs.Warn("اختر ملف النقاط والفوج، أو ألغِ «أسماء التلاميذ من ملف النقاط».");
+            return;
+        }
+        var previous = _settings.LastQuizSetup ?? new QuizSetup();
         Result = new QuizSetup
         {
             Kind = _kinds.First(k => k.IsChecked == true).Content.ToString(),
@@ -130,6 +251,13 @@ sealed class QuizStartDialog : Window
             Group = _group.Text.Trim(),
             FontPercent = (_font.SelectedItem as ComboBoxItem)?.Tag is int p ? p : 100,
             WaitForStart = _wait.IsChecked == true,
+            UseRoster = sheet is not null,
+            // Kept when unticked, to offer the same file next time.
+            RosterFile = _book?.Path ?? previous.RosterFile,
+            RosterSheet = sheet?.Name ?? previous.RosterSheet,
+            RosterPickOnly = _rosterPick.IsChecked == true,
+            RosterOthers = _rosterOthers.IsChecked == true,
+            Roster = sheet?.RosterNames() ?? new List<string>(),
         };
         _settings.LastQuizSetup = Result;
         _settings.RecentQuizClasses.RemoveAll(c => c == className);
