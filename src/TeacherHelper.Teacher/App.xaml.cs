@@ -89,7 +89,11 @@ public partial class App : Application
             if (args.PropertyName == nameof(TeacherController.CountText)) _tray.SetStatus(controller.CountText);
         };
         _tray.SetStatus(controller.CountText);
-        SessionEnding += (_, _) => _tray.Dispose();
+        SessionEnding += (_, _) =>
+        {
+            controller.SaveQuizNow();
+            _tray.Dispose();
+        };
         WatchShowRequests(window);
         window.Show();
     }

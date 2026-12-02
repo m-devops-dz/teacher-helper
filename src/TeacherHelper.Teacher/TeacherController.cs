@@ -12,6 +12,9 @@ public sealed class TeacherController : ObservableObject
     readonly Dispatcher _ui;
     readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     readonly DispatcherTimer _thumbTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly QuizSessionStore _quizStore = new();
+    readonly DispatcherTimer _quizSaveTimer = new() { Interval = QuizSessionStore.SaveInterval };
+    bool _quizDirty;
     readonly ScreenCaster _caster = new();
     /// <summary>Experimental: the screen through RDP instead of FFmpeg when <see cref="TeacherSettings.ShareMethod"/> is "rdp".</summary>
     readonly RdpSharer _rdp = new();
@@ -60,7 +63,12 @@ public sealed class TeacherController : ObservableObject
         }
         _thumbWidth = ThumbWidth;
         LoadTodo();
+        LoadQuiz();
         UpdateCurrentClass();
+        _quizSaveTimer.Tick += (_, _) =>
+        {
+            if (Quiz is not null && _quizDirty) SaveQuizAsync();
+        };
         _statusTimer.Tick += (_, _) =>
         {
             ExpireWrongPasswords();
@@ -714,6 +722,7 @@ public sealed class TeacherController : ObservableObject
                     {
                         nameRow.Name = name.Name.Trim();
                         q1.Report.Changed(nameRow);
+                        if (q1 == Quiz) _quizDirty = true;
                         OnQuizName(q1, nameRow);
                     }
                     else Log.Info($"{item.PcLabel}: quiz name '{name.Name}' for no quiz row of this PC (quiz {name.QuizId})");
@@ -731,6 +740,7 @@ public sealed class TeacherController : ObservableObject
                         q2.Answer(answerRow, answer.QuestionId,
                             answer.AnswerIds ?? (answer.AnswerId.Length > 0 ? new List<string> { answer.AnswerId } : new List<string>()));
                         q2.Report.Changed(answerRow);
+                        if (q2 == Quiz) _quizDirty = true;
                     }
                     break;
                 case MsgType.QuizSubmit:
@@ -742,6 +752,7 @@ public sealed class TeacherController : ObservableObject
                         if (!doneRow.Submitted) doneRow.SubmittedAt = DateTime.Now; // not again when resent after a Wi-Fi drop
                         doneRow.Submitted = true;
                         q3.Report.Changed(doneRow);
+                        if (q3 == Quiz) _quizDirty = true;
                         if (q3.Quiz.ShowScore && q3 == Quiz)
                             _ = Send(item, MsgType.QuizScore, new QuizScorePayload
                             {
@@ -918,7 +929,7 @@ public sealed class TeacherController : ObservableObject
         _cursorPeers.Clear();
         try
         {
-            _rdp.Start(Settings.StreamSettings.BitrateKbps);
+            _rdp.Start(Settings.StreamSettings.BitrateKbps, Settings.Rdp8BitColor);
         }
         catch (Exception ex)
         {
@@ -2004,6 +2015,8 @@ public sealed class TeacherController : ObservableObject
         foreach (var t in targets) session.AddRow(t);
         Quiz = session;
         Raise(nameof(Quiz));
+        _quizSaveTimer.Start();
+        SaveQuizAsync();
         var online = targets.Where(t => t.Online).ToList();
         await Task.WhenAll(online.Select(t => SendQuizStart(session, session.RowFor(t)!)));
         Activity = $"تم إرسال الاختبار إلى {online.Count} حاسوب" + (session.Waiting ? " (ينتظر كتابة الأسماء ثم البدء)" : "");
@@ -2014,6 +2027,7 @@ public sealed class TeacherController : ObservableObject
     {
         if (Quiz is not { } quiz || !quiz.Waiting) return;
         quiz.Begin();
+        SaveQuizAsync();
         _quizSyncs.Clear();
         var rows = quiz.Rows.Where(r => r.Pc.Online && !r.Submitted).ToList();
         Log.Info($"Quiz '{quiz.Quiz.Title}' started by the teacher: {quiz.Rows.Count(r => r.Name is not null)} of {quiz.Rows.Count} names typed");
@@ -2048,6 +2062,7 @@ public sealed class TeacherController : ObservableObject
         Log.Info($"{item.PcLabel}: new seat of a PC taking the quiz; quiz sent to it too");
         row = quiz.AddRow(item);
         quiz.Report.Changed(row);
+        _quizDirty = true;
         return row;
     }
 
@@ -2058,6 +2073,7 @@ public sealed class TeacherController : ObservableObject
         if (DateTime.Now - row.ResetAt < QuizStartGrace) return; // the old name, from before "start over"
         row.Name = state.QuizName!.Trim();
         quiz.Report.Changed(row);
+        if (quiz == Quiz) _quizDirty = true;
         Log.Info($"{row.Pc.PcLabel}: quiz name taken from the PC's state (the name message did not arrive)");
         OnQuizName(quiz, row);
     }
@@ -2095,6 +2111,7 @@ public sealed class TeacherController : ObservableObject
                 || from.Name is null || row.Name is null || !QuizNames.Same(from.Name, row.Name)) return;
             quiz.Move(from, row);
             quiz.Report.Changed(row);
+            SaveQuizAsync();
             _quizSyncs.Remove(from.Pc);
             Log.Info($"Quiz moved from {from.Pc.PcLabel} to {row.Pc.PcLabel} ({row.Answers.Count} answers) by the teacher");
             Activity = $"انتقل «{row.Name}» من {from.Pc.PcLabel} إلى {row.Pc.PcLabel} مع إجاباته";
@@ -2114,6 +2131,7 @@ public sealed class TeacherController : ObservableObject
             row.TimedOut = false;
         }
         Quiz.Report.Changed(row);
+        SaveQuizAsync();
         return SendQuizStart(Quiz, row, reset);
     }
 
@@ -2131,7 +2149,11 @@ public sealed class TeacherController : ObservableObject
             Log.Info($"{row.Pc.PcLabel}: taken out of the quiz (not connected)");
             removed++;
         }
-        if (removed > 0) Activity = $"تم حذف {removed} حاسوب غير متصل من الاختبار";
+        if (removed > 0)
+        {
+            SaveQuizAsync();
+            Activity = $"تم حذف {removed} حاسوب غير متصل من الاختبار";
+        }
         return removed;
     }
 
@@ -2142,6 +2164,7 @@ public sealed class TeacherController : ObservableObject
         quiz.Setup.FontPercent = percent;
         Settings.LastQuizSetup.FontPercent = percent;
         Settings.Save();
+        SaveQuizAsync();
         var font = new QuizFontPayload { QuizId = quiz.Id, FontPercent = percent };
         await Task.WhenAll(quiz.Rows.Where(r => r.Pc.Online && !r.Submitted).Select(r => Send(r.Pc, MsgType.QuizFont, font)));
         Activity = $"حجم الخط عند التلاميذ: {percent}%";
@@ -2155,6 +2178,7 @@ public sealed class TeacherController : ObservableObject
     {
         if (Quiz is not { } quiz || quiz.Waiting) return; // the clock has not started yet
         quiz.AddTime(minutes);
+        SaveQuizAsync();
         _quizSyncs.Clear();
         var time = new QuizTimePayload { QuizId = quiz.Id, SecondsLeft = quiz.SecondsLeft };
         var sends = new List<Task<bool>>();
@@ -2427,6 +2451,9 @@ public sealed class TeacherController : ObservableObject
     {
         var session = Quiz;
         if (session is null) return;
+        _quizSaveTimer.Stop();
+        _quizDirty = false;
+        _quizStore.Clear();
         Quiz = null;
         Raise(nameof(Quiz));
         session.EndedAt = DateTime.Now;
@@ -2437,6 +2464,72 @@ public sealed class TeacherController : ObservableObject
             .Select(r => Send(r.Pc, MsgType.QuizStop, new QuizSubmitPayload { QuizId = session.Id })));
         Activity = "انتهى الاختبار";
         _ = session.Report.SaveNow();
+    }
+
+    /// <summary>Takes a snapshot on the UI thread and writes it to the older backup slot on a background thread.</summary>
+    void SaveQuizAsync()
+    {
+        if (Quiz is not { } quiz) return;
+        _quizDirty = false;
+        var snapshot = QuizSessionStore.Snapshot(quiz);
+        var gen = _quizStore.Generation;
+        _ = Task.Run(() => _quizStore.Save(snapshot, gen));
+    }
+
+    /// <summary>Flushes the active exam snapshot synchronously (called when exiting without ending the exam).</summary>
+    public void SaveQuizNow()
+    {
+        if (Quiz is not { } quiz) return;
+        _quizDirty = false;
+        var snapshot = QuizSessionStore.Snapshot(quiz);
+        _quizStore.Save(snapshot, _quizStore.Generation);
+    }
+
+    /// <summary>
+    /// Resumes an active exam after a power loss or unexpected restart from the newest valid snapshot (falling back
+    /// to the older slot if the newer file was corrupted mid-write).
+    /// </summary>
+    void LoadQuiz()
+    {
+        if (_quizStore.Load(out bool fellBack) is not { } saved) return;
+        saved.Setup.Roster = saved.Roster ?? new List<string>();
+        var startedAt = new DateTime(saved.StartedAtUtcTicks, DateTimeKind.Utc).ToLocalTime();
+        DateTime? endsAt = saved.EndsAtUtcTicks is { } t ? new DateTime(t, DateTimeKind.Utc) : null;
+        var session = new QuizSession(saved.Quiz, saved.Setup, saved.Id, startedAt, saved.Waiting, endsAt);
+        session.Report.Pictures = Settings.QuizReportPictures;
+
+        foreach (var sr in saved.Rows)
+        {
+            var item = Students.FirstOrDefault(s => s.SeatKey == sr.SeatKey)
+                ?? (sr.Mac is not null
+                    ? Students.FirstOrDefault(s => s.Mac == sr.Mac && string.Equals(s.Seat, sr.Seat, StringComparison.OrdinalIgnoreCase))
+                    : Students.FirstOrDefault(s => s.PcName.Equals(sr.PcName, StringComparison.OrdinalIgnoreCase) && string.Equals(s.Seat, sr.Seat, StringComparison.OrdinalIgnoreCase)));
+            if (item is null)
+            {
+                item = new StudentItem(sr.PcName, sr.Mac) { Seat = sr.Seat };
+                Insert(item);
+            }
+            var row = session.AddRow(item);
+            row.Name = sr.Name;
+            if (sr.Answers is not null)
+            {
+                foreach (var a in sr.Answers)
+                    session.Answer(row, a.Key, a.Value);
+            }
+            row.TimedOut = sr.TimedOut;
+            row.SubmittedAt = sr.SubmittedAtUtcTicks is { } st ? new DateTime(st, DateTimeKind.Utc).ToLocalTime() : null;
+            row.Submitted = sr.Submitted;
+            row.Refresh();
+        }
+
+        session.MarkDuplicates();
+        Quiz = session;
+        _quizSaveTimer.Start();
+        Activity = fellBack
+            ? $"تم استعادة الاختبار «{session.Quiz.Title}» من النسخة الاحتياطية"
+            : $"تم استعادة الاختبار «{session.Quiz.Title}»";
+        Log.Info($"Resumed active quiz '{session.Quiz.Title}' ({session.Rows.Count} PCs, {session.Rows.Sum(r => r.Answers.Count)} answers)" +
+                 (fellBack ? " from backup slot" : ""));
     }
 }
 

@@ -625,13 +625,19 @@ public sealed class QuizSession
     public const int MaxMinutes = 600;
 
     public QuizSession(Quiz quiz, QuizSetup setup)
+        : this(quiz, setup, Crypto.NewNonce(), DateTime.Now, setup.WaitForStart,
+            !setup.WaitForStart && quiz.DurationMinutes > 0 ? DateTime.UtcNow.AddMinutes(quiz.DurationMinutes) : null)
+    {
+    }
+
+    internal QuizSession(Quiz quiz, QuizSetup setup, string id, DateTime startedAt, bool waiting, DateTime? endsAt)
     {
         Quiz = quiz;
         Setup = setup;
-        Id = Crypto.NewNonce();
-        StartedAt = DateTime.Now;
-        Waiting = setup.WaitForStart;
-        if (!Waiting && quiz.DurationMinutes > 0) EndsAt = DateTime.UtcNow.AddMinutes(quiz.DurationMinutes);
+        Id = id;
+        StartedAt = startedAt;
+        Waiting = waiting;
+        EndsAt = endsAt;
         Report = new QuizReport(this);
     }
 

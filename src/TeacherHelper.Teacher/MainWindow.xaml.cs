@@ -65,6 +65,7 @@ public partial class MainWindow : Window
         ApplyView();
         ContentRendered += (_, _) =>
         {
+            if (_ctl.Quiz is { } resumed) ShowQuizResults(resumed);
             // A few seconds after the dashboard is up, not on top of the program's own start.
             var tip = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             tip.Tick += (_, _) =>
@@ -1027,6 +1028,7 @@ public partial class MainWindow : Window
 
         _shareBar?.Close();
         if (answer == MessageBoxResult.Yes && _ctl.Quiz is not null) await _ctl.StopQuizAsync();
+        else _ctl.SaveQuizNow();
         if (_ctl.IsSharing) await _ctl.StopShareAsync();
         if (answer == MessageBoxResult.Yes) await _ctl.UnlockAsync(_ctl.Students.ToList());
         await Task.Delay(500); // let the last messages leave
