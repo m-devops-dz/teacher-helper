@@ -505,3 +505,4 @@ tools/rdp-interop/*.dll
 # Local Rust toolchain (kept on H: instead of C:) and Rust build output
 .toolchain/
 src/TeacherHelper.Student.Rust/target/
+src/TeacherHelper.Teacher.Rust/target/

@@ -94,6 +94,18 @@
                         <CheckBox x:Name="Multicast" Content="إرسال جماعي (Multicast): نسخة واحدة على الشبكة لكل القسم" Margin="0,4,0,2" />
                         <TextBlock Style="{StaticResource Hint}"
                                    Text="غير مفعّل افتراضياً: على أغلب شبكات الويفي يُرسَل البث الجماعي ببطء شديد فتصبح الشاشة المعروضة متقطعة أو متجمدة وغير قابلة للاستعمال. فعّله فقط إذا كانت كل الحواسيب موصولة بالكابل، أو بعد أن يُظهر «اختبار الشبكة 1» سرعة كافية." />
+                        <Expander x:Name="ShareAdvanced" Header="خيارات متقدمة (السرعة والألوان)" Margin="0,4,0,0">
+                            <StackPanel Margin="12,6,0,0">
+                                <CheckBox x:Name="CustomBitrate" Content="تحديد حد السرعة يدوياً (فيديو و RDP):" Margin="0,2,0,4"
+                                          Checked="CustomBitrate_Changed" Unchecked="CustomBitrate_Changed" />
+                                <DockPanel Margin="0,0,0,6">
+                                    <TextBlock x:Name="BitrateLabel" DockPanel.Dock="Right" Width="130" VerticalAlignment="Center" TextAlignment="Left" />
+                                    <Slider x:Name="BitrateKbps" Minimum="200" Maximum="4000" TickFrequency="100" IsSnapToTickEnabled="True"
+                                            Margin="0,0,10,0" VerticalAlignment="Center" ValueChanged="BitrateKbps_ValueChanged" />
+                                </DockPanel>
+                                <CheckBox x:Name="Rdp8BitColor" Content="ألوان 8-بت في RDP (أسرع على الشبكات الضعيفة، ألوان أقل دقة)" Margin="0,2,0,2" />
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
                 </GroupBox>
 

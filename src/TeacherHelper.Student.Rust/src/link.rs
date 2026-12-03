@@ -1,9 +1,10 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::channel::{read_beacon, ChannelSender, SecureChannel};
+use crate::channel::{read_beacon, read_beacon_unverified, ChannelSender, SecureChannel};
 use crate::config::{log_error, log_info, ClassFile, APP_VERSION};
 use crate::crypto;
 use crate::protocol::{ChallengePayload, Envelope, HelloPayload, MsgType, Ports, StudentState};
@@ -33,41 +34,118 @@ struct Discovered {
     seen: Instant,
 }
 
+struct ForeignDiscovered {
+    ip: Ipv4Addr,
+    port: u16,
+    beacon_bytes: Vec<u8>,
+    seen: Instant,
+}
+
+#[derive(Default)]
+struct DiscoveryState {
+    matched: Option<Discovered>,
+    last_matched: Option<Instant>,
+    foreign: Option<ForeignDiscovered>,
+}
+
+/// Live control handle for `TeacherLink` (used by the tray password-fix flow).
+#[derive(Clone)]
+pub struct LinkControl {
+    class_key: Arc<Mutex<[u8; 32]>>,
+    discovered: Arc<Mutex<DiscoveryState>>,
+    retry_now: Arc<AtomicBool>,
+}
+
+impl LinkControl {
+    /// Checks a candidate class password against the last foreign teacher's signed beacon.
+    /// Returns `Some(true)` if it matches, `Some(false)` if it doesn't, or `None` if no beacon was heard.
+    pub fn matches_teacher(&self, password: &str) -> Option<bool> {
+        let bytes = self
+            .discovered
+            .lock()
+            .ok()
+            .and_then(|d| d.foreign.as_ref().map(|f| f.beacon_bytes.clone()))?;
+        let candidate_key = crypto::derive_class_key(password);
+        Some(read_beacon(&bytes, &candidate_key).is_some())
+    }
+
+    /// Replaces the active class key and wakes up the connection loop immediately.
+    pub fn set_key(&self, new_key: [u8; 32]) {
+        if let Ok(mut k) = self.class_key.lock() {
+            *k = new_key;
+        }
+        if let Ok(mut d) = self.discovered.lock() {
+            // If we have a foreign teacher whose beacon matches the new key, promote it immediately!
+            let promoted = d.foreign.as_ref().and_then(|f| {
+                read_beacon(&f.beacon_bytes, &new_key).map(|(port, _)| Discovered {
+                    ip: f.ip,
+                    port,
+                    seen: Instant::now(),
+                })
+            });
+            d.matched = promoted;
+            if d.matched.is_some() {
+                d.last_matched = Some(Instant::now());
+            }
+            d.foreign = None;
+        }
+        self.retry_now.store(true, Ordering::SeqCst);
+    }
+}
+
 pub struct TeacherLink;
 
 impl TeacherLink {
-    pub fn start<F, S>(cls: ClassFile, build_state: S, on_event: F)
+    pub fn start<F, S>(cls: ClassFile, build_state: S, on_event: F) -> LinkControl
     where
         F: Fn(LinkEvent) + Send + Sync + 'static,
         S: Fn() -> StudentState + Send + Sync + 'static,
     {
-        let class_key = crypto::derive_class_key(&cls.class_password);
+        let class_key = Arc::new(Mutex::new(crypto::derive_class_key(&cls.class_password)));
         let fixed_host = cls.teacher_host.and_then(|s| {
             let t = s.trim().to_string();
             if t.is_empty() { None } else { Some(t) }
         });
-        let discovered: Arc<Mutex<Option<Discovered>>> = Arc::new(Mutex::new(None));
+        let discovered: Arc<Mutex<DiscoveryState>> = Arc::new(Mutex::new(DiscoveryState::default()));
+        let retry_now = Arc::new(AtomicBool::new(false));
 
-        // 1) UDP discovery listener (port 47700)
-        if fixed_host.is_none() {
+        // 1) UDP discovery listener (port 47700) — also runs with fixed_host so password-fix can verify beacons
+        {
+            let key_d = class_key.clone();
             let disc = discovered.clone();
+            let has_fixed = fixed_host.is_some();
             thread::Builder::new()
                 .name("discovery".into())
-                .spawn(move || discovery_loop(class_key, disc))
+                .spawn(move || discovery_loop(key_d, disc, has_fixed))
                 .ok();
         }
 
         // 2) TCP control connection loop (port 47701)
         let on_event = Arc::new(on_event);
         let build_state = Arc::new(build_state);
-        thread::Builder::new()
-            .name("control-link".into())
-            .spawn(move || connect_loop(class_key, fixed_host, discovered, build_state, on_event))
-            .ok();
+        {
+            let key_c = class_key.clone();
+            let disc_c = discovered.clone();
+            let retry_c = retry_now.clone();
+            thread::Builder::new()
+                .name("control-link".into())
+                .spawn(move || connect_loop(key_c, fixed_host, disc_c, retry_c, build_state, on_event))
+                .ok();
+        }
+
+        LinkControl {
+            class_key,
+            discovered,
+            retry_now,
+        }
     }
 }
 
-fn discovery_loop(class_key: [u8; 32], discovered: Arc<Mutex<Option<Discovered>>>) {
+fn discovery_loop(
+    class_key: Arc<Mutex<[u8; 32]>>,
+    discovered: Arc<Mutex<DiscoveryState>>,
+    has_fixed_host: bool,
+) {
     loop {
         match UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, Ports::DISCOVERY)) {
             Ok(sock) => {
@@ -76,11 +154,25 @@ fn discovery_loop(class_key: [u8; 32], discovered: Arc<Mutex<Option<Discovered>>
                 loop {
                     match sock.recv_from(&mut buf) {
                         Ok((n, SocketAddr::V4(src))) => {
-                            if let Some((port, _name)) = read_beacon(&buf[..n], &class_key) {
+                            let key = *class_key.lock().unwrap();
+                            if let Some((port, _name)) = read_beacon(&buf[..n], &key) {
+                                let now = Instant::now();
                                 if let Ok(mut d) = discovered.lock() {
-                                    *d = Some(Discovered {
+                                    d.last_matched = Some(now);
+                                    if !has_fixed_host {
+                                        d.matched = Some(Discovered {
+                                            ip: *src.ip(),
+                                            port,
+                                            seen: now,
+                                        });
+                                    }
+                                }
+                            } else if let Some((port, _name)) = read_beacon_unverified(&buf[..n]) {
+                                if let Ok(mut d) = discovered.lock() {
+                                    d.foreign = Some(ForeignDiscovered {
                                         ip: *src.ip(),
                                         port,
+                                        beacon_bytes: buf[..n].to_vec(),
                                         seen: Instant::now(),
                                     });
                                 }
@@ -103,9 +195,10 @@ fn discovery_loop(class_key: [u8; 32], discovered: Arc<Mutex<Option<Discovered>>
 }
 
 fn connect_loop<F, S>(
-    class_key: [u8; 32],
+    class_key: Arc<Mutex<[u8; 32]>>,
     fixed_host: Option<String>,
-    discovered: Arc<Mutex<Option<Discovered>>>,
+    discovered: Arc<Mutex<DiscoveryState>>,
+    retry_now: Arc<AtomicBool>,
     build_state: Arc<S>,
     on_event: Arc<F>,
 ) where
@@ -115,35 +208,49 @@ fn connect_loop<F, S>(
     loop {
         let target = resolve_teacher(&fixed_host, &discovered);
         let Some((ip, port)) = target else {
-            thread::sleep(Duration::from_secs(1));
+            thread::sleep(Duration::from_millis(500));
             continue;
         };
 
+        let key = *class_key.lock().unwrap();
         let mut rejected = false;
-        match run_session(ip, port, class_key, &*build_state, &*on_event) {
+        let mut was_connected = false;
+        match run_session(ip, port, key, &*build_state, &*on_event, &mut was_connected) {
             Ok(accepted) => {
                 rejected = !accepted;
             }
             Err(e) => {
-                log_info(&format!("Session with teacher {ip}:{port} ended: {e}"));
+                if was_connected {
+                    log_info(&format!("Session with teacher {ip}:{port} ended: {e}"));
+                }
             }
         }
 
-        on_event(LinkEvent::Disconnected);
+        // Only emit Disconnected if we had actually established a session (never overwrite Rejected).
+        if was_connected {
+            on_event(LinkEvent::Disconnected);
+        }
 
         // Wait for a fresh beacon if teacher IP changed.
         if fixed_host.is_none() {
             if let Ok(mut d) = discovered.lock() {
-                *d = None;
+                d.matched = None;
             }
         }
-        thread::sleep(Duration::from_secs(if rejected { 30 } else { 2 }));
+
+        let wait_ms = if rejected { 30_000 } else { 2_000 };
+        let mut waited = 0;
+        while waited < wait_ms && !retry_now.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(500));
+            waited += 500;
+        }
+        retry_now.store(false, Ordering::SeqCst);
     }
 }
 
 fn resolve_teacher(
     fixed_host: &Option<String>,
-    discovered: &Arc<Mutex<Option<Discovered>>>,
+    discovered: &Arc<Mutex<DiscoveryState>>,
 ) -> Option<(Ipv4Addr, u16)> {
     if let Some(host) = fixed_host {
         if let Ok(ip) = host.parse::<Ipv4Addr>() {
@@ -159,11 +266,24 @@ fn resolve_teacher(
         return None;
     }
     let guard = discovered.lock().ok()?;
-    let d = guard.as_ref()?;
-    if d.seen.elapsed() > Duration::from_secs(15) {
-        return None;
+    if let Some(ref d) = guard.matched {
+        if d.seen.elapsed() <= Duration::from_secs(15) {
+            return Some((d.ip, d.port));
+        }
     }
-    Some((d.ip, d.port))
+    // Foreign teacher fallback (matching C# TeacherLink.ForeignTeacher):
+    // only connect if no matching teacher was heard in the last 10s, so the teacher's dashboard
+    // can show this PC as "wrong password".
+    if let Some(ref f) = guard.foreign {
+        let recent_match = guard
+            .last_matched
+            .map(|t| t.elapsed() <= Duration::from_secs(10))
+            .unwrap_or(false);
+        if !recent_match && f.seen.elapsed() <= Duration::from_secs(10) {
+            return Some((f.ip, f.port));
+        }
+    }
+    None
 }
 
 fn run_session<F, S>(
@@ -172,6 +292,7 @@ fn run_session<F, S>(
     class_key: [u8; 32],
     build_state: &S,
     on_event: &F,
+    was_connected: &mut bool,
 ) -> std::io::Result<bool>
 where
     F: Fn(LinkEvent),
@@ -222,6 +343,7 @@ where
     ch.verify(&first)?;
 
     let sender = ch.sender();
+    *was_connected = true;
     log_info(&format!("Connected to teacher {} ({host})", cp.teacher_name));
     on_event(LinkEvent::Connected {
         teacher_ip: host,

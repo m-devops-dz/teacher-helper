@@ -93,6 +93,7 @@ sealed class AutoShareSettings
         if (settings.Multicast != Multicast) changes.Add(Multicast ? "تفعيل البث المتعدد" : "تعطيل البث المتعدد");
         if (settings.ShareMethod != Method) changes.Add(Method == TeacherSettings.ShareRdp ? "العرض عبر RDP (تجريبي)" : "العرض بالفيديو");
         if (settings.Fps is not null) changes.Add("عدد الصور في الثانية: حسب الجودة");
+        if (settings.BitrateKbps is not null) changes.Add("حد السرعة: حسب الجودة");
         return changes.Count == 0 ? null : string.Join("، ", changes);
     }
 
@@ -102,6 +103,7 @@ sealed class AutoShareSettings
         settings.Multicast = Multicast;
         settings.ShareMethod = Method;
         settings.Fps = null;
+        settings.BitrateKbps = null;
         settings.Save();
     }
 }

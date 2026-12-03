@@ -39,7 +39,8 @@ sealed class RdpSharer
     public int Attendees => _attendees;
 
     /// <param name="capKbps">Most each student receives (kilobits per second): the quality preset's bitrate.</param>
-    public void Start(int capKbps)
+    /// <param name="lowColor">Use 8-bit color (faster on weak Wi-Fi) instead of 16-bit.</param>
+    public void Start(int capKbps, bool lowColor = false)
     {
         Stop();
         var session = new RDPSession();
@@ -57,7 +58,7 @@ sealed class RdpSharer
                 Log.Info($"RDP share: control request ({level}) from {Name(attendee)} refused");
             session.OnError += error => Log.Error($"RDP share error: {error}");
 
-            session.colordepth = 16; // half the data of 24/32-bit; text and UI look the same
+            session.colordepth = lowColor ? 8 : 16; // 16-bit: half of 24/32-bit; 8-bit: faster on weak Wi-Fi
             session.Properties["PortId"] = InternalPort;
             session.Properties["DefaultAttendeeControlLevel"] = (int)CTRL_LEVEL.CTRL_LEVEL_VIEW;
             session.Open();
@@ -71,7 +72,7 @@ sealed class RdpSharer
             _session = session;
             _relay = relay;
             _attendees = 0;
-            Log.Info($"RDP share open: relay on port {Ports.RdpShare}, at most {capKbps} kbps per student");
+            Log.Info($"RDP share open: relay on port {Ports.RdpShare}, at most {capKbps} kbps per student, {session.colordepth}-bit color");
         }
         catch
         {
@@ -185,9 +186,15 @@ sealed class RdpSharer
 
         async Task PumpAsync(NetworkStream from, NetworkStream to, bool paced)
         {
-            var buffer = new byte[paced ? 4 * 1024 : 16 * 1024]; // small reads: smooth pacing
+            var buffer = new byte[paced ? 8 * 1024 : 16 * 1024];
             var clock = Stopwatch.StartNew();
-            double tokens = _bytesPerSecond / 10.0; // burst: a tenth of a second
+            // Steady-state burst: 0.25 s. Start with a larger one-time burst (at least 256 KB or 2 s) so the RDP
+            // handshake and initial full-screen frame are not throttled for ~5 s on connect.
+            double maxBurst = _bytesPerSecond / 4.0;
+            double tokens = Math.Max(_bytesPerSecond * 2.0, 256 * 1024);
+            // Only sleep once debt reaches one Windows timer tick (~16 ms) so Task.Delay does not round 1-5 ms
+            // sleeps up to 15.6 ms and starve throughput.
+            double minSleepDebt = _bytesPerSecond * 0.016;
             double last = 0;
             int n;
             while ((n = await from.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) > 0)
@@ -195,10 +202,11 @@ sealed class RdpSharer
                 if (paced)
                 {
                     double now = clock.Elapsed.TotalSeconds;
-                    tokens = Math.Min(_bytesPerSecond / 10.0, tokens + (now - last) * _bytesPerSecond);
+                    double earned = (now - last) * _bytesPerSecond;
+                    tokens = tokens < maxBurst ? Math.Min(maxBurst, tokens + earned) : tokens;
                     last = now;
                     tokens -= n;
-                    if (tokens < 0)
+                    if (tokens < -minSleepDebt)
                         await Task.Delay(TimeSpan.FromSeconds(-tokens / _bytesPerSecond)).ConfigureAwait(false);
                 }
                 await to.WriteAsync(buffer, 0, n).ConfigureAwait(false);

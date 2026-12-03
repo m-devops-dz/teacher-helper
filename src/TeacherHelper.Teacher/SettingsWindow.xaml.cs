@@ -30,11 +30,17 @@ public partial class SettingsWindow : Window
 
         Quality.ItemsSource = TeacherSettings.Presets;
         Quality.SelectedItem = _s.Preset;
+        Quality.SelectionChanged += (_, _) => UpdateBitrateUi();
         Fps.ItemsSource = new object[] { "حسب الجودة" }.Concat(TeacherSettings.FpsChoices.Cast<object>()).ToList();
         Fps.SelectedItem = _s.Fps is int fps && TeacherSettings.FpsChoices.Contains(fps) ? fps : "حسب الجودة";
         Multicast.IsChecked = _s.Multicast;
         ShareRdp.IsChecked = _s.ShareMethod == TeacherSettings.ShareRdp;
         SeparateCursor.IsChecked = _s.SeparateCursor;
+        CustomBitrate.IsChecked = _s.BitrateKbps is int b && b > 0;
+        BitrateKbps.Value = _s.BitrateKbps is int kb && kb > 0 ? Math.Max(200, Math.Min(4000, kb)) : _s.Preset.BitrateKbps;
+        Rdp8BitColor.IsChecked = _s.Rdp8BitColor;
+        ShareAdvanced.IsExpanded = CustomBitrate.IsChecked == true || _s.Rdp8BitColor;
+        UpdateBitrateUi();
         Multicast.Checked += Multicast_Checked;
         Thumbnails.IsChecked = _s.Thumbnails;
         ThumbSeconds.ItemsSource = new[] { 2, 3, 5, 10, 20 };
@@ -145,6 +151,21 @@ public partial class SettingsWindow : Window
         if (FontSizeLabel is not null) FontSizeLabel.Text = ((int)e.NewValue).ToString();
     }
 
+    void CustomBitrate_Changed(object sender, RoutedEventArgs e) => UpdateBitrateUi();
+
+    void BitrateKbps_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateBitrateUi();
+
+    void UpdateBitrateUi()
+    {
+        if (BitrateKbps is null || BitrateLabel is null || CustomBitrate is null) return;
+        bool custom = CustomBitrate.IsChecked == true;
+        BitrateKbps.IsEnabled = custom;
+        if (!custom && Quality.SelectedItem is StreamPreset p)
+            BitrateKbps.Value = p.BitrateKbps;
+        int kbps = (int)BitrateKbps.Value;
+        BitrateLabel.Text = custom ? $"{kbps} ك.بت/ث ({kbps / 1000.0:0.0})" : $"حسب الجودة ({kbps})";
+    }
+
     void ChooseImage_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFileDialog { Filter = "صور|*.jpg;*.jpeg;*.png;*.bmp" };
@@ -176,6 +197,8 @@ public partial class SettingsWindow : Window
         _s.LockFontSize = LockFontSize.Value;
         _s.StreamQuality = (Quality.SelectedItem as StreamPreset)?.Key ?? "medium";
         _s.Fps = Fps.SelectedItem as int?;
+        _s.BitrateKbps = CustomBitrate.IsChecked == true ? (int)BitrateKbps.Value : null;
+        _s.Rdp8BitColor = Rdp8BitColor.IsChecked == true;
         _s.Multicast = Multicast.IsChecked == true;
         _s.ShareMethod = ShareRdp.IsChecked == true ? TeacherSettings.ShareRdp : TeacherSettings.ShareVideo;
         _s.SeparateCursor = SeparateCursor.IsChecked == true;

@@ -164,6 +164,17 @@ pub fn read_beacon(data: &[u8], class_key: &[u8; 32]) -> Option<(u16, String)> {
     Some((pkt.p, pkt.n))
 }
 
+/// Reads a well-formed teacher beacon without verifying its class password (matches C# `Beacon.TryReadUnverified`).
+/// Used only when no matching teacher was heard, so a PC with a wrong class password still connects and appears
+/// as "wrong password" on the teacher's dashboard.
+pub fn read_beacon_unverified(data: &[u8]) -> Option<(u16, String)> {
+    let pkt: BeaconPacket = serde_json::from_slice(data).ok()?;
+    if pkt.p == 0 || pkt.c.is_empty() || pkt.h.is_empty() {
+        return None;
+    }
+    Some((pkt.p, pkt.n))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,5 +185,12 @@ mod tests {
         let real_csharp_beacon = br#"{"C":"7BA7003141E5","P":47701,"N":"RYZEN-PC","H":"h0MQ2JTfvWkYCpO1R12lniSQtk4Jn767Uh6GOWzIe4Q="}"#;
         let res = read_beacon(real_csharp_beacon, &key);
         assert_eq!(res, Some((47701, "RYZEN-PC".to_string())));
+
+        let wrong_key = crypto::derive_class_key("wrong");
+        assert_eq!(read_beacon(real_csharp_beacon, &wrong_key), None);
+        assert_eq!(
+            read_beacon_unverified(real_csharp_beacon),
+            Some((47701, "RYZEN-PC".to_string()))
+        );
     }
 }

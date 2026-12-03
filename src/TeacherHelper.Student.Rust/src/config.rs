@@ -70,7 +70,43 @@ impl Default for ClassFile {
 
 impl ClassFile {
     pub fn load() -> Self {
-        load_json(&class_file_path()).unwrap_or_default()
+        let machine = class_file_path();
+        let local = local_dir().join("class.json");
+        let use_local = match (fs::metadata(&local).and_then(|m| m.modified()), fs::metadata(&machine).and_then(|m| m.modified())) {
+            (Ok(lt), Ok(mt)) => lt >= mt,
+            (Ok(_), Err(_)) => true,
+            _ => false,
+        };
+        if use_local {
+            if let Some(c) = load_json(&local) {
+                return c;
+            }
+        }
+        load_json(&machine).unwrap_or_default()
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let machine = class_file_path();
+        if let Some(parent) = machine.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        match fs::write(&machine, &json) {
+            Ok(()) => {
+                // Remove stale local override if machine file succeeded
+                let _ = fs::remove_file(local_dir().join("class.json"));
+                Ok(())
+            }
+            Err(e) => {
+                log_error(&format!("Could not write {}: {e}; falling back to local class.json", machine.display()));
+                let local = local_dir().join("class.json");
+                if let Some(parent) = local.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(&local, &json)
+            }
+        }
     }
 }
 

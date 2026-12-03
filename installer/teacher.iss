@@ -23,7 +23,8 @@ PrivilegesRequired=admin
 ; 32-bit Windows too; 64-bit PCs still install in 64-bit mode (same folder as before)
 ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=6.1sp1
+; Let Windows 7 RTM start so CheckWindows7SP1 (common.iss) shows a clear SP1 message instead of a generic OS error.
+MinVersion=6.1
 OutputDir=..\dist
 OutputBaseFilename=MyClassRoom-Teacher-Setup{#SetupSuffix}
 SetupIconFile=..\assets\teacher.ico
@@ -67,8 +68,10 @@ Name: "{autoprograms}\اختبارات قاعتي"; Filename: "{commonappdata}\T
 
 [Run]
 ; Students connect in on TCP 47701 (control) and 47702 (personal copy of the screen stream).
+; Also delete any rules by program path so duplicate/blocking "TeacherHelper.Teacher" rules created by Windows Firewall are removed.
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Teacher"""; Flags: runhidden
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""TeacherHelper Teacher"" dir=in action=allow program=""{app}\TeacherHelper.Teacher.exe"" enable=yes"; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\TeacherHelper.Teacher.exe"""; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""TeacherHelper Teacher"" dir=in action=allow program=""{app}\TeacherHelper.Teacher.exe"" profile=any enable=yes"; Flags: runhidden
 ; Leftover of version 1.0
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Sunshine"""; Flags: runhidden
 Filename: "{app}\TeacherHelper.Teacher.exe"; Parameters: "--register-autostart"; Flags: runasoriginaluser waituntilterminated
@@ -78,6 +81,7 @@ Filename: "{app}\TeacherHelper.Teacher.exe"; Flags: nowait runasoriginaluser
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM TeacherHelper.Teacher.exe"; Flags: runhidden; RunOnceId: "KillTeacher"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ffmpeg.exe"; Flags: runhidden; RunOnceId: "KillFfmpeg"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Teacher"""; Flags: runhidden; RunOnceId: "DeleteFirewall"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\TeacherHelper.Teacher.exe"""; Flags: runhidden; RunOnceId: "DeleteFirewallProgram"
 
 [Code]
 var
@@ -156,7 +160,7 @@ begin
     Exit;
   end;
   if not InstallDotNetIfNeeded then
-    Result := 'تعذر تثبيت .NET Framework. أعد تشغيل الحاسوب ثم أعد المحاولة.';
+    Result := 'تعذر تثبيت .NET Framework. تأكد من تحديث ويندوز 7 (SP1 والتحديثات الأساسية) ثم أعد تشغيل الحاسوب وحاول مجدداً.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

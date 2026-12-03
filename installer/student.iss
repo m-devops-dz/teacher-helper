@@ -38,7 +38,8 @@ PrivilegesRequired=admin
 ; 32-bit Windows too; 64-bit PCs still install in 64-bit mode (same folder as before)
 ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=6.1sp1
+; Let Windows 7 RTM start so CheckWindows7SP1 (common.iss) shows a clear SP1 message instead of a generic OS error.
+MinVersion=6.1
 OutputDir=..\dist
 OutputBaseFilename=MyClassRoom-Student-Setup{#SetupSuffix}
 ; The teacher app checks this before sending a setup to the students.
@@ -82,8 +83,10 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 ; One rule for the agent: discovery beacons (UDP 47700) and the class-wide screen stream (multicast UDP 47710).
+; Also delete any rules by program path so duplicate/blocking "TeacherHelper.Student" rules created by Windows Firewall are removed.
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Student"""; Flags: runhidden
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""TeacherHelper Student"" dir=in action=allow program=""{app}\TeacherHelper.Student.exe"" enable=yes"; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\TeacherHelper.Student.exe"""; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""TeacherHelper Student"" dir=in action=allow program=""{app}\TeacherHelper.Student.exe"" profile=any enable=yes"; Flags: runhidden
 ; The agent registers its own scheduled task (Task Scheduler API): stripped-down Windows 7 builds have no PowerShell.
 Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--register-task{code:AdminKeyArg}"; StatusMsg: "تسجيل التشغيل التلقائي..."; Flags: waituntilterminated
 ; Disabled during an upgrade (PrepareToInstall); re-registering enables it, this covers a failed registration.
@@ -110,6 +113,7 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ffmpeg.exe"; Flags: runhidde
 ; Gives back Task Manager and the Ctrl+Alt+Del options on every account (only what the agent itself turned off).
 Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--clear-restrictions"; Flags: waituntilterminated; RunOnceId: "ClearRestrictions"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Student"""; Flags: runhidden; RunOnceId: "DeleteFirewall"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\TeacherHelper.Student.exe"""; Flags: runhidden; RunOnceId: "DeleteFirewallProgram"
 
 [UninstallDelete]
 ; Setups copied by the "TeacherHelper Upgrade" task
@@ -264,7 +268,7 @@ begin
     Exit;
   end;
   if not InstallDotNetIfNeeded then
-    Result := 'تعذر تثبيت .NET Framework. أعد تشغيل الحاسوب ثم أعد المحاولة.';
+    Result := 'تعذر تثبيت .NET Framework. تأكد من تحديث ويندوز 7 (SP1 والتحديثات الأساسية) ثم أعد تشغيل الحاسوب وحاول مجدداً.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

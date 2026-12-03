@@ -31,6 +31,8 @@ impl MsgType {
     pub const LOCK_IMAGE: &'static str = "lockImage";
     pub const SHARE_START: &'static str = "shareStart";
     pub const SHARE_STOP: &'static str = "shareStop";
+    pub const SHARE_CURSOR: &'static str = "shareCursor";
+    pub const SHARE_CURSOR_SHAPE: &'static str = "shareCursorShape";
     pub const CLEAN: &'static str = "clean";
     pub const RUN: &'static str = "run";
     pub const POWER: &'static str = "power";
@@ -177,6 +179,32 @@ fn default_mcast_group() -> String {
 }
 fn default_mcast_port() -> u16 {
     Ports::MULTICAST
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ShareCursorPayload {
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default)]
+    pub shape: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct CursorShapePayload {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub png: String,
+    #[serde(default)]
+    pub hot_x: i32,
+    #[serde(default)]
+    pub hot_y: i32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

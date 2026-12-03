@@ -83,6 +83,12 @@ public sealed class TeacherSettings
     /// <summary>Frames per second chosen by the teacher; null = the quality preset's own.</summary>
     public int? Fps { get; set; }
 
+    /// <summary>Custom bitrate cap (kbps) for video and RDP; null = the quality preset's own.</summary>
+    public int? BitrateKbps { get; set; }
+
+    /// <summary>Use 8-bit color in RDP (faster on weak Wi-Fi, less color fidelity) instead of 16-bit.</summary>
+    public bool Rdp8BitColor { get; set; }
+
     public static readonly int[] FpsChoices = { 5, 10, 15, 20, 25, 30 };
 
     /// <summary>The mouse pointer is sent apart from the video and drawn by each student: smooth at any frame rate.</summary>
@@ -211,10 +217,14 @@ public sealed class TeacherSettings
     [System.Web.Script.Serialization.ScriptIgnore]
     public StreamPreset Preset => Presets.FirstOrDefault(p => p.Key == StreamQuality) ?? Presets[1];
 
-    /// <summary>What the screen caster uses: the preset with the teacher's frame rate.</summary>
+    /// <summary>What the screen caster uses: the preset with the teacher's frame rate and bitrate cap.</summary>
     [System.Web.Script.Serialization.ScriptIgnore]
     public StreamPreset StreamSettings =>
-        Fps is int fps && fps > 0 ? new StreamPreset(Preset.Key, Preset.Label, Preset.Height, fps, Preset.BitrateKbps) : Preset;
+        (Fps is int fps && fps > 0) || (BitrateKbps is int kbps && kbps > 0)
+            ? new StreamPreset(Preset.Key, Preset.Label, Preset.Height,
+                Fps is int f && f > 0 ? f : Preset.Fps,
+                BitrateKbps is int b && b > 0 ? b : Preset.BitrateKbps)
+            : Preset;
 
     public static string FilePath => Path.Combine(AppPaths.RoamingDir, "teacher.json");
     public static string LockImagePath => Path.Combine(AppPaths.RoamingDir, "lock-image.jpg");

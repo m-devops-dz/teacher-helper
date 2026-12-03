@@ -213,6 +213,20 @@ begin
     and (Release >= 378389);
 end;
 
+{ Windows 7 without SP1: .NET Framework 4.5–4.8 refuse to install on Windows 7 RTM.
+  Tell the user upfront instead of letting .NET setup start and fail. }
+function CheckWindows7SP1: Boolean;
+var
+  Ver: TWindowsVersion;
+begin
+  GetWindowsVersionEx(Ver);
+  Result := not ((Ver.Major = 6) and (Ver.Minor = 1) and (Ver.ServicePackMajor < 1));
+  if not Result then
+    SuppressibleMsgBox('هذا الحاسوب يعمل بويندوز 7 بدون الحزمة الخدمية الأولى (SP1).' + #13#10#13#10 +
+      'يجب تحديث ويندوز 7 إلى Service Pack 1 (SP1) أولاً حتى يمكن تثبيت .NET Framework وهذا البرنامج.',
+      mbError, MB_OK, IDOK);
+end;
+
 #ifdef Win7
 function DotNetSetupPath: String;
 begin
@@ -222,6 +236,11 @@ end;
 { Refuses to continue when .NET is missing and its installer is not next to the setup (no Internet in class). }
 function CheckDotNet: Boolean;
 begin
+  if not CheckWindows7SP1 then
+  begin
+    Result := False;
+    Exit;
+  end;
   Result := DotNet45Installed or FileExists(DotNetSetupPath);
   if not Result then
     SuppressibleMsgBox('هذا الحاسوب يحتاج .NET Framework 4.5 أو أحدث.' + #13#10#13#10 +
@@ -231,6 +250,11 @@ end;
 { Windows 8 and newer have .NET 4.5+; a Windows 7 PC without it needs the "-Win7" setup once. }
 function CheckDotNet: Boolean;
 begin
+  if not CheckWindows7SP1 then
+  begin
+    Result := False;
+    Exit;
+  end;
   Result := DotNet45Installed;
   if not Result then
     SuppressibleMsgBox('هذا الحاسوب يحتاج .NET Framework 4.5 أو أحدث (ويندوز 7).' + #13#10#13#10 +

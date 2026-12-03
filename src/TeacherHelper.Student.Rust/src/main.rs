@@ -16,16 +16,17 @@ mod watch;
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use channel::ChannelSender;
-use config::{log_error, log_info, ClassFile, LocalState, StudentConfig, APP_VERSION};
+use config::{log_error, log_info, ClassFile, LocalState, StudentConfig, APP_NAME, APP_VERSION};
 use files::FileReceiver;
 use link::{LinkEvent, TeacherLink};
 use protocol::{
-    CleanPayload, Envelope, FileOfferPayload, HelpPayload, InputPayload, LockImagePayload,
-    LockPayload, MsgType, PointerPayload, PowerPayload, ResultPayload, RunPayload, SharePayload,
-    StudentState, ThumbStartPayload, ViewStartPayload,
+    CleanPayload, CursorShapePayload, Envelope, FileOfferPayload, HelpPayload, InputPayload,
+    LockImagePayload, LockPayload, MsgType, PointerPayload, PowerPayload, ResultPayload,
+    RunPayload, ShareCursorPayload, SharePayload, StudentState, ThumbStartPayload,
+    ViewStartPayload,
 };
 use share::ScreenShare;
 use thumbs::ThumbnailSender;
@@ -36,8 +37,30 @@ struct AppState {
     locked: bool,
     help_raised: bool,
     allow_control: bool,
+    password_rejected: bool,
+    desired_lock_image_hash: Option<String>,
     sender: Option<ChannelSender>,
     local_state: LocalState,
+    disconnected_since: Option<Instant>,
+}
+
+fn snapshot_state(g: &AppState, viewing: bool, transport: Option<String>) -> StudentState {
+    let (sw, sh_px) = primary_screen_size();
+    let lock_image_hash = if config::lock_image_path().exists() {
+        g.local_state.lock_image_hash.clone()
+    } else {
+        None
+    };
+    StudentState {
+        locked: g.locked,
+        viewing,
+        lock_image_hash,
+        transport,
+        help_raised: g.help_raised,
+        screen_width: sw,
+        screen_height: sh_px,
+        ..Default::default()
+    }
 }
 
 fn main() {
@@ -46,24 +69,34 @@ fn main() {
         return;
     }
 
+    keep_awake();
     log_info(&format!("TeacherHelper.Student (Rust Win7 SP0) v{APP_VERSION} starting"));
     let class_file = ClassFile::load();
     let student_cfg = StudentConfig::load();
     let local_state = LocalState::load();
+    let class_shared = Arc::new(Mutex::new(class_file.clone()));
+    let auto_unlock_minutes = student_cfg.auto_unlock_minutes;
 
     let state = Arc::new(Mutex::new(AppState {
         locked: false,
         help_raised: false,
         allow_control: false,
+        password_rejected: false,
+        desired_lock_image_hash: None,
         sender: None,
         local_state,
+        disconnected_since: Some(Instant::now()),
     }));
 
     let state_for_share = state.clone();
-    let share = ScreenShare::new(student_cfg.clone(), move || {
-        // Send updated viewing/transport state to teacher
-        if let Some(tx) = state_for_share.lock().unwrap().sender.clone() {
-            let _ = tx;
+    let share = ScreenShare::new(student_cfg.clone(), move |viewing, transport| {
+        // Send updated viewing/transport state to teacher immediately (e.g. multicast -> unicast)
+        let (tx, snap) = {
+            let g = state_for_share.lock().unwrap();
+            (g.sender.clone(), snapshot_state(&g, viewing, transport))
+        };
+        if let Some(tx) = tx {
+            let _ = tx.send(MsgType::STATUS, Some(&snap), None);
         }
     });
 
@@ -77,23 +110,14 @@ fn main() {
         let sh = share.clone();
         move || -> StudentState {
             let g = st.lock().unwrap();
-            let (sw, sh_px) = primary_screen_size();
-            StudentState {
-                locked: g.locked,
-                viewing: sh.is_viewing(),
-                lock_image_hash: g.local_state.lock_image_hash.clone(),
-                transport: sh.transport(),
-                help_raised: g.help_raised,
-                screen_width: sw,
-                screen_height: sh_px,
-                ..Default::default()
-            }
+            snapshot_state(&g, sh.is_viewing(), sh.transport())
         }
     };
 
-    // Start ActivityMonitor background thread (every 10s, reports idle/foreground changes)
+    // Start ActivityMonitor & Auto-Unlock background thread (ticks every 10s)
     {
         let st = state.clone();
+        let sh = share.clone();
         thread::Builder::new()
             .name("activity".into())
             .spawn(move || {
@@ -102,6 +126,35 @@ fn main() {
                 let mut last_app: Option<String> = None;
                 loop {
                     thread::sleep(Duration::from_secs(10));
+
+                    // Auto-unlock safety timer if disconnected for too long
+                    if auto_unlock_minutes > 0 {
+                        let limit = Duration::from_secs((auto_unlock_minutes as u64) * 60);
+                        let should_unlock = {
+                            let mut g = st.lock().unwrap();
+                            let timed_out = g
+                                .disconnected_since
+                                .map(|t| t.elapsed() >= limit)
+                                .unwrap_or(false);
+                            if timed_out && (g.locked || sh.is_viewing()) {
+                                g.locked = false;
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if should_unlock {
+                            log_info(&format!(
+                                "Auto-unlocking after {auto_unlock_minutes} min without teacher connection"
+                            ));
+                            sh.stop();
+                            post_ui(UiCommand::SetViewing { viewing: false });
+                            post_ui(UiCommand::ShareCursorEnd);
+                            post_ui(UiCommand::Unlock);
+                            post_ui(UiCommand::SetInputBlock { active: false });
+                        }
+                    }
+
                     let tx = st.lock().unwrap().sender.clone();
                     let Some(tx) = tx else { continue };
                     let act = actions::read_activity();
@@ -117,7 +170,7 @@ fn main() {
     }
 
     // Start TeacherLink (UDP 47700 discovery + TCP 47701 control channel)
-    {
+    let link_ctrl = {
         let st = state.clone();
         let sh = share.clone();
         let th = thumbs.clone();
@@ -132,7 +185,13 @@ fn main() {
                 teacher_name,
                 sender,
             } => {
-                st.lock().unwrap().sender = Some(sender.clone());
+                {
+                    let mut g = st.lock().unwrap();
+                    g.sender = Some(sender.clone());
+                    g.disconnected_since = None;
+                    g.password_rejected = false;
+                }
+                post_ui(UiCommand::SetPasswordFix { visible: false });
                 post_ui(UiCommand::SetStatus {
                     text: format!("متصل بـ {teacher_name}"),
                     connected: true,
@@ -141,7 +200,13 @@ fn main() {
                 let _ = sender.send(MsgType::ACTIVITY, Some(&act), None);
             }
             LinkEvent::Disconnected => {
-                st.lock().unwrap().sender = None;
+                {
+                    let mut g = st.lock().unwrap();
+                    g.sender = None;
+                    if g.disconnected_since.is_none() {
+                        g.disconnected_since = Some(Instant::now());
+                    }
+                }
                 th.stop();
                 wa.stop();
                 post_ui(UiCommand::HidePointer);
@@ -151,8 +216,10 @@ fn main() {
                 });
             }
             LinkEvent::Rejected { teacher_name } => {
+                st.lock().unwrap().password_rejected = true;
+                post_ui(UiCommand::SetPasswordFix { visible: true });
                 post_ui(UiCommand::SetStatus {
-                    text: format!("كلمة سر القسم غير مطابقة ({teacher_name})"),
+                    text: format!("كلمة سر القسم تختلف عن الأستاذ «{teacher_name}»"),
                     connected: false,
                 });
             }
@@ -163,8 +230,8 @@ fn main() {
             } => {
                 handle_command(env, teacher_ip, sender, &st, &sh, &th, &wa, &fr, &bs_events);
             }
-        });
-    }
+        })
+    };
 
     // Run Win32 UI message loop on main thread
     let st_help = state.clone();
@@ -180,17 +247,68 @@ fn main() {
         }
     };
 
+    let st_pwd = state.clone();
+    let cls_pwd = class_shared.clone();
+    let link_pwd = link_ctrl.clone();
+    let on_password_fix = move || {
+        if !st_pwd.lock().unwrap().password_rejected {
+            return;
+        }
+        let Some(entered) = ui::prompt_password(
+            "كلمة سر القسم",
+            "اكتب كلمة سر القسم كما هي في برنامج الأستاذ:",
+        ) else {
+            return;
+        };
+        if entered.is_empty() {
+            return;
+        }
+        if link_pwd.matches_teacher(&entered) == Some(false) {
+            ui::show_error_box(APP_NAME, "هذه ليست كلمة سر الأستاذ.");
+            return;
+        }
+        {
+            let mut cls = cls_pwd.lock().unwrap();
+            cls.class_password = entered.clone();
+            if let Err(e) = cls.save() {
+                log_error(&format!("Saving class password failed: {e}"));
+                ui::show_error_box(APP_NAME, &format!("تعذر حفظ كلمة السر: {e}"));
+                return;
+            }
+        }
+        log_info("Class password updated from tray password-fix");
+        st_pwd.lock().unwrap().password_rejected = false;
+        post_ui(UiCommand::SetPasswordFix { visible: false });
+        post_ui(UiCommand::SetStatus {
+            text: "جارٍ الاتصال بالأستاذ...".to_string(),
+            connected: false,
+        });
+        link_pwd.set_key(crypto::derive_class_key(&entered));
+    };
+
+    let cls_exit = class_shared.clone();
     let sh_exit = share.clone();
     let th_exit = thumbs.clone();
     let wa_exit = watcher.clone();
     let on_exit = move || {
+        let Some(entered) = ui::prompt_password(
+            &format!("{APP_NAME} — خروج"),
+            "أدخل كلمة سر القسم لإيقاف البرنامج:",
+        ) else {
+            return;
+        };
+        let expected = cls_exit.lock().unwrap().class_password.clone();
+        if !crypto::same_text(Some(entered.as_str()), Some(expected.as_str())) {
+            ui::show_error_box(APP_NAME, "كلمة السر غير صحيحة.");
+            return;
+        }
         sh_exit.stop();
         th_exit.stop();
         wa_exit.stop();
         ui::request_quit();
     };
 
-    ui::run_ui_loop(on_help, on_exit);
+    ui::run_ui_loop(on_help, on_password_fix, on_exit);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -212,8 +330,18 @@ fn handle_command<F>(
     match env.t.as_str() {
         MsgType::LOCK => {
             if let Ok(p) = env.data::<LockPayload>() {
-                state.lock().unwrap().locked = true;
-                post_ui(UiCommand::Lock(p));
+                let use_image = {
+                    let mut g = state.lock().unwrap();
+                    g.locked = true;
+                    g.desired_lock_image_hash = p.image_hash.clone();
+                    p.image_hash.is_some()
+                        && p.image_hash == g.local_state.lock_image_hash
+                        && config::lock_image_path().exists()
+                };
+                post_ui(UiCommand::Lock {
+                    payload: p,
+                    use_image,
+                });
                 post_ui(UiCommand::SetInputBlock { active: true });
                 send_status = true;
             }
@@ -235,9 +363,13 @@ fn handle_command<F>(
                         let _ = std::fs::create_dir_all(parent);
                     }
                     if std::fs::write(&path, bytes).is_ok() {
-                        let mut g = state.lock().unwrap();
-                        g.local_state.lock_image_hash = Some(p.hash);
-                        g.local_state.save();
+                        let enable_if_locked = {
+                            let mut g = state.lock().unwrap();
+                            g.local_state.lock_image_hash = Some(p.hash.clone());
+                            g.local_state.save();
+                            g.desired_lock_image_hash.as_deref() == Some(p.hash.as_str())
+                        };
+                        post_ui(UiCommand::ReloadLockImage { enable_if_locked });
                         send_status = true;
                     }
                 }
@@ -245,8 +377,20 @@ fn handle_command<F>(
         }
         MsgType::SHARE_START => {
             if let Ok(p) = env.data::<SharePayload>() {
+                let separate_cursor = p.separate_cursor;
+                let tw = p.screen_width;
+                let th = p.screen_height;
                 if share.start(p, teacher_ip) {
+                    post_ui(UiCommand::SetViewing { viewing: true });
                     post_ui(UiCommand::SetInputBlock { active: true });
+                    if separate_cursor {
+                        post_ui(UiCommand::ShareCursorBegin {
+                            teacher_w: tw,
+                            teacher_h: th,
+                        });
+                    } else {
+                        post_ui(UiCommand::ShareCursorEnd);
+                    }
                 } else {
                     reply(&tx, MsgType::SHARE_START, false, Some("ffplay.exe غير موجود"));
                 }
@@ -255,9 +399,23 @@ fn handle_command<F>(
         }
         MsgType::SHARE_STOP => {
             share.stop();
+            post_ui(UiCommand::ShareCursorEnd);
+            post_ui(UiCommand::SetViewing { viewing: false });
             let still_locked = state.lock().unwrap().locked;
             post_ui(UiCommand::SetInputBlock { active: still_locked });
             send_status = true;
+        }
+        MsgType::SHARE_CURSOR_SHAPE => {
+            if let Ok(p) = env.data::<CursorShapePayload>() {
+                post_ui(UiCommand::ShareCursorShape(p));
+            }
+        }
+        MsgType::SHARE_CURSOR => {
+            if share.is_viewing() {
+                if let Ok(p) = env.data::<ShareCursorPayload>() {
+                    post_ui(UiCommand::ShareCursor(p));
+                }
+            }
         }
         MsgType::THUMB_START => {
             if let Ok(p) = env.data::<ThumbStartPayload>() {
@@ -381,5 +539,19 @@ fn acquire_single_instance() -> bool {
     unsafe {
         let h = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
         h != 0 && GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}
+
+/// Prevents the lab PC from sleeping or turning off the display during class.
+fn keep_awake() {
+    const ES_SYSTEM_REQUIRED: u32 = 0x00000001;
+    const ES_DISPLAY_REQUIRED: u32 = 0x00000002;
+    const ES_CONTINUOUS: u32 = 0x80000000;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetThreadExecutionState(esFlags: u32) -> u32;
+    }
+    unsafe {
+        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
     }
 }
