@@ -214,6 +214,65 @@ public sealed class StudentItem : ObservableObject
         TodoLastText = last;
         if (changed) Raise(nameof(TodoFinished), nameof(TodoText), nameof(TodoShort), nameof(ShowTodo));
     }
+
+    int _sentFilesCount;
+    readonly List<string> _sentFilesNames = new();
+    DateTime? _sentFilesAt;
+    bool _showPendingFiles;
+
+    public int SentFilesCount => _sentFilesCount;
+    public bool HasSentFiles => _sentFilesCount > 0;
+    public bool ShowPendingFiles => _showPendingFiles && Online && !HasSentFiles;
+
+    public string? SentFilesBadgeText => HasSentFiles ? $"✓ أرسل ({_sentFilesCount})" : ShowPendingFiles ? "⏳ لم يرسل" : null;
+    public string? SentFilesRoomText => HasSentFiles ? $"✓ {_sentFilesCount}" : ShowPendingFiles ? "⏳" : null;
+    public string? SentFilesTableText => HasSentFiles ? $"✓ أرسل ({_sentFilesCount})" : Online ? "لم يرسل" : null;
+
+    public string? SentFilesHint
+    {
+        get
+        {
+            if (HasSentFiles)
+            {
+                var when = _sentFilesAt?.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                var list = string.Join("\n• ", _sentFilesNames);
+                return $"آخر إرسال: {when}\n• {list}";
+            }
+            return Online ? "لم يرسل ملفات بعد" : null;
+        }
+    }
+
+    internal void RecordSentFiles(IReadOnlyList<string> savedPaths)
+    {
+        _sentFilesCount += savedPaths.Count;
+        _sentFilesAt = DateTime.Now;
+        foreach (var p in savedPaths)
+        {
+            var name = Path.GetFileName(p);
+            if (!string.IsNullOrEmpty(name)) _sentFilesNames.Add(name);
+        }
+        RaiseSentFiles();
+    }
+
+    internal void SetShowPendingFiles(bool show)
+    {
+        if (_showPendingFiles == show) return;
+        _showPendingFiles = show;
+        RaiseSentFiles();
+    }
+
+    internal void ClearSentFiles()
+    {
+        if (_sentFilesCount == 0 && _sentFilesNames.Count == 0 && !_showPendingFiles) return;
+        _sentFilesCount = 0;
+        _sentFilesNames.Clear();
+        _sentFilesAt = null;
+        _showPendingFiles = false;
+        RaiseSentFiles();
+    }
+
+    void RaiseSentFiles() => Raise(nameof(SentFilesCount), nameof(HasSentFiles), nameof(ShowPendingFiles),
+        nameof(SentFilesBadgeText), nameof(SentFilesRoomText), nameof(SentFilesTableText), nameof(SentFilesHint));
     internal int ScreenWidth { get; set; }
     internal int ScreenHeight { get; set; }
 
@@ -346,7 +405,8 @@ public sealed class StudentItem : ObservableObject
     }
 
     internal void RaiseState() => Raise(nameof(State), nameof(StateText), nameof(ShowThumbnail), nameof(IsIdle), nameof(IdleText), nameof(ToolTipText),
-        nameof(IdleMinutesText), nameof(AppText), nameof(AppName), nameof(DeepFreezeText), nameof(AdminText), nameof(LastSeenText), nameof(ShowTodo));
+        nameof(IdleMinutesText), nameof(AppText), nameof(AppName), nameof(DeepFreezeText), nameof(AdminText), nameof(LastSeenText), nameof(ShowTodo),
+        nameof(ShowPendingFiles), nameof(SentFilesBadgeText), nameof(SentFilesRoomText), nameof(SentFilesTableText), nameof(SentFilesHint));
 }
 
 /// <summary>Tile order chosen by the teacher.</summary>
@@ -365,6 +425,7 @@ public static class StudentSort
     public const string Seen = "seen";
     public const string Mac = "mac";
     public const string Todo = "todo";
+    public const string Files = "files";
 
     /// <summary>Descending reverses the key only: PCs without the value stay at the end.</summary>
     public static IComparer<StudentItem> For(string sortBy, bool descending = false)
@@ -382,6 +443,7 @@ public static class StudentSort
             Admin => By(a => a.AdminText, d),
             // Not moving on first, then the fewest tasks done; PCs without the list last.
             Todo => Comparer<StudentItem>.Create((a, b) => Then(TodoKey(a) == TodoKey(b) ? 0 : TodoKey(a) < 0 ? 1 : TodoKey(b) < 0 ? -1 : d * TodoKey(a).CompareTo(TodoKey(b)), a, b)),
+            Files => Comparer<StudentItem>.Create((a, b) => Then(d * FileRank(a).CompareTo(FileRank(b)), a, b)),
             State => Comparer<StudentItem>.Create((a, b) => Then(d * StateRank(a).CompareTo(StateRank(b)), a, b)),
             Idle => Comparer<StudentItem>.Create((a, b) => Then(d * (a.Online ? a.IdleSeconds : -1).CompareTo(b.Online ? b.IdleSeconds : -1), a, b)),
             Seen => Comparer<StudentItem>.Create((a, b) => Then(d * SeenKey(a).CompareTo(SeenKey(b)), a, b)),
@@ -393,6 +455,8 @@ public static class StudentSort
         Comparer<StudentItem>.Create((a, b) => Then(Last(key(a), key(b), d * NaturalComparer.Instance.Compare(key(a), key(b))), a, b));
 
     static double TodoKey(StudentItem s) => s.TodoTotal == 0 ? -1 : (s.TodoBehind ? 0 : 1) + (double)s.TodoDone / s.TodoTotal;
+
+    static int FileRank(StudentItem s) => s.HasSentFiles ? 0 : s.Online ? 1 : 2;
 
     static DateTime SeenKey(StudentItem s) => s.Online ? DateTime.MaxValue : s.LastSeen ?? DateTime.MinValue;
 

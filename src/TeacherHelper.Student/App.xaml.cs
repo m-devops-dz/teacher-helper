@@ -28,6 +28,7 @@ public partial class App : Application
     StreamReceiver _receiver = null!;
     TrayIcon _tray = null!;
     FileReceiver _files = null!;
+    FileSender _fileSender = null!;
     ThumbnailSender _thumbs = null!;
     QuizWindow? _quiz;
 
@@ -115,6 +116,22 @@ public partial class App : Application
         {
             Log.Init(Path.Combine(AppPaths.MachineDir, "install.log"));
             Shutdown(Restrictions.ClearAllUsers());
+            return;
+        }
+
+        // Uninstaller helper (no window): remove the Explorer "Send to" shortcut for the current user.
+        if (e.Args.Length > 0 && e.Args[0] == "--clear-sendto")
+        {
+            SendToIntegration.RemoveShortcut();
+            Shutdown();
+            return;
+        }
+
+        // Windows Explorer "Send to -> الأستاذ (قاعتي)" invocation: forward paths to the running agent and exit.
+        if (e.Args.Length > 0 && e.Args[0] == "--send-to")
+        {
+            SendToIntegration.ForwardToRunning(e.Args.Skip(1).ToList());
+            Shutdown();
             return;
         }
 
@@ -216,11 +233,15 @@ public partial class App : Application
 
         _tray = new TrayIcon();
         _tray.ExitRequested += OnExitRequested;
+        _tray.SendFileRequested += OnSendFileRequested;
         _tray.HelpToggled += () => SetHelp(!_helpRaised, fromTeacher: false);
         _tray.PasswordFixRequested += OnPasswordFix;
         _lockScreen.Reasserted += () => _overlay?.Raise();
 
         _link = new TeacherLink(_class, Dispatcher) { BuildHello = BuildHello };
+        _fileSender = new FileSender(_link, _tray, Dispatcher);
+        SendToIntegration.EnsureShortcut(Assembly.GetExecutingAssembly().Location);
+        SendToIntegration.StartIpcServer(paths => _fileSender.StartSend(paths));
         _wifi = new WifiGuard(Dispatcher, () => _link.IsConnected);
         _wifi.Update(_state.Restrictions);
         _wifi.SsidChanged += () => _link.Send(MsgType.Status, CurrentState());
@@ -285,6 +306,7 @@ public partial class App : Application
         _receiver?.Stop();
         _viewer?.Stop();
         _rdp.Stop();
+        SendToIntegration.StopIpcServer();
         _tray?.Dispose();
         if (_tray is not null) Log.Info("Student agent stopped");
         base.OnExit(e);
@@ -394,6 +416,14 @@ public partial class App : Application
 
                 case MsgType.FileOffer:
                     _files.Receive(env.Data<FileOfferPayload>(), _link.TeacherAddress);
+                    return;
+
+                case MsgType.StudentFileAck:
+                    _fileSender.OnAck(env.Data<StudentFileAckPayload>());
+                    return;
+
+                case MsgType.StudentFileDone:
+                    _fileSender.OnDone(env.Data<StudentFileDonePayload>());
                     return;
 
                 case MsgType.Upgrade:
@@ -1070,6 +1100,24 @@ public partial class App : Application
     /// Some PCs were installed with a password nobody remembers: no old password is asked, but the new one must be
     /// the teacher's (checked against its signed beacon), so a student cannot use this to leave the class.
     /// </summary>
+    void OnSendFileRequested()
+    {
+        if (!_link.IsConnected || _link.TeacherAddress is null)
+        {
+            SendToIntegration.ShowError("غير متصل بالأستاذ حالياً — تأكد من الاتصال ثم أعد المحاولة.");
+            return;
+        }
+        var dlg = new OpenFileDialog
+        {
+            Title = "إرسال ملفات إلى الأستاذ",
+            Multiselect = true,
+            Filter = "كل الملفات|*.*",
+        };
+        if (dlg.ShowDialog() != true || dlg.FileNames.Length == 0) return;
+        var err = _fileSender.StartSend(dlg.FileNames);
+        if (err is not null) SendToIntegration.ShowError(err);
+    }
+
     void OnPasswordFix()
     {
         if (!_link.PasswordRejected) return;

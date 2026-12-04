@@ -21,6 +21,7 @@
             <MenuItem Header="تشغيل موقع / برنامج..." Click="Run_Click" />
             <MenuItem Header="إرسال ملفات..." Click="SendFiles_Click" />
             <MenuItem Header="إعادة إرسال الملفات الفاشلة" Click="ResendFiles_Click" />
+            <MenuItem Header="فتح مجلد ملفات هذا التلميذ" Click="OpenStudentFiles_Click" />
             <MenuItem Header="قائمة المهام..." Click="Todo_Click" />
             <MenuItem Header="إيقاف التشغيل" Click="Shutdown_Click" />
             <MenuItem Header="إعادة التشغيل" Click="Restart_Click" />
@@ -229,6 +230,22 @@
                     </DataTemplate>
                 </GridViewColumn.CellTemplate>
             </GridViewColumn>
+            <GridViewColumn Width="105">
+                <GridViewColumn.Header>
+                    <GridViewColumnHeader Content="ملفات التلاميذ" Tag="files" ToolTip="الحواسيب التي أرسلت ملفات للأستاذ والتي لم ترسل بعد" />
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                        <TextBlock x:Name="Text" Text="{Binding SentFilesTableText}" Foreground="#888" ToolTip="{Binding SentFilesHint}" />
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding HasSentFiles}" Value="True">
+                                <Setter TargetName="Text" Property="Foreground" Value="#2E9E62" />
+                                <Setter TargetName="Text" Property="FontWeight" Value="Bold" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </GridViewColumn.CellTemplate>
+            </GridViewColumn>
             <GridViewColumn Width="85" DisplayMemberBinding="{Binding DeepFreezeText}">
                 <GridViewColumn.Header>
                     <GridViewColumnHeader Content="التجميد" Tag="freeze" />
@@ -292,6 +309,10 @@
                                 HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" ToolTip="المهام المنجزة">
                             <TextBlock Text="{Binding TodoShort}" Foreground="White" FontSize="10" FontWeight="Bold" />
                         </Border>
+                        <Border x:Name="FilesBadge" Background="#E62E9E62" CornerRadius="6" Padding="4,0" Visibility="Collapsed"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="2" ToolTip="{Binding SentFilesHint}">
+                            <TextBlock Text="{Binding SentFilesRoomText}" Foreground="White" FontSize="10" FontWeight="Bold" />
+                        </Border>
                     </Grid>
                 </DockPanel>
             </Border>
@@ -326,6 +347,14 @@
                     <Setter TargetName="TodoBadge" Property="Background" Value="#F2D9534F" />
                     <Setter TargetName="TodoBadge" Property="ToolTip" Value="{Binding TodoHint}" />
                     <Setter TargetName="TodoBadge" Property="Padding" Value="5,1" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasSentFiles}" Value="True">
+                    <Setter TargetName="FilesBadge" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="FilesBadge" Property="Background" Value="#E62E9E62" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ShowPendingFiles}" Value="True">
+                    <Setter TargetName="FilesBadge" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="FilesBadge" Property="Background" Value="#CCF5A623" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding ShowThumbnail}" Value="True">
                     <Setter TargetName="Thumb" Property="Visibility" Value="Visible" />
@@ -401,6 +430,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -428,6 +458,8 @@
                                           ToolTip="فتح موقع أو برنامج أو مجلد، أو تنفيذ أمر، على حواسيب التلاميذ" />
                         <local:ToolButton Content="إرسال ملفات" Icon="{StaticResource IconSend}" GlyphBrush="#1E5AA8" Click="SendFiles_Click"
                                           ToolTip="نسخ ملفات من حاسوبك إلى سطح مكتب التلاميذ أو إلى مجلد" />
+                        <local:ToolButton Content="ملفات التلاميذ" Icon="{StaticResource IconInbox}" GlyphBrush="#2E9E62" Click="StudentFiles_Click"
+                                          ToolTip="تفعيل/إيقاف استقبال ملفات التلاميذ وفتح مجلد الملفات المستلمة" />
                         <local:ToolButton Content="الحضور" Icon="{StaticResource IconPeople}" GlyphBrush="#2E9E62" Click="Attendance_Click"
                                           ToolTip="تسجيل حضور الفوج في بداية الحصة، وتغيير أماكن التلاميذ على الحواسيب" />
                         <local:ToolButton Content="اختبار" Icon="{StaticResource IconQuiz}" GlyphBrush="#8E44AD" Click="Quiz_Click"
@@ -494,8 +526,26 @@
                 </StackPanel>
             </DockPanel>
 
+            <!-- Student files notification banner -->
+            <Border x:Name="FilesBanner" Grid.Row="2" Background="#E8F8EE" BorderBrush="#2E9E62" BorderThickness="1"
+                    CornerRadius="4" Margin="16,4,16,6" Padding="12,7" Visibility="Collapsed">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource FlatButton}" Content="فتح المجلد" Padding="10,3" Margin="8,0,0,0"
+                                Click="OpenBannerFolder_Click" />
+                        <Button Style="{StaticResource FlatButton}" Content="✕" Padding="8,3" Margin="6,0,0,0"
+                                Click="CloseFilesBanner_Click" ToolTip="إخفاء الإشعار" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="FilesBannerText" Foreground="#175C36" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding SentFilesSummary}" Foreground="#2E9E62" FontWeight="SemiBold" FontSize="12"
+                                   Margin="12,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <!-- Student tiles + zoom column -->
-            <Grid Grid.Row="2">
+            <Grid Grid.Row="3">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -542,6 +592,10 @@
                                             <Border x:Name="TodoBadge" Background="#CC1E5AA8" CornerRadius="9" Padding="8,2" Margin="0,4,0,0" Visibility="Collapsed"
                                                     ToolTip="المهام المنجزة">
                                                 <TextBlock Text="{Binding TodoText}" Foreground="White" FontSize="11" FontWeight="Bold" />
+                                            </Border>
+                                            <Border x:Name="FilesBadge" Background="#E62E9E62" CornerRadius="9" Padding="8,2" Margin="0,4,0,0" Visibility="Collapsed"
+                                                    ToolTip="{Binding SentFilesHint}">
+                                                <TextBlock Text="{Binding SentFilesBadgeText}" Foreground="White" FontSize="11" FontWeight="Bold" />
                                             </Border>
                                         </StackPanel>
                                         <!-- Raised hand / idle (top right) -->
@@ -604,6 +658,14 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding OddApp}" Value="True">
                                     <Setter TargetName="OddAppBadge" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding HasSentFiles}" Value="True">
+                                    <Setter TargetName="FilesBadge" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="FilesBadge" Property="Background" Value="#E62E9E62" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ShowPendingFiles}" Value="True">
+                                    <Setter TargetName="FilesBadge" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="FilesBadge" Property="Background" Value="#CCF5A623" />
                                 </DataTrigger>
                                 <MultiDataTrigger>
                                     <MultiDataTrigger.Conditions>
@@ -722,7 +784,7 @@
             </Grid>
 
             <!-- Status bar -->
-            <Border Grid.Row="3" Background="#E9E9E9" BorderBrush="#D0D0D0" BorderThickness="0,1,0,0" Padding="16,6">
+            <Border Grid.Row="4" Background="#E9E9E9" BorderBrush="#D0D0D0" BorderThickness="0,1,0,0" Padding="16,6">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                         <Ellipse Width="10" Height="10" Margin="0,0,6,0">
@@ -743,6 +805,7 @@
                         <TextBlock Text="{Binding CountText}" FontWeight="SemiBold" />
                         <TextBlock Text="  |  " Foreground="#999" />
                         <TextBlock Text="{Binding HelpText}" Foreground="#E68200" FontWeight="Bold" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding SentFilesSummary}" Foreground="#2E9E62" FontWeight="Bold" Margin="0,0,8,0" />
                         <TextBlock Text="{Binding WrongPasswordText}" Foreground="#B23A3A" FontWeight="Bold" Margin="0,0,8,0"
                                    ToolTip="{Binding WrongPasswordHint}" />
                         <TextBlock Text="{Binding TeacherIps}" />

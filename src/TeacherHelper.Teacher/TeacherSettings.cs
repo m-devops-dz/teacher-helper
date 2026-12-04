@@ -193,6 +193,21 @@ public sealed class TeacherSettings
     /// <summary>With <see cref="FileOverwrite"/>: close the program that has the old file open (Excel...) on the PC.</summary>
     public bool FileCloseUsers { get; set; }
 
+    /// <summary>Whether students are allowed to send files to the teacher.</summary>
+    public bool AllowStudentFiles { get; set; } = true;
+
+    /// <summary>Where files sent by students are saved (empty = Desktop\ملفات التلاميذ).</summary>
+    public string StudentFilesFolder { get; set; } = "";
+
+    /// <summary>Maximum total size (in MB) allowed per student upload; 0 = unlimited.</summary>
+    public int StudentFilesMaxMb { get; set; } = 100;
+
+    [System.Web.Script.Serialization.ScriptIgnore]
+    public string EffectiveStudentFilesFolder =>
+        string.IsNullOrWhiteSpace(StudentFilesFolder)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "ملفات التلاميذ")
+            : Environment.ExpandEnvironmentVariables(StudentFilesFolder.Trim());
+
     /// <summary>Wake-on-LAN to every known PC when the teacher program starts (PCs set up for it in the BIOS wake).</summary>
     public bool WakeOnStart { get; set; } = true;
 

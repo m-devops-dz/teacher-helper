@@ -1,15 +1,21 @@
-use std::collections::HashSet;
-use std::fs::{self, OpenOptions};
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::config::{log_error, log_info};
+use crate::channel::ChannelSender;
+use crate::config::{log_error, log_info, APP_NAME};
 use crate::crypto;
-use crate::protocol::{FileOfferPayload, FileProgressPayload, OfferedFile};
+use crate::protocol::{
+    FileOfferPayload, FileProgressPayload, MsgType, OfferedFile, Ports, StudentFileAckPayload,
+    StudentFileDonePayload, StudentFileSendPayload,
+};
+use crate::ui::{post_ui, show_error_box, UiCommand};
 
 const MAX_ATTEMPTS: usize = 20;
 
@@ -222,6 +228,316 @@ where
         }
     }
     unreachable!()
+}
+
+struct PendingUpload {
+    id: String,
+    paths: Vec<PathBuf>,
+    sizes: Vec<i64>,
+    teacher_ip: Ipv4Addr,
+    ack_received: AtomicBool,
+    cancelled: AtomicBool,
+    done_received: AtomicBool,
+}
+
+#[derive(Clone)]
+pub struct FileSender {
+    pending: Arc<Mutex<HashMap<String, Arc<PendingUpload>>>>,
+}
+
+impl FileSender {
+    pub fn new() -> Self {
+        Self {
+            pending: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    pub fn start_send(
+        &self,
+        raw_paths: &[String],
+        teacher_ip: Option<Ipv4Addr>,
+        tx: Option<ChannelSender>,
+    ) -> Option<String> {
+        let mut paths: Vec<PathBuf> = Vec::new();
+        for raw in raw_paths {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let p = PathBuf::from(trimmed);
+            if p.is_dir() {
+                let name = p
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(trimmed);
+                return Some(format!(
+                    "«{name}» مجلد: اضغطه أولاً في ملف ZIP ثم أرسل الملف."
+                ));
+            }
+            if p.is_file() && !paths.iter().any(|x| x == &p) {
+                paths.push(p);
+            }
+        }
+        if paths.is_empty() {
+            return Some("لم يُعثر على ملفات صالحة للإرسال.".to_string());
+        }
+        let (Some(tip), Some(sender)) = (teacher_ip, tx) else {
+            return Some("غير متصل بالأستاذ حالياً — تأكد من الاتصال ثم أعد المحاولة.".to_string());
+        };
+
+        let id = crypto::new_nonce();
+        let entry = Arc::new(PendingUpload {
+            id: id.clone(),
+            paths: paths.clone(),
+            sizes: vec![0; paths.len()],
+            teacher_ip: tip,
+            ack_received: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+            done_received: AtomicBool::new(false),
+        });
+        let sizes_holder = Arc::new(Mutex::new(Vec::<i64>::new()));
+        self.pending.lock().unwrap().insert(id.clone(), entry.clone());
+
+        let pending_map = self.pending.clone();
+        let sizes_bg = sizes_holder.clone();
+        thread::Builder::new()
+            .name("file-tx-prep".into())
+            .spawn(move || {
+                let mut meta = Vec::with_capacity(paths.len());
+                let mut sizes = Vec::with_capacity(paths.len());
+                for p in &paths {
+                    let Ok(m) = fs::metadata(p) else {
+                        fail_upload(&pending_map, &entry, &format!("تعذر قراءة الملف: {}", p.display()));
+                        return;
+                    };
+                    let len = m.len() as i64;
+                    let sha = if len <= (1i64 << 30) {
+                        crypto::file_sha256(p).ok()
+                    } else {
+                        None
+                    };
+                    let name = p
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("file")
+                        .to_string();
+                    meta.push(OfferedFile {
+                        name,
+                        size: len,
+                        sha256: sha,
+                    });
+                    sizes.push(len);
+                }
+                *sizes_bg.lock().unwrap() = sizes.clone();
+                // Replace pending entry with sizes populated
+                {
+                    let mut g = pending_map.lock().unwrap();
+                    if let Some(old) = g.get(&id) {
+                        if !old.cancelled.load(Ordering::Relaxed) {
+                            let updated = Arc::new(PendingUpload {
+                                id: id.clone(),
+                                paths,
+                                sizes,
+                                teacher_ip: tip,
+                                ack_received: AtomicBool::new(old.ack_received.load(Ordering::Relaxed)),
+                                cancelled: AtomicBool::new(false),
+                                done_received: AtomicBool::new(false),
+                            });
+                            g.insert(id.clone(), updated);
+                        }
+                    }
+                }
+
+                let req = StudentFileSendPayload {
+                    id: id.clone(),
+                    files: meta,
+                };
+                if sender.send(MsgType::STUDENT_FILE_SEND, Some(&req), None).is_err() {
+                    if let Some(e) = pending_map.lock().unwrap().remove(&id) {
+                        e.cancelled.store(true, Ordering::Relaxed);
+                    }
+                    show_err_async("انقطع الاتصال بالأستاذ.");
+                    return;
+                }
+
+                thread::sleep(Duration::from_secs(8));
+                let timed_out = {
+                    let mut g = pending_map.lock().unwrap();
+                    if let Some(e) = g.get(&id) {
+                        if !e.ack_received.load(Ordering::Relaxed) {
+                            e.cancelled.store(true, Ordering::Relaxed);
+                            g.remove(&id);
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                };
+                if timed_out {
+                    show_err_async("لم يستجب برنامج الأستاذ لطلب الإرسال (تأكد من تحديث برنامج الأستاذ).");
+                }
+            })
+            .ok();
+
+        None
+    }
+
+    pub fn on_ack(&self, ack: StudentFileAckPayload) {
+        let entry = {
+            let mut g = self.pending.lock().unwrap();
+            let Some(e) = g.get(&ack.id).cloned() else {
+                return;
+            };
+            e.ack_received.store(true, Ordering::Relaxed);
+            if !ack.accepted {
+                e.cancelled.store(true, Ordering::Relaxed);
+                g.remove(&ack.id);
+            }
+            e
+        };
+
+        if !ack.accepted {
+            show_err_async(&ack.error.unwrap_or_else(|| "رفض الأستاذ استقبال الملفات.".to_string()));
+            return;
+        }
+
+        let count = entry.paths.len();
+        post_ui(UiCommand::ShowBalloon {
+            title: APP_NAME.to_string(),
+            body: format!("جارٍ إرسال {count} ملف إلى الأستاذ..."),
+        });
+
+        let pending_map = self.pending.clone();
+        thread::Builder::new()
+            .name("file-tx".into())
+            .spawn(move || {
+                let port = if ack.port > 0 { ack.port } else { Ports::FILES };
+                let addr = SocketAddr::V4(SocketAddrV4::new(entry.teacher_ip, port));
+                for (i, path) in entry.paths.iter().enumerate() {
+                    if entry.cancelled.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let size = entry.sizes[i];
+                    if let Err(e) = upload_one(&addr, &entry.id, &ack.token, i, size, path) {
+                        log_error(&format!("Student upload {} failed: {e}", entry.id));
+                        fail_upload(&pending_map, &entry, &format!("فشل إرسال الملفات: {e}"));
+                        return;
+                    }
+                }
+                // Wait briefly for StudentFileDone (teacher already confirmed each file via 8-byte 0)
+                for _ in 0..50 {
+                    if entry.done_received.load(Ordering::Relaxed)
+                        || entry.cancelled.load(Ordering::Relaxed)
+                    {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(100));
+                }
+                if pending_map.lock().unwrap().remove(&entry.id).is_some() {
+                    post_ui(UiCommand::ShowBalloon {
+                        title: APP_NAME.to_string(),
+                        body: format!("✓ تم إرسال {count} ملف إلى الأستاذ"),
+                    });
+                }
+            })
+            .ok();
+    }
+
+    pub fn on_done(&self, done: StudentFileDonePayload) {
+        let mut g = self.pending.lock().unwrap();
+        let Some(entry) = g.get(&done.id).cloned() else {
+            return;
+        };
+        entry.done_received.store(true, Ordering::Relaxed);
+        g.remove(&done.id);
+        drop(g);
+
+        if done.ok {
+            post_ui(UiCommand::ShowBalloon {
+                title: APP_NAME.to_string(),
+                body: format!("✓ تم إرسال {} ملف إلى الأستاذ", done.saved_count),
+            });
+        } else {
+            entry.cancelled.store(true, Ordering::Relaxed);
+            show_err_async(&done.error.unwrap_or_else(|| "فشل إرسال الملفات إلى الأستاذ.".to_string()));
+        }
+    }
+}
+
+fn upload_one(
+    addr: &SocketAddr,
+    id: &str,
+    token: &str,
+    index: usize,
+    size: i64,
+    path: &Path,
+) -> io::Result<()> {
+    let mut tcp = TcpStream::connect_timeout(addr, Duration::from_secs(10))?;
+    let _ = tcp.set_write_timeout(Some(Duration::from_secs(60)));
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(60)));
+    let header = format!("UPLOAD\n{id}\n{token}\n{index}\n{size}\n");
+    tcp.write_all(header.as_bytes())?;
+
+    let mut f = File::open(path)?;
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        tcp.write_all(&buf[..n])?;
+    }
+    tcp.flush()?;
+
+    let mut status = [0u8; 8];
+    tcp.read_exact(&mut status)?;
+    if i64::from_le_bytes(status) != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "رفض الأستاذ حفظ الملف",
+        ));
+    }
+    Ok(())
+}
+
+fn fail_upload(
+    pending: &Arc<Mutex<HashMap<String, Arc<PendingUpload>>>>,
+    entry: &Arc<PendingUpload>,
+    msg: &str,
+) {
+    entry.cancelled.store(true, Ordering::Relaxed);
+    pending.lock().unwrap().remove(&entry.id);
+    show_err_async(msg);
+}
+
+fn show_err_async(msg: &str) {
+    let text = msg.to_string();
+    thread::spawn(move || show_error_box(APP_NAME, &text));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_send_rejects_directories_and_offline() {
+        let sender = FileSender::new();
+        let tmp = std::env::temp_dir().join(format!("th-send-test-{}", crypto::new_nonce()));
+        fs::create_dir_all(&tmp).unwrap();
+        let dir_err = sender.start_send(&[tmp.to_string_lossy().to_string()], None, None);
+        assert!(dir_err.is_some());
+        assert!(dir_err.unwrap().contains("ZIP"));
+
+        let f = tmp.join("work.txt");
+        fs::write(&f, b"abc").unwrap();
+        let off_err = sender.start_send(&[f.to_string_lossy().to_string()], None, None);
+        assert!(off_err.is_some());
+        assert!(off_err.unwrap().contains("غير متصل"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
 
 fn resolve_destination(dest: &str) -> PathBuf {

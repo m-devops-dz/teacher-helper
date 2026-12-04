@@ -56,6 +56,9 @@ Source: "tools\x86\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 
+[Icons]
+Name: "{usersendto}\إرسال إلى الأستاذ"; Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--send-to"; WorkingDir: "{app}"; IconFilename: "{app}\TeacherHelper.Student.exe"
+
 [Registry]
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"; ValueType: dword; ValueName: "HideFastUserSwitching"; ValueData: 1; Flags: uninsdeletevalue; Check: not HideFastUserSwitchingSet
 ; Start at logon for every Windows user (no Task Scheduler / PowerShell / .NET dependency)
@@ -71,6 +74,7 @@ Filename: "{app}\TeacherHelper.Student.exe"; Flags: nowait runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM TeacherHelper.Student.exe"; Flags: runhidden; RunOnceId: "KillAgent"
+Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--clear-sendto"; Flags: waituntilterminated; RunOnceId: "ClearSendTo"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ffplay.exe"; Flags: runhidden; RunOnceId: "KillPlayer"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ffmpeg.exe"; Flags: runhidden; RunOnceId: "KillSender"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Student"""; Flags: runhidden; RunOnceId: "DeleteFirewall"

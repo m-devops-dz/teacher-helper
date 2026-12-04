@@ -122,11 +122,14 @@ public static class MsgType
     /// </summary>
     public const string TodoStart = "todoStart";
     public const string TodoStop = "todoStop";
+    public const string StudentFileAck = "studentFileAck";
+    public const string StudentFileDone = "studentFileDone";
 
     // Student -> teacher
     public const string Status = "status";
     public const string Result = "result";
     public const string FileProgress = "fileProgress";
+    public const string StudentFileSend = "studentFileSend";
     public const string Thumbnail = "thumbnail";
     public const string QuizName = "quizName";
     public const string QuizAnswer = "quizAnswer";
@@ -487,6 +490,32 @@ public sealed class FileProgressPayload
 
     /// <summary>With <see cref="Done"/>: how many of the files were already there, with the same content (not copied again).</summary>
     public int Existed { get; set; }
+}
+
+/// <summary>Student -> teacher: asks permission to upload files (TCP <see cref="Ports.Files"/>).</summary>
+public sealed class StudentFileSendPayload
+{
+    public string Id { get; set; } = "";
+    public List<OfferedFile> Files { get; set; } = new();
+}
+
+/// <summary>Teacher -> student: accepts (with an upload token) or refuses a <see cref="StudentFileSendPayload"/>.</summary>
+public sealed class StudentFileAckPayload
+{
+    public string Id { get; set; } = "";
+    public bool Accepted { get; set; }
+    public string Token { get; set; } = "";
+    public int Port { get; set; } = Ports.Files;
+    public string? Error { get; set; }
+}
+
+/// <summary>Teacher -> student: all files of the upload were saved (or failed).</summary>
+public sealed class StudentFileDonePayload
+{
+    public string Id { get; set; } = "";
+    public bool Ok { get; set; }
+    public string? Error { get; set; }
+    public int SavedCount { get; set; }
 }
 
 /// <summary>Class-wide limits on the student accounts (Windows policies), kept by the student PC until changed.</summary>

@@ -12,6 +12,7 @@ sealed class TeacherTray : IDisposable
 {
     readonly WinForms.NotifyIcon _icon;
     bool _hintShown;
+    Action? _balloonAction;
 
     public TeacherTray()
     {
@@ -35,7 +36,13 @@ sealed class TeacherTray : IDisposable
             Visible = true,
         };
         _icon.DoubleClick += (_, _) => OpenRequested?.Invoke();
-        _icon.BalloonTipClicked += (_, _) => OpenRequested?.Invoke();
+        _icon.BalloonTipClicked += (_, _) =>
+        {
+            var act = _balloonAction;
+            _balloonAction = null;
+            if (act is not null) act();
+            else OpenRequested?.Invoke();
+        };
         SetStatus("");
     }
 
@@ -48,11 +55,18 @@ sealed class TeacherTray : IDisposable
     public void SetStatus(string text) =>
         TrayText.Set(_icon, AppInfo.Name + (text.Length > 0 ? " — " + text : "") + "\n" + AppInfo.VersionLine);
 
+    public void ShowBalloon(string text, Action? onClick = null)
+    {
+        _balloonAction = onClick;
+        try { _icon.ShowBalloonTip(5000, AppInfo.Name, text, WinForms.ToolTipIcon.Info); } catch { }
+    }
+
     /// <summary>Once per run, the first time the dashboard is closed.</summary>
     public void ShowHiddenHint()
     {
         if (_hintShown) return;
         _hintShown = true;
+        _balloonAction = null;
         try
         {
             _icon.ShowBalloonTip(4000, AppInfo.Name,

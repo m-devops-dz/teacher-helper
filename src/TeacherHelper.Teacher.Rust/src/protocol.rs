@@ -35,12 +35,19 @@ impl MsgType {
     pub const FILE_OFFER: &'static str = "fileOffer";
     pub const VIEW_START: &'static str = "viewStart";
     pub const VIEW_STOP: &'static str = "viewStop";
+    pub const THUMB_START: &'static str = "thumbStart";
+    pub const THUMB_STOP: &'static str = "thumbStop";
+    pub const INPUT: &'static str = "input";
     pub const HELP_REQUEST: &'static str = "help";
+    pub const STUDENT_FILE_ACK: &'static str = "studentFileAck";
+    pub const STUDENT_FILE_DONE: &'static str = "studentFileDone";
 
     // Student -> teacher
     pub const STATUS: &'static str = "status";
     pub const RESULT: &'static str = "result";
     pub const FILE_PROGRESS: &'static str = "fileProgress";
+    pub const STUDENT_FILE_SEND: &'static str = "studentFileSend";
+    pub const THUMBNAIL: &'static str = "thumbnail";
     pub const ACTIVITY: &'static str = "activity";
 }
 
@@ -234,4 +241,60 @@ pub struct ViewStartPayload {
     pub bitrate_kbps: i32,
     pub show_notice: bool,
     pub allow_control: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct InputPayload {
+    pub kind: String,
+    pub x: f64,
+    pub y: f64,
+    pub button: String,
+    pub delta: i32,
+    pub scan_code: i32,
+    pub extended: bool,
+    pub key_up: bool,
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ThumbStartPayload {
+    pub width: i32,
+    pub interval_ms: i32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ThumbnailPayload {
+    #[serde(default)]
+    pub data: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StudentFileSendPayload {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub files: Vec<OfferedFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StudentFileAckPayload {
+    pub id: String,
+    pub accepted: bool,
+    pub token: String,
+    pub port: u16,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StudentFileDonePayload {
+    pub id: String,
+    pub ok: bool,
+    pub error: Option<String>,
+    pub saved_count: i32,
 }

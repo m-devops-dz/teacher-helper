@@ -43,6 +43,28 @@ pub struct ClassFile {
     pub teacher_host: Option<String>,
     #[serde(default = "default_lock_text")]
     pub lock_text: String,
+    #[serde(default = "default_share_fps")]
+    pub share_fps: i32,
+    #[serde(default = "default_share_max_height")]
+    pub share_max_height: i32,
+    #[serde(default = "default_share_bitrate_kbps")]
+    pub share_bitrate_kbps: i32,
+    #[serde(default)]
+    pub share_force_unicast: bool,
+    #[serde(default = "default_allow_student_files")]
+    pub allow_student_files: bool,
+    #[serde(default)]
+    pub student_files_folder: String,
+    #[serde(default = "default_student_files_max_mb")]
+    pub student_files_max_mb: i32,
+}
+
+fn default_allow_student_files() -> bool {
+    true
+}
+
+fn default_student_files_max_mb() -> i32 {
+    100
 }
 
 fn default_class_password() -> String {
@@ -53,17 +75,46 @@ fn default_lock_text() -> String {
     "تابع مع الأستاذ".to_string()
 }
 
+fn default_share_fps() -> i32 {
+    15
+}
+
+fn default_share_max_height() -> i32 {
+    1080
+}
+
+fn default_share_bitrate_kbps() -> i32 {
+    2500
+}
+
 impl Default for ClassFile {
     fn default() -> Self {
         Self {
             class_password: default_class_password(),
             teacher_host: None,
             lock_text: default_lock_text(),
+            share_fps: default_share_fps(),
+            share_max_height: default_share_max_height(),
+            share_bitrate_kbps: default_share_bitrate_kbps(),
+            share_force_unicast: false,
+            allow_student_files: default_allow_student_files(),
+            student_files_folder: String::new(),
+            student_files_max_mb: default_student_files_max_mb(),
         }
     }
 }
 
 impl ClassFile {
+    pub fn effective_student_files_folder(&self) -> PathBuf {
+        let trimmed = self.student_files_folder.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+        let home = std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(local_dir);
+        home.join("Desktop").join("ملفات التلاميذ")
+    }
     pub fn load() -> Self {
         let local = local_dir().join("class.json");
         let machine = class_file_path();

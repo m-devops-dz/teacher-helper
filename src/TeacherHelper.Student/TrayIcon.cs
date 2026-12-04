@@ -26,6 +26,7 @@ sealed class TrayIcon : IDisposable
         _status = new WinForms.ToolStripMenuItem("غير متصل بالأستاذ") { Enabled = false };
         menu.Items.Add(_status);
         menu.Items.Add(new WinForms.ToolStripSeparator());
+        menu.Items.Add("إرسال ملف إلى الأستاذ...", null, (_, _) => SendFileRequested?.Invoke());
         _help = new WinForms.ToolStripMenuItem("طلب مساعدة من الأستاذ", null, (_, _) => HelpToggled?.Invoke());
         menu.Items.Add(_help);
         _password = new WinForms.ToolStripMenuItem("إدخال كلمة سر القسم الصحيحة...", null, (_, _) => PasswordFixRequested?.Invoke()) { Visible = false };
@@ -44,6 +45,9 @@ sealed class TrayIcon : IDisposable
     }
 
     public event Action? ExitRequested;
+
+    /// <summary>The student wants to pick file(s) to send to the teacher.</summary>
+    public event Action? SendFileRequested;
 
     /// <summary>The student asked for help, or took the request back.</summary>
     public event Action? HelpToggled;

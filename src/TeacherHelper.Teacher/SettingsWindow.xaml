@@ -171,6 +171,24 @@
                     </StackPanel>
                 </GroupBox>
 
+                <GroupBox Header="ملفات التلاميذ">
+                    <StackPanel>
+                        <CheckBox x:Name="AllowStudentFiles" Content="السماح للتلاميذ بإرسال الملفات إلى الأستاذ (من قائمة «إرسال إلى» أو أيقونة البرنامج)" Margin="0,4,0,6" />
+                        <TextBlock Text="مجلد حفظ الملفات المستلمة (اتركه فارغاً للحفظ في سطح المكتب\ملفات التلاميذ):" />
+                        <DockPanel Margin="0,2,0,6">
+                            <Button DockPanel.Dock="Right" Content="استعراض..." Padding="12,3" Margin="8,0,0,0" Click="BrowseStudentFiles_Click" />
+                            <TextBox x:Name="StudentFilesFolder" FlowDirection="LeftToRight" Margin="0" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2,0,4">
+                            <TextBlock Text="الحد الأقصى لحجم الإرسال الواحد:" VerticalAlignment="Center" />
+                            <ComboBox x:Name="StudentFilesMaxMb" Width="130" Margin="8,0" HorizontalAlignment="Left" />
+                            <TextBlock Text="ميغابايت" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="يُحفظ كل ملف في مجلد باسم التلميذ/الحاسوب، وتُسمى الملفات المكررة تلقائياً دون استبدال الملفات السابقة." />
+                    </StackPanel>
+                </GroupBox>
+
                 <GroupBox Header="القسم والاتصال">
                     <StackPanel>
                         <TextBlock Text="كلمة سر القسم:" />

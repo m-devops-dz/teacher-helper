@@ -73,6 +73,9 @@ Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "certs\*.cer"; Flags: dontcopy
 #endif
 
+[Icons]
+Name: "{usersendto}\إرسال إلى الأستاذ"; Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--send-to"; WorkingDir: "{app}"; IconFilename: "{app}\TeacherHelper.Student.exe"
+
 [Registry]
 ; No "Switch user" on the Ctrl+Alt+Del screen or in the Start menu. Machine-wide, so the installer sets it (the agent
 ; is not elevated); left alone when the administrator already chose a value, removed on uninstall otherwise.
@@ -112,6 +115,7 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ffplay.exe"; Flags: runhidde
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ffmpeg.exe"; Flags: runhidden; RunOnceId: "KillSender"
 ; Gives back Task Manager and the Ctrl+Alt+Del options on every account (only what the agent itself turned off).
 Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--clear-restrictions"; Flags: waituntilterminated; RunOnceId: "ClearRestrictions"
+Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--clear-sendto"; Flags: waituntilterminated; RunOnceId: "ClearSendTo"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""TeacherHelper Student"""; Flags: runhidden; RunOnceId: "DeleteFirewall"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\TeacherHelper.Student.exe"""; Flags: runhidden; RunOnceId: "DeleteFirewallProgram"
 

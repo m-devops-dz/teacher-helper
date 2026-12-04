@@ -8,6 +8,7 @@ mod files;
 mod input;
 mod link;
 mod protocol;
+mod sendto;
 mod share;
 mod thumbs;
 mod ui;
@@ -20,13 +21,13 @@ use std::time::{Duration, Instant};
 
 use channel::ChannelSender;
 use config::{log_error, log_info, ClassFile, LocalState, StudentConfig, APP_NAME, APP_VERSION};
-use files::FileReceiver;
+use files::{FileReceiver, FileSender};
 use link::{LinkEvent, TeacherLink};
 use protocol::{
     CleanPayload, CursorShapePayload, Envelope, FileOfferPayload, HelpPayload, InputPayload,
     LockImagePayload, LockPayload, MsgType, PointerPayload, PowerPayload, ResultPayload,
-    RunPayload, ShareCursorPayload, SharePayload, StudentState, ThumbStartPayload,
-    ViewStartPayload,
+    RunPayload, ShareCursorPayload, SharePayload, StudentFileAckPayload, StudentFileDonePayload,
+    StudentState, ThumbStartPayload, ViewStartPayload,
 };
 use share::ScreenShare;
 use thumbs::ThumbnailSender;
@@ -40,6 +41,7 @@ struct AppState {
     password_rejected: bool,
     desired_lock_image_hash: Option<String>,
     sender: Option<ChannelSender>,
+    teacher_ip: Option<Ipv4Addr>,
     local_state: LocalState,
     disconnected_since: Option<Instant>,
 }
@@ -64,9 +66,23 @@ fn snapshot_state(g: &AppState, viewing: bool, transport: Option<String>) -> Stu
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(|s| s.as_str()) == Some("--clear-sendto") {
+        sendto::remove_shortcut();
+        return;
+    }
+    if args.get(1).map(|s| s.as_str()) == Some("--send-to") {
+        sendto::forward_to_running(&args[2..]);
+        return;
+    }
+
     // Single-instance check per user session
     if !acquire_single_instance() {
         return;
+    }
+
+    if let Ok(exe) = std::env::current_exe() {
+        sendto::ensure_shortcut(&exe);
     }
 
     keep_awake();
@@ -84,6 +100,7 @@ fn main() {
         password_rejected: false,
         desired_lock_image_hash: None,
         sender: None,
+        teacher_ip: None,
         local_state,
         disconnected_since: Some(Instant::now()),
     }));
@@ -103,6 +120,19 @@ fn main() {
     let thumbs = ThumbnailSender::new();
     let watcher = ScreenSender::new();
     let file_rx = FileReceiver::new();
+    let file_tx = FileSender::new();
+
+    let _ipc_guard = {
+        let st_ipc = state.clone();
+        let ftx_ipc = file_tx.clone();
+        sendto::start_ipc_server(move |paths| {
+            let (tip, tx) = {
+                let g = st_ipc.lock().unwrap();
+                (g.teacher_ip, g.sender.clone())
+            };
+            ftx_ipc.start_send(&paths, tip, tx)
+        })
+    };
 
     // Build StudentState snapshot for Hello and Status updates
     let build_state = {
@@ -176,18 +206,20 @@ fn main() {
         let th = thumbs.clone();
         let wa = watcher.clone();
         let fr = file_rx.clone();
+        let ftx = file_tx.clone();
         let bs = build_state.clone();
         let bs_events = build_state.clone();
 
         TeacherLink::start(class_file, bs, move |event| match event {
             LinkEvent::Connected {
-                teacher_ip: _,
+                teacher_ip,
                 teacher_name,
                 sender,
             } => {
                 {
                     let mut g = st.lock().unwrap();
                     g.sender = Some(sender.clone());
+                    g.teacher_ip = Some(teacher_ip);
                     g.disconnected_since = None;
                     g.password_rejected = false;
                 }
@@ -203,6 +235,7 @@ fn main() {
                 {
                     let mut g = st.lock().unwrap();
                     g.sender = None;
+                    g.teacher_ip = None;
                     if g.disconnected_since.is_none() {
                         g.disconnected_since = Some(Instant::now());
                     }
@@ -228,7 +261,7 @@ fn main() {
                 teacher_ip,
                 sender,
             } => {
-                handle_command(env, teacher_ip, sender, &st, &sh, &th, &wa, &fr, &bs_events);
+                handle_command(env, teacher_ip, sender, &st, &sh, &th, &wa, &fr, &ftx, &bs_events);
             }
         })
     };
@@ -308,7 +341,27 @@ fn main() {
         ui::request_quit();
     };
 
-    ui::run_ui_loop(on_help, on_password_fix, on_exit);
+    let st_send = state.clone();
+    let ftx_ui = file_tx.clone();
+    let on_send_file = move || {
+        let (tip, tx) = {
+            let g = st_send.lock().unwrap();
+            (g.teacher_ip, g.sender.clone())
+        };
+        if tip.is_none() || tx.is_none() {
+            ui::show_error_box(APP_NAME, "غير متصل بالأستاذ حالياً — تأكد من الاتصال ثم أعد المحاولة.");
+            return;
+        }
+        let paths = ui::pick_files();
+        if paths.is_empty() {
+            return;
+        }
+        if let Some(err) = ftx_ui.start_send(&paths, tip, tx) {
+            ui::show_error_box(APP_NAME, &err);
+        }
+    };
+
+    ui::run_ui_loop(on_help, on_send_file, on_password_fix, on_exit);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -321,6 +374,7 @@ fn handle_command<F>(
     thumbs: &ThumbnailSender,
     watcher: &ScreenSender,
     file_rx: &FileReceiver,
+    file_tx: &FileSender,
     build_state: &F,
 ) where
     F: Fn() -> StudentState,
@@ -473,6 +527,16 @@ fn handle_command<F>(
                 file_rx.receive(p, teacher_ip, move |prog| {
                     let _ = tx_f.send(MsgType::FILE_PROGRESS, Some(&prog), None);
                 });
+            }
+        }
+        MsgType::STUDENT_FILE_ACK => {
+            if let Ok(p) = env.data::<StudentFileAckPayload>() {
+                file_tx.on_ack(p);
+            }
+        }
+        MsgType::STUDENT_FILE_DONE => {
+            if let Ok(p) = env.data::<StudentFileDonePayload>() {
+                file_tx.on_done(p);
             }
         }
         MsgType::RUN => {

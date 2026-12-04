@@ -256,7 +256,7 @@ public sealed class TeacherController : ObservableObject
     void RefreshStatus()
     {
         Raise(nameof(CasterText), nameof(CasterOk), nameof(TeacherIps), nameof(CountText), nameof(OnlineCount), nameof(HelpCount), nameof(HelpText),
-               nameof(WrongPasswordCount), nameof(WrongPasswordText), nameof(WrongPasswordHint));
+               nameof(WrongPasswordCount), nameof(WrongPasswordText), nameof(WrongPasswordHint), nameof(SentFilesSummary));
         RefreshHighlights();
     }
 
@@ -505,6 +505,66 @@ public sealed class TeacherController : ObservableObject
 
     static string PinKey(string mac, string user) => mac + "|" + user.Trim().ToUpperInvariant();
 
+    /// <summary>A student sent files to the teacher (student, folder saved into, saved file paths).</summary>
+    public event Action<StudentItem, string, List<string>>? StudentFilesReceived;
+
+    public bool AnyStudentSentFiles => Students.Any(s => s.HasSentFiles);
+
+    public string SentFilesSummary
+    {
+        get
+        {
+            int sent = Students.Count(s => s.HasSentFiles);
+            if (sent == 0) return "";
+            int total = Students.Count(s => s.Online || s.HasSentFiles);
+            return $"أرسل الملفات: {sent} من {total}";
+        }
+    }
+
+    public bool AllowStudentFiles
+    {
+        get => Settings.AllowStudentFiles;
+        set
+        {
+            if (Settings.AllowStudentFiles == value) return;
+            Settings.AllowStudentFiles = value;
+            Settings.Save();
+            Raise(nameof(AllowStudentFiles));
+            Activity = value ? "استقبال ملفات التلاميذ: مفعّل" : "استقبال ملفات التلاميذ: متوقف";
+        }
+    }
+
+    static string TodayFolderName => DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    public void OpenStudentFilesFolder(StudentItem? student = null)
+    {
+        var baseDir = Settings.EffectiveStudentFilesFolder;
+        var todayDir = Path.Combine(baseDir, TodayFolderName);
+        var target = baseDir;
+        if (student is not null)
+        {
+            var safe = SafeFolderName(student.DisplayName);
+            var subToday = Path.Combine(todayDir, safe);
+            var subBase = Path.Combine(baseDir, safe);
+            if (Directory.Exists(subToday)) target = subToday;
+            else if (Directory.Exists(subBase)) target = subBase;
+            else if (Directory.Exists(todayDir)) target = todayDir;
+        }
+        else if (Directory.Exists(todayDir))
+        {
+            target = todayDir;
+        }
+        Directory.CreateDirectory(target);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true });
+    }
+
+    public void ClearAllSentFiles()
+    {
+        foreach (var s in Students) s.ClearSentFiles();
+        Raise(nameof(AnyStudentSentFiles), nameof(SentFilesSummary));
+        Activity = "تم مسح علامات إرسال الملفات";
+    }
+
     /// <summary>A new user on a multiseat PC was put on a guessed seat: ask the teacher which screen it is.</summary>
     internal event Action<SeatQuestion>? SeatQuestionAsked;
 
@@ -579,6 +639,7 @@ public sealed class TeacherController : ObservableObject
 
         await SendRestrictionsAsync(item);
         if (Settings.Thumbnails) await SendThumbStartAsync(item);
+        if (AnyStudentSentFiles) item.SetShowPendingFiles(true);
 
         foreach (var offer in item.PendingFiles.Values.ToList())
             await SendOfferAsync(item, offer);
@@ -708,6 +769,9 @@ public sealed class TeacherController : ObservableObject
                     break;
                 case MsgType.FileProgress:
                     OnFileProgress(item, env.Data<FileProgressPayload>());
+                    break;
+                case MsgType.StudentFileSend:
+                    _ = OnStudentFileSendAsync(item, env.Data<StudentFileSendPayload>());
                     break;
                 case MsgType.RegisterNames:
                     OnRegisterNames(item, env.Data<RegisterNamesPayload>());
@@ -1669,6 +1733,102 @@ public sealed class TeacherController : ObservableObject
                 if (t.PendingFiles.Count == 0 && t.Progress is { } shown && shown.StartsWith("✓", StringComparison.Ordinal)) t.Progress = null;
         };
         timer.Start();
+    }
+
+    async Task OnStudentFileSendAsync(StudentItem item, StudentFileSendPayload req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Id) || req.Files is null || req.Files.Count == 0)
+        {
+            await Send(item, MsgType.StudentFileAck, new StudentFileAckPayload
+            {
+                Id = req.Id ?? "", Accepted = false, Error = "لم تُحدَّد أي ملفات",
+            });
+            return;
+        }
+        if (!Settings.AllowStudentFiles)
+        {
+            await Send(item, MsgType.StudentFileAck, new StudentFileAckPayload
+            {
+                Id = req.Id, Accepted = false, Error = "الأستاذ أوقف استقبال الملفات حالياً",
+            });
+            return;
+        }
+        if (req.Files.Any(f => f.Size < 0))
+        {
+            await Send(item, MsgType.StudentFileAck, new StudentFileAckPayload
+            {
+                Id = req.Id, Accepted = false, Error = "بيانات الملف غير صالحة",
+            });
+            return;
+        }
+        long total = req.Files.Sum(f => f.Size);
+        if (Settings.StudentFilesMaxMb > 0 && total > (long)Settings.StudentFilesMaxMb * 1024L * 1024L)
+        {
+            await Send(item, MsgType.StudentFileAck, new StudentFileAckPayload
+            {
+                Id = req.Id, Accepted = false,
+                Error = $"حجم الملفات ({total / 1048576.0:0.#} م.ب) يتجاوز الحد المسموح ({Settings.StudentFilesMaxMb} م.ب)",
+            });
+            return;
+        }
+
+        var studentDir = Path.Combine(Settings.EffectiveStudentFilesFolder, TodayFolderName, SafeFolderName(item.DisplayName));
+        item.Note = null;
+        item.Progress = "يرسل ملفات للأستاذ...";
+        Activity = $"استقبال {req.Files.Count} ملف من {item.DisplayName}...";
+
+        var token = _files.AcceptUpload(req.Id, studentDir, req.Files,
+            pct => _ui.BeginInvoke(new Action(() =>
+            {
+                if (item.Progress?.StartsWith("✓", StringComparison.Ordinal) != true)
+                    item.Progress = $"يرسل للأستاذ {pct}%";
+            })),
+            (ok, error, saved) => _ui.BeginInvoke(new Action(() =>
+                OnStudentUploadDone(item, req.Id, studentDir, ok, error, saved))));
+
+        await Send(item, MsgType.StudentFileAck, new StudentFileAckPayload
+        {
+            Id = req.Id, Accepted = true, Token = token, Port = Ports.Files,
+        });
+    }
+
+    void OnStudentUploadDone(StudentItem item, string id, string studentDir, bool ok, string? error, List<string> saved)
+    {
+        _ = Send(item, MsgType.StudentFileDone, new StudentFileDonePayload
+        {
+            Id = id, Ok = ok, Error = error, SavedCount = saved.Count,
+        });
+        if (ok)
+        {
+            item.RecordSentFiles(saved);
+            foreach (var s in Students) s.SetShowPendingFiles(true);
+            Raise(nameof(AnyStudentSentFiles), nameof(SentFilesSummary));
+            item.Progress = $"✓ أرسل {saved.Count} ملف";
+            Activity = $"استُلم {saved.Count} ملف من {item.DisplayName} في {studentDir}";
+            StudentFilesReceived?.Invoke(item, studentDir, saved);
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (item.Progress is { } shown && shown.StartsWith("✓", StringComparison.Ordinal))
+                    item.Progress = null;
+            };
+            timer.Start();
+        }
+        else
+        {
+            item.Progress = null;
+            item.Note = "فشل استلام ملفات: " + (error ?? "خطأ غير معروف");
+            Activity = $"فشل استلام ملفات من {item.DisplayName}";
+        }
+    }
+
+    static string SafeFolderName(string name)
+    {
+        var n = (name ?? "").Replace(StudentItem.NameSeparator, " - ").Trim();
+        foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');
+        n = n.Trim(' ', '.');
+        return n.Length == 0 ? "Student" : n;
     }
 
     // ---------------------------------------------------------------- student program upgrade

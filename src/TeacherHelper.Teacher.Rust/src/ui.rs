@@ -1,36 +1,38 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::config::{to_wide, APP_NAME, APP_VERSION};
+use crate::thumbs;
 
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
     CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect,
-    InvalidateRect, RoundRect, SelectObject, SetBkColor, SetBkMode, SetTextColor,
-    CLEARTYPE_QUALITY, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RTLREADING, DT_SINGLELINE,
-    DT_VCENTER, FW_BOLD, FW_NORMAL, FW_SEMIBOLD, HBRUSH, HDC, HFONT, PAINTSTRUCT, PS_SOLID,
-    SRCCOPY, TRANSPARENT,
+    InvalidateRect, RoundRect, SelectObject, SetBkColor, SetBkMode, SetStretchBltMode,
+    SetTextColor, StretchBlt, CLEARTYPE_QUALITY, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
+    DT_RTLREADING, DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_NORMAL, FW_SEMIBOLD, HALFTONE, HBRUSH,
+    HDC, HFONT, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
-    ImageList_Create, ImageList_Destroy, InitCommonControlsEx, CDDS_ITEMPREPAINT, CDDS_PREPAINT,
-    CDDS_SUBITEM, CDRF_DODEFAULT, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYSUBITEMDRAW,
-    ICC_LISTVIEW_CLASSES, ILC_COLOR32, INITCOMMONCONTROLSEX, LVCFMT_LEFT, LVCF_FMT, LVCF_SUBITEM,
-    LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVIS_SELECTED, LVM_DELETEALLITEMS,
-    LVM_GETITEMCOUNT, LVM_GETITEMSTATE, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_INSERTITEMW,
-    LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST, LVM_SETITEMSTATE, LVM_SETITEMTEXTW,
-    LVNI_SELECTED, LVSIL_SMALL, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT,
-    LVS_SHOWSELALWAYS, NMHDR, NMLVCUSTOMDRAW, NM_CUSTOMDRAW, NM_DBLCLK, NM_RCLICK,
+    ImageList_Create, ImageList_Destroy, InitCommonControlsEx, SetScrollInfo, CDDS_ITEMPREPAINT,
+    CDDS_PREPAINT, CDDS_SUBITEM, CDRF_DODEFAULT, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW,
+    CDRF_NOTIFYSUBITEMDRAW, ICC_LISTVIEW_CLASSES, ILC_COLOR32, INITCOMMONCONTROLSEX, LVCFMT_LEFT,
+    LVCF_FMT, LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVIS_SELECTED,
+    LVM_DELETEALLITEMS, LVM_GETITEMCOUNT, LVM_GETITEMSTATE, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW,
+    LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST, LVM_SETITEMSTATE,
+    LVM_SETITEMTEXTW, LVNI_SELECTED, LVSIL_SMALL, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT,
+    LVS_REPORT, LVS_SHOWSELALWAYS, NMHDR, NMLVCUSTOMDRAW, NM_CUSTOMDRAW, NM_DBLCLK, NM_RCLICK,
 };
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST,
     OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    VK_CONTROL,
 };
 use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
@@ -41,14 +43,18 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetClientRect, GetCursorPos, GetMessageW, GetParent, GetSystemMetrics,
     GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW, LoadCursorW, LoadIconW, MessageBoxW,
     MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow,
-    ShowWindow, TrackPopupMenu, TranslateMessage, CS_HREDRAW, CS_VREDRAW, ES_AUTOHSCROLL, IDCANCEL,
-    IDC_ARROW, IDC_HAND, IDI_APPLICATION, IDOK, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_OK,
-    MB_RIGHT, MB_RTLREADING, MB_YESNO, MF_SEPARATOR, MF_STRING, MSG, SM_CXSCREEN, SM_CYSCREEN,
-    SW_HIDE, SW_RESTORE, SW_SHOW, TPM_LEFTALIGN, TPM_TOPALIGN, WM_APP, WM_CLOSE, WM_COMMAND,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_RBUTTONUP, WM_SETFONT, WM_SIZE, WNDCLASSW, WS_BORDER,
-    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_DLGMODALFRAME, WS_EX_LAYOUTRTL, WS_EX_TOPMOST,
-    WS_OVERLAPPED, WS_OVERLAPPEDWINDOW, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    ShowWindow, TrackPopupMenu, TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
+    CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW,
+    ES_AUTOHSCROLL, IDCANCEL, IDC_ARROW, IDC_HAND, IDI_APPLICATION, IDOK, IDYES, MB_ICONERROR,
+    MB_ICONWARNING, MB_OK, MB_RIGHT, MB_RTLREADING, MB_YESNO, MF_CHECKED, MF_SEPARATOR,
+    MF_STRING, MF_UNCHECKED, MSG,
+    SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBTRACK, SB_VERT, SCROLLINFO, SIF_PAGE,
+    SIF_POS, SIF_RANGE, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_RESTORE, SW_SHOW, TPM_LEFTALIGN,
+    TPM_TOPALIGN, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NOTIFY,
+    WM_PAINT, WM_RBUTTONUP, WM_SETFONT, WM_SIZE, WM_VSCROLL, WNDCLASSW, WS_BORDER, WS_CAPTION,
+    WS_CHILD, WS_CLIPCHILDREN, WS_EX_DLGMODALFRAME, WS_EX_LAYOUTRTL, WS_EX_TOPMOST, WS_OVERLAPPED,
+    WS_OVERLAPPEDWINDOW, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 pub const MAIN_CLASS_NAME: &str = "TeacherHelperRustTeacherMain";
@@ -58,6 +64,7 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_REFRESH_UI: u32 = WM_APP + 1;
 const WM_TRAY: u32 = WM_APP + 2;
 const WM_BALLOON: u32 = WM_APP + 4;
+const WM_THUMB_UPDATED: u32 = WM_APP + 5;
 
 pub const CMD_LOCK: usize = 2001;
 pub const CMD_UNLOCK: usize = 2002;
@@ -72,6 +79,14 @@ pub const CMD_RESTART: usize = 2010;
 pub const CMD_PASSWORD: usize = 2011;
 pub const CMD_LOCK_TEXT: usize = 2012;
 pub const CMD_REMOVE_OFFLINE: usize = 2013;
+pub const CMD_WATCH_CONTROL: usize = 2014;
+pub const CMD_TOGGLE_VIEW: usize = 2015;
+pub const CMD_SHARE_SETTINGS: usize = 2016;
+pub const CMD_STUDENT_FILES_MENU: usize = 2017;
+pub const CMD_TOGGLE_STUDENT_FILES: usize = 2018;
+pub const CMD_OPEN_STUDENT_FILES: usize = 2019;
+pub const CMD_STUDENT_FILES_MAX_MB: usize = 2020;
+pub const CMD_CLEAR_SENT_FILES: usize = 2021;
 
 const CMD_TRAY_SHOW: usize = 2901;
 const CMD_TRAY_LOCK_ALL: usize = 2902;
@@ -461,7 +476,10 @@ pub struct UiSnapshot {
 
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static LIST_HWND: AtomicIsize = AtomicIsize::new(0);
+static GRID_HWND: AtomicIsize = AtomicIsize::new(0);
 static SHARE_BTN_HWND: AtomicIsize = AtomicIsize::new(0);
+static VIEW_BTN_HWND: AtomicIsize = AtomicIsize::new(0);
+static GRID_MODE: AtomicBool = AtomicBool::new(false);
 static TRAY_ICON_H: AtomicIsize = AtomicIsize::new(0);
 static TRAY_HINT_SHOWN: AtomicBool = AtomicBool::new(false);
 static FONT_NORMAL_H: AtomicIsize = AtomicIsize::new(0);
@@ -470,6 +488,104 @@ static FONT_TITLE_H: AtomicIsize = AtomicIsize::new(0);
 static FONT_SMALL_H: AtomicIsize = AtomicIsize::new(0);
 
 static PENDING_BALLOON: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+struct ThumbBmp {
+    hbm: isize,
+    w: i32,
+    h: i32,
+}
+
+fn thumb_cache() -> &'static Mutex<HashMap<String, ThumbBmp>> {
+    static MAP: OnceLock<Mutex<HashMap<String, ThumbBmp>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+struct GridState {
+    selected: HashSet<String>,
+    scroll_y: i32,
+    content_h: i32,
+}
+
+fn grid_state() -> &'static Mutex<GridState> {
+    static ST: OnceLock<Mutex<GridState>> = OnceLock::new();
+    ST.get_or_init(|| {
+        Mutex::new(GridState {
+            selected: HashSet::new(),
+            scroll_y: 0,
+            content_h: 0,
+        })
+    })
+}
+
+pub fn update_thumbnail(student_id: &str, jpeg_b64: &str) {
+    let Some((hbm, w, h)) = thumbs::decode_jpeg_b64_to_hbitmap(jpeg_b64) else {
+        return;
+    };
+    let old = thumb_cache()
+        .lock()
+        .unwrap()
+        .insert(student_id.to_string(), ThumbBmp { hbm, w, h });
+    if let Some(prev) = old {
+        if prev.hbm != 0 {
+            unsafe {
+                DeleteObject(prev.hbm);
+            }
+        }
+    }
+    let hwnd = MAIN_HWND.load(Ordering::Relaxed);
+    if hwnd != 0 && GRID_MODE.load(Ordering::Relaxed) {
+        unsafe {
+            PostMessageW(hwnd as HWND, WM_THUMB_UPDATED, 0, 0);
+        }
+    }
+}
+
+static ALLOW_STUDENT_FILES: AtomicBool = AtomicBool::new(true);
+
+pub fn set_allow_student_files(allow: bool) {
+    ALLOW_STUDENT_FILES.store(allow, Ordering::Relaxed);
+}
+
+pub fn play_notify_sound() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBeep(u_type: u32) -> i32;
+    }
+    unsafe {
+        MessageBeep(0x00000040); // MB_ICONASTERISK
+    }
+}
+
+pub fn is_grid_mode() -> bool {
+    GRID_MODE.load(Ordering::Relaxed)
+}
+
+pub fn set_grid_mode(enabled: bool) {
+    GRID_MODE.store(enabled, Ordering::Relaxed);
+    unsafe {
+        let list = LIST_HWND.load(Ordering::Relaxed) as HWND;
+        let grid = GRID_HWND.load(Ordering::Relaxed) as HWND;
+        let btn = VIEW_BTN_HWND.load(Ordering::Relaxed) as HWND;
+        if enabled {
+            if list != 0 {
+                ShowWindow(list, SW_HIDE);
+            }
+            if grid != 0 {
+                ShowWindow(grid, SW_SHOW);
+                InvalidateRect(grid, std::ptr::null(), 0);
+            }
+            update_flat_btn(btn, "عرض الجدول", BtnStyle::Primary);
+        } else {
+            if grid != 0 {
+                ShowWindow(grid, SW_HIDE);
+            }
+            if list != 0 {
+                ShowWindow(list, SW_SHOW);
+            }
+            update_flat_btn(btn, "عرض الشبكة", BtnStyle::Neutral);
+        }
+    }
+}
 
 pub fn show_tray_balloon(title: &str, body: &str) {
     *PENDING_BALLOON.lock().unwrap() = Some((title.to_string(), body.to_string()));
@@ -616,8 +732,8 @@ where
         };
         RegisterClassW(&wc);
 
-        let w = 1180;
-        let h = 660;
+        let w = 1280;
+        let h = 680;
         let sx = GetSystemMetrics(SM_CXSCREEN);
         let sy = GetSystemMetrics(SM_CYSCREEN);
         let x = ((sx - w) / 2).max(0);
@@ -651,18 +767,21 @@ where
 
         // Modern flat rounded toolbar buttons
         let buttons: &[(usize, &str, i32, BtnStyle)] = &[
-            (CMD_SHARE_TOGGLE, "مشاركة الشاشة", 122, BtnStyle::Primary),
-            (CMD_LOCK, "قفل", 62, BtnStyle::WarningSoft),
-            (CMD_UNLOCK, "فتح", 62, BtnStyle::SuccessSoft),
-            (CMD_LOCK_TEXT, "نص القفل", 76, BtnStyle::Neutral),
-            (CMD_WATCH, "مراقبة", 72, BtnStyle::Neutral),
-            (CMD_SEND_FILE, "إرسال ملف", 86, BtnStyle::Neutral),
-            (CMD_RUN, "تشغيل", 68, BtnStyle::Neutral),
-            (CMD_CLEAN, "تنظيف", 68, BtnStyle::Neutral),
-            (CMD_CLEAR_HELP, "إنزال اليد", 80, BtnStyle::Neutral),
-            (CMD_PASSWORD, "كلمة السر", 82, BtnStyle::Neutral),
-            (CMD_RESTART, "إعادة تشغيل", 92, BtnStyle::DangerSoft),
-            (CMD_SHUTDOWN, "إيقاف", 64, BtnStyle::DangerSoft),
+            (CMD_SHARE_TOGGLE, "مشاركة الشاشة", 118, BtnStyle::Primary),
+            (CMD_SHARE_SETTINGS, "إعدادات البث", 86, BtnStyle::Neutral),
+            (CMD_TOGGLE_VIEW, "عرض الشبكة", 86, BtnStyle::Neutral),
+            (CMD_LOCK, "قفل", 54, BtnStyle::WarningSoft),
+            (CMD_UNLOCK, "فتح", 54, BtnStyle::SuccessSoft),
+            (CMD_LOCK_TEXT, "نص القفل", 70, BtnStyle::Neutral),
+            (CMD_WATCH, "مراقبة", 64, BtnStyle::Neutral),
+            (CMD_SEND_FILE, "إرسال ملف", 78, BtnStyle::Neutral),
+            (CMD_STUDENT_FILES_MENU, "ملفات التلاميذ", 98, BtnStyle::Neutral),
+            (CMD_RUN, "تشغيل", 62, BtnStyle::Neutral),
+            (CMD_CLEAN, "تنظيف", 62, BtnStyle::Neutral),
+            (CMD_CLEAR_HELP, "إنزال اليد", 74, BtnStyle::Neutral),
+            (CMD_PASSWORD, "كلمة السر", 74, BtnStyle::Neutral),
+            (CMD_RESTART, "إعادة تشغيل", 86, BtnStyle::DangerSoft),
+            (CMD_SHUTDOWN, "إيقاف", 58, BtnStyle::DangerSoft),
         ];
         let mut bx = CARD_PAD;
         let by = HEADER_H + (TOOLBAR_H - 34) / 2;
@@ -687,9 +806,30 @@ where
             );
             if id == CMD_SHARE_TOGGLE {
                 SHARE_BTN_HWND.store(btn as isize, Ordering::Relaxed);
+            } else if id == CMD_TOGGLE_VIEW {
+                VIEW_BTN_HWND.store(btn as isize, Ordering::Relaxed);
             }
             bx += bw + 6;
         }
+
+        // Register & create Thumbnails Grid view (initially hidden)
+        register_grid_class(hinst);
+        let grid_cls = to_wide("TeacherHelperThumbGrid");
+        let grid = CreateWindowExW(
+            0,
+            grid_cls.as_ptr(),
+            to_wide("").as_ptr(),
+            WS_CHILD | WS_VSCROLL,
+            CARD_PAD + 1,
+            HEADER_H + TOOLBAR_H + CARD_PAD + 1,
+            w - (CARD_PAD + 1) * 2,
+            h - HEADER_H - TOOLBAR_H - FOOTER_H - CARD_PAD * 2 - 2,
+            hwnd,
+            3002,
+            hinst,
+            std::ptr::null(),
+        );
+        GRID_HWND.store(grid as isize, Ordering::Relaxed);
 
         // Student ListView (Report mode, borderless inside painted card)
         let list = CreateWindowExW(
@@ -755,6 +895,11 @@ where
         }
 
         tray_remove(hwnd);
+        for (_, tb) in thumb_cache().lock().unwrap().drain() {
+            if tb.hbm != 0 {
+                DeleteObject(tb.hbm);
+            }
+        }
         if row_img_list != 0 {
             ImageList_Destroy(row_img_list);
         }
@@ -781,17 +926,17 @@ unsafe fn layout_children(hwnd: HWND) {
     let cw = (rc.right - rc.left).max(260);
     let ch = (rc.bottom - rc.top).max(220);
     let list = LIST_HWND.load(Ordering::Relaxed) as HWND;
+    let grid = GRID_HWND.load(Ordering::Relaxed) as HWND;
     let card_top = HEADER_H + TOOLBAR_H + CARD_PAD;
     let card_bottom = (ch - FOOTER_H - CARD_PAD).max(card_top + 80);
+    let w = (cw - CARD_PAD * 2 - 2).max(100);
+    let h = (card_bottom - card_top - 2).max(60);
     if list != 0 {
-        MoveWindow(
-            list,
-            CARD_PAD + 1,
-            card_top + 1,
-            (cw - CARD_PAD * 2 - 2).max(100),
-            (card_bottom - card_top - 2).max(60),
-            1,
-        );
+        MoveWindow(list, CARD_PAD + 1, card_top + 1, w, h, 1);
+    }
+    if grid != 0 {
+        MoveWindow(grid, CARD_PAD + 1, card_top + 1, w, h, 1);
+        update_grid_scrollbar(grid);
     }
 }
 
@@ -969,6 +1114,19 @@ unsafe fn fill_solid(hdc: HDC, l: i32, t: i32, r: i32, b: i32, color: COLORREF) 
 }
 
 unsafe fn selected_ids() -> Vec<String> {
+    if GRID_MODE.load(Ordering::Relaxed) {
+        let gs = grid_state().lock().unwrap();
+        let row_ids = GLOBALS
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|g| g.row_ids.clone())
+            .unwrap_or_default();
+        return row_ids
+            .into_iter()
+            .filter(|id| gs.selected.contains(id))
+            .collect();
+    }
     let list = LIST_HWND.load(Ordering::Relaxed) as HWND;
     if list == 0 {
         return Vec::new();
@@ -1079,6 +1237,11 @@ unsafe fn refresh_list() {
         tray_update_tip(main_hwnd, &tip);
         InvalidateRect(main_hwnd, std::ptr::null(), 0);
     }
+    let grid = GRID_HWND.load(Ordering::Relaxed) as HWND;
+    if grid != 0 && GRID_MODE.load(Ordering::Relaxed) {
+        update_grid_scrollbar(grid);
+        InvalidateRect(grid, std::ptr::null(), 0);
+    }
 }
 
 unsafe fn set_subitems(list: HWND, row: i32, r: &RowSnapshot) {
@@ -1125,13 +1288,14 @@ unsafe fn handle_listview_customdraw(lparam: LPARAM) -> LRESULT {
         let alt = (row % 2) == 1;
         let base_bg = if alt { COL_ROW_ALT } else { COL_WHITE };
 
-        let row_status = GLOBALS
+        let row_snap = GLOBALS
             .lock()
             .unwrap()
             .as_ref()
             .and_then(|g| g.snapshot.rows.get(row))
-            .map(|r| r.status.clone())
+            .map(|r| (r.status.clone(), r.note.clone()))
             .unwrap_or_default();
+        let (row_status, row_note) = row_snap;
 
         let is_offline = row_status == "غير متصل";
         let bold_font = FONT_BOLD_H.load(Ordering::Relaxed) as HFONT;
@@ -1145,6 +1309,18 @@ unsafe fn handle_listview_customdraw(lparam: LPARAM) -> LRESULT {
                 SelectObject(cd.nmcd.hdc, bold_font);
             } else if normal_font != 0 {
                 SelectObject(cd.nmcd.hdc, normal_font);
+            }
+        } else if sub == 5 && row_note.starts_with('✓') {
+            cd.clrText = rgb(21, 128, 61);
+            cd.clrTextBk = rgb(220, 252, 231);
+            if bold_font != 0 {
+                SelectObject(cd.nmcd.hdc, bold_font);
+            }
+        } else if sub == 5 && row_note.starts_with('⏳') {
+            cd.clrText = rgb(180, 83, 9);
+            cd.clrTextBk = rgb(254, 243, 199);
+            if bold_font != 0 {
+                SelectObject(cd.nmcd.hdc, bold_font);
             }
         } else if sub == 0 {
             cd.clrText = if is_offline { COL_TEXT_MUTED } else { COL_TEXT_PRIMARY };
@@ -1167,6 +1343,23 @@ unsafe fn handle_listview_customdraw(lparam: LPARAM) -> LRESULT {
 }
 
 unsafe fn select_all_rows() {
+    if GRID_MODE.load(Ordering::Relaxed) {
+        let row_ids = GLOBALS
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|g| g.row_ids.clone())
+            .unwrap_or_default();
+        {
+            let mut gs = grid_state().lock().unwrap();
+            gs.selected = row_ids.into_iter().collect();
+        }
+        let grid = GRID_HWND.load(Ordering::Relaxed) as HWND;
+        if grid != 0 {
+            InvalidateRect(grid, std::ptr::null(), 0);
+        }
+        return;
+    }
     let list = LIST_HWND.load(Ordering::Relaxed) as HWND;
     if list == 0 {
         return;
@@ -1189,7 +1382,9 @@ unsafe fn show_context_menu(hwnd: HWND) {
     AppendMenuW(menu, MF_STRING, CMD_LOCK_TEXT, to_wide("تغيير نص القفل...").as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     AppendMenuW(menu, MF_STRING, CMD_WATCH, to_wide("مراقبة الشاشة").as_ptr());
+    AppendMenuW(menu, MF_STRING, CMD_WATCH_CONTROL, to_wide("مراقبة مع تحكم عن بُعد").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_SEND_FILE, to_wide("إرسال ملف...").as_ptr());
+    AppendMenuW(menu, MF_STRING, CMD_OPEN_STUDENT_FILES, to_wide("فتح مجلد ملفات التلاميذ").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_RUN, to_wide("تشغيل رابط / برنامج...").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_CLEAN, to_wide("تنظيف سطح المكتب").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_CLEAR_HELP, to_wide("إنزال يد المساعدة").as_ptr());
@@ -1200,6 +1395,42 @@ unsafe fn show_context_menu(hwnd: HWND) {
     AppendMenuW(menu, MF_STRING, CMD_RESTART, to_wide("إعادة التشغيل").as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_SHUTDOWN, to_wide("إيقاف التشغيل").as_ptr());
 
+    let mut pt = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut pt);
+    SetForegroundWindow(hwnd);
+    TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, hwnd, std::ptr::null());
+    DestroyMenu(menu);
+}
+
+unsafe fn show_student_files_menu(hwnd: HWND) {
+    let allowed = ALLOW_STUDENT_FILES.load(Ordering::Relaxed);
+    let menu = CreatePopupMenu();
+    AppendMenuW(
+        menu,
+        MF_STRING | if allowed { MF_CHECKED } else { MF_UNCHECKED },
+        CMD_TOGGLE_STUDENT_FILES,
+        to_wide("السماح للتلاميذ بإرسال الملفات").as_ptr(),
+    );
+    AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+    AppendMenuW(
+        menu,
+        MF_STRING,
+        CMD_OPEN_STUDENT_FILES,
+        to_wide("فتح مجلد ملفات التلاميذ").as_ptr(),
+    );
+    AppendMenuW(
+        menu,
+        MF_STRING,
+        CMD_STUDENT_FILES_MAX_MB,
+        to_wide("الحد الأقصى لحجم الإرسال...").as_ptr(),
+    );
+    AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+    AppendMenuW(
+        menu,
+        MF_STRING,
+        CMD_CLEAR_SENT_FILES,
+        to_wide("مسح علامات الإرسال (حصة جديدة)").as_ptr(),
+    );
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
     SetForegroundWindow(hwnd);
@@ -1261,6 +1492,13 @@ unsafe extern "system" fn main_wnd_proc(
             }
             0
         }
+        WM_THUMB_UPDATED => {
+            let grid = GRID_HWND.load(Ordering::Relaxed) as HWND;
+            if grid != 0 && GRID_MODE.load(Ordering::Relaxed) {
+                InvalidateRect(grid, std::ptr::null(), 0);
+            }
+            0
+        }
         WM_TRAY => {
             let ev = (lparam & 0xFFFF) as u32;
             if ev == WM_LBUTTONUP || ev == WM_LBUTTONDBLCLK {
@@ -1309,7 +1547,11 @@ unsafe extern "system" fn main_wnd_proc(
                     select_all_rows();
                     return 0;
                 }
-                _ if (CMD_LOCK..=CMD_REMOVE_OFFLINE).contains(&id) => {
+                CMD_STUDENT_FILES_MENU => {
+                    show_student_files_menu(hwnd);
+                    return 0;
+                }
+                _ if (CMD_LOCK..=CMD_CLEAR_SENT_FILES).contains(&id) => {
                     let sel = selected_ids();
                     let cb = GLOBALS.lock().unwrap().as_ref().and_then(|g| g.on_action.clone());
                     if let Some(cb) = cb {
@@ -1656,6 +1898,754 @@ unsafe extern "system" fn prompt_wnd_proc(
         }
         WM_CLOSE => {
             if let Some(ref mut st) = *PROMPT_STATE.lock().unwrap() {
+                st.accepted = false;
+                st.done = true;
+            }
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Live Student Thumbnails Grid View (TeacherHelperThumbGrid)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const GRID_CARD_W: i32 = 246;
+const GRID_CARD_H: i32 = 196;
+const GRID_GAP: i32 = 14;
+const GRID_PAD: i32 = 14;
+
+unsafe fn register_grid_class(hinst: isize) {
+    static REG: AtomicBool = AtomicBool::new(false);
+    if REG.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let cls = to_wide("TeacherHelperThumbGrid");
+    let wc = WNDCLASSW {
+        style: CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS,
+        lpfnWndProc: Some(grid_wnd_proc),
+        hInstance: hinst,
+        hCursor: LoadCursorW(0, IDC_ARROW),
+        lpszClassName: cls.as_ptr(),
+        ..std::mem::zeroed()
+    };
+    RegisterClassW(&wc);
+}
+
+fn grid_cols(view_w: i32) -> i32 {
+    let usable = (view_w - GRID_PAD * 2 + GRID_GAP).max(GRID_CARD_W + GRID_GAP);
+    (usable / (GRID_CARD_W + GRID_GAP)).max(1)
+}
+
+unsafe fn update_grid_scrollbar(hwnd: HWND) {
+    let mut rc: RECT = std::mem::zeroed();
+    GetClientRect(hwnd, &mut rc);
+    let cw = (rc.right - rc.left).max(1);
+    let ch = (rc.bottom - rc.top).max(1);
+    let count = GLOBALS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|g| g.snapshot.rows.len() as i32)
+        .unwrap_or(0);
+    let cols = grid_cols(cw);
+    let rows = (count + cols - 1) / cols;
+    let content_h = if rows > 0 {
+        GRID_PAD * 2 + rows * GRID_CARD_H + (rows - 1) * GRID_GAP
+    } else {
+        ch
+    };
+    let max_scroll = (content_h - ch).max(0);
+    let scroll_y = {
+        let mut gs = grid_state().lock().unwrap();
+        gs.content_h = content_h;
+        gs.scroll_y = gs.scroll_y.clamp(0, max_scroll);
+        gs.scroll_y
+    };
+    let si = SCROLLINFO {
+        cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+        nMin: 0,
+        nMax: (content_h - 1).max(0),
+        nPage: ch as u32,
+        nPos: scroll_y,
+        nTrackPos: 0,
+    };
+    SetScrollInfo(hwnd, SB_VERT as i32, &si, 1);
+}
+
+fn hit_test_grid(view_w: i32, px: i32, py: i32, scroll_y: i32, count: usize) -> Option<usize> {
+    let cols = grid_cols(view_w);
+    let step_x = GRID_CARD_W + GRID_GAP;
+    let step_y = GRID_CARD_H + GRID_GAP;
+    let y = py + scroll_y - GRID_PAD;
+    let x = px - GRID_PAD;
+    if x < 0 || y < 0 {
+        return None;
+    }
+    let col = x / step_x;
+    let row = y / step_y;
+    if col >= cols {
+        return None;
+    }
+    let in_x = x % step_x;
+    let in_y = y % step_y;
+    if in_x > GRID_CARD_W || in_y > GRID_CARD_H {
+        return None;
+    }
+    let idx = (row * cols + col) as usize;
+    if idx < count {
+        Some(idx)
+    } else {
+        None
+    }
+}
+
+unsafe extern "system" fn grid_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_ERASEBKGND => 1,
+        WM_SIZE => {
+            update_grid_scrollbar(hwnd);
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
+        WM_VSCROLL => {
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            let ch = (rc.bottom - rc.top).max(1);
+            let code = (wparam & 0xFFFF) as u32;
+            let pos = ((wparam >> 16) & 0xFFFF) as i32;
+            {
+                let mut gs = grid_state().lock().unwrap();
+                let max_s = (gs.content_h - ch).max(0);
+                let next = match code {
+                    c if c == SB_LINEUP as u32 => gs.scroll_y - 36,
+                    c if c == SB_LINEDOWN as u32 => gs.scroll_y + 36,
+                    c if c == SB_PAGEUP as u32 => gs.scroll_y - ch,
+                    c if c == SB_PAGEDOWN as u32 => gs.scroll_y + ch,
+                    c if c == SB_THUMBTRACK as u32 => pos,
+                    _ => gs.scroll_y,
+                };
+                gs.scroll_y = next.clamp(0, max_s);
+            }
+            update_grid_scrollbar(hwnd);
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) as u16) as i16 as i32;
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            let ch = (rc.bottom - rc.top).max(1);
+            {
+                let mut gs = grid_state().lock().unwrap();
+                let max_s = (gs.content_h - ch).max(0);
+                gs.scroll_y = (gs.scroll_y - (delta / 2)).clamp(0, max_s);
+            }
+            update_grid_scrollbar(hwnd);
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
+        WM_LBUTTONDOWN => {
+            let px = (lparam as i32) as i16 as i32;
+            let py = ((lparam >> 16) as i32) as i16 as i32;
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            let cw = (rc.right - rc.left).max(1);
+            let row_ids = GLOBALS
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|g| g.row_ids.clone())
+                .unwrap_or_default();
+            let ctrl = (GetKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0;
+            {
+                let mut gs = grid_state().lock().unwrap();
+                if let Some(idx) = hit_test_grid(cw, px, py, gs.scroll_y, row_ids.len()) {
+                    let id = row_ids[idx].clone();
+                    if ctrl {
+                        if !gs.selected.remove(&id) {
+                            gs.selected.insert(id);
+                        }
+                    } else {
+                        gs.selected.clear();
+                        gs.selected.insert(id);
+                    }
+                } else if !ctrl {
+                    gs.selected.clear();
+                }
+            }
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
+        WM_LBUTTONDBLCLK => {
+            let px = (lparam as i32) as i16 as i32;
+            let py = ((lparam >> 16) as i32) as i16 as i32;
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            let cw = (rc.right - rc.left).max(1);
+            let row_ids = GLOBALS
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|g| g.row_ids.clone())
+                .unwrap_or_default();
+            let hit = {
+                let gs = grid_state().lock().unwrap();
+                hit_test_grid(cw, px, py, gs.scroll_y, row_ids.len()).map(|i| row_ids[i].clone())
+            };
+            if let Some(id) = hit {
+                let cb = GLOBALS.lock().unwrap().as_ref().and_then(|g| g.on_action.clone());
+                if let Some(cb) = cb {
+                    cb(CMD_WATCH, vec![id]);
+                }
+            }
+            0
+        }
+        WM_RBUTTONUP => {
+            let px = (lparam as i32) as i16 as i32;
+            let py = ((lparam >> 16) as i32) as i16 as i32;
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            let cw = (rc.right - rc.left).max(1);
+            let row_ids = GLOBALS
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|g| g.row_ids.clone())
+                .unwrap_or_default();
+            {
+                let mut gs = grid_state().lock().unwrap();
+                if let Some(idx) = hit_test_grid(cw, px, py, gs.scroll_y, row_ids.len()) {
+                    let id = row_ids[idx].clone();
+                    if !gs.selected.contains(&id) {
+                        gs.selected.clear();
+                        gs.selected.insert(id);
+                    }
+                }
+            }
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            let parent = GetParent(hwnd);
+            if parent != 0 {
+                show_context_menu(parent);
+            }
+            0
+        }
+        WM_PAINT => {
+            paint_grid_window(hwnd);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+unsafe fn paint_grid_window(hwnd: HWND) {
+    let mut ps: PAINTSTRUCT = std::mem::zeroed();
+    let hdc = BeginPaint(hwnd, &mut ps);
+    let mut rc: RECT = std::mem::zeroed();
+    GetClientRect(hwnd, &mut rc);
+    let cw = (rc.right - rc.left).max(1);
+    let ch = (rc.bottom - rc.top).max(1);
+
+    let mem_dc = CreateCompatibleDC(hdc);
+    let mem_bmp = CreateCompatibleBitmap(hdc, cw, ch);
+    let old_bmp = SelectObject(mem_dc, mem_bmp);
+
+    fill_solid(mem_dc, 0, 0, cw, ch, COL_APP_BG);
+
+    let rows = GLOBALS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|g| g.snapshot.rows.clone())
+        .unwrap_or_default();
+    let (selected, scroll_y) = {
+        let gs = grid_state().lock().unwrap();
+        (gs.selected.clone(), gs.scroll_y)
+    };
+
+    let font_bold = FONT_BOLD_H.load(Ordering::Relaxed) as HFONT;
+    let font_small = FONT_SMALL_H.load(Ordering::Relaxed) as HFONT;
+    let old_f = if font_bold != 0 { SelectObject(mem_dc, font_bold) } else { 0 };
+    SetBkMode(mem_dc, TRANSPARENT as i32);
+
+    if rows.is_empty() {
+        SetTextColor(mem_dc, COL_TEXT_MUTED);
+        let mut empty_rc = rc;
+        let mut txt = to_wide("لا يوجد تلاميذ متصلون حالياً — بانتظار الاتصال...");
+        DrawTextW(
+            mem_dc,
+            txt.as_mut_ptr(),
+            (txt.len().saturating_sub(1)) as i32,
+            &mut empty_rc,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_RTLREADING,
+        );
+    } else {
+        let cols = grid_cols(cw);
+        let step_x = GRID_CARD_W + GRID_GAP;
+        let step_y = GRID_CARD_H + GRID_GAP;
+        let thumbs = thumb_cache().lock().unwrap();
+        let src_dc = CreateCompatibleDC(mem_dc);
+        SetStretchBltMode(mem_dc, HALFTONE as i32);
+
+        for (i, r) in rows.iter().enumerate() {
+            let col = (i as i32) % cols;
+            let row = (i as i32) / cols;
+            let cx = GRID_PAD + col * step_x;
+            let cy = GRID_PAD + row * step_y - scroll_y;
+            if cy + GRID_CARD_H < 0 || cy > ch {
+                continue;
+            }
+
+            let is_sel = selected.contains(&r.id);
+            let is_help = r.status.contains("المساعدة");
+            let is_offline = r.status == "غير متصل";
+
+            let border_col = if is_help {
+                rgb(190, 18, 60)
+            } else if is_sel {
+                rgb(37, 137, 200)
+            } else {
+                COL_CARD_BORDER
+            };
+            let border_w = if is_sel || is_help { 2 } else { 1 };
+            let card_bg = if is_sel { rgb(240, 249, 255) } else { COL_WHITE };
+
+            let br = CreateSolidBrush(card_bg);
+            let pen = CreatePen(PS_SOLID as i32, border_w, border_col);
+            let ob = SelectObject(mem_dc, br);
+            let op = SelectObject(mem_dc, pen);
+            RoundRect(mem_dc, cx, cy, cx + GRID_CARD_W, cy + GRID_CARD_H, 10, 10);
+            SelectObject(mem_dc, ob);
+            SelectObject(mem_dc, op);
+            DeleteObject(br);
+            DeleteObject(pen);
+
+            // Thumbnail area (230 x 130)
+            let tx = cx + 8;
+            let ty = cy + 8;
+            let tw = GRID_CARD_W - 16;
+            let th = 130;
+            fill_solid(mem_dc, tx, ty, tx + tw, ty + th, rgb(15, 23, 42));
+
+            if let Some(tb) = thumbs.get(&r.id) {
+                if tb.hbm != 0 && !is_offline {
+                    let old_src = SelectObject(src_dc, tb.hbm);
+                    StretchBlt(mem_dc, tx, ty, tw, th, src_dc, 0, 0, tb.w, tb.h, SRCCOPY);
+                    SelectObject(src_dc, old_src);
+                } else {
+                    if font_small != 0 {
+                        SelectObject(mem_dc, font_small);
+                    }
+                    SetTextColor(mem_dc, COL_TEXT_MUTED);
+                    let mut p_rc = RECT { left: tx, top: ty, right: tx + tw, bottom: ty + th };
+                    let mut p_txt = to_wide("غير متصل");
+                    DrawTextW(
+                        mem_dc,
+                        p_txt.as_mut_ptr(),
+                        (p_txt.len().saturating_sub(1)) as i32,
+                        &mut p_rc,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_RTLREADING,
+                    );
+                }
+            } else {
+                if font_small != 0 {
+                    SelectObject(mem_dc, font_small);
+                }
+                SetTextColor(mem_dc, COL_TEXT_MUTED);
+                let mut p_rc = RECT { left: tx, top: ty, right: tx + tw, bottom: ty + th };
+                let label = if is_offline { "غير متصل" } else { "بانتظار الصورة..." };
+                let mut p_txt = to_wide(label);
+                DrawTextW(
+                    mem_dc,
+                    p_txt.as_mut_ptr(),
+                    (p_txt.len().saturating_sub(1)) as i32,
+                    &mut p_rc,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_RTLREADING,
+                );
+            }
+
+            // Card footer: PC Name + User
+            if font_bold != 0 {
+                SelectObject(mem_dc, font_bold);
+            }
+            SetTextColor(mem_dc, if is_offline { COL_TEXT_MUTED } else { COL_TEXT_PRIMARY });
+            let mut name_rc = RECT {
+                left: cx + 10,
+                top: ty + th + 6,
+                right: cx + GRID_CARD_W - 10,
+                bottom: ty + th + 26,
+            };
+            let title_str = if r.user.is_empty() {
+                r.pc_name.clone()
+            } else {
+                format!("{}  ({})", r.pc_name, r.user)
+            };
+            let mut name_w = to_wide(&title_str);
+            DrawTextW(
+                mem_dc,
+                name_w.as_mut_ptr(),
+                (name_w.len().saturating_sub(1)) as i32,
+                &mut name_rc,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_RTLREADING | DT_END_ELLIPSIS,
+            );
+
+            // Status pill
+            let (s_fg, s_bg) = status_colors(&r.status, false);
+            let pill_rc = RECT {
+                left: cx + 10,
+                top: ty + th + 30,
+                right: cx + GRID_CARD_W - 10,
+                bottom: cy + GRID_CARD_H - 8,
+            };
+            let pbr = CreateSolidBrush(s_bg);
+            let ppen = CreatePen(PS_SOLID as i32, 1, s_bg);
+            let ob2 = SelectObject(mem_dc, pbr);
+            let op2 = SelectObject(mem_dc, ppen);
+            RoundRect(mem_dc, pill_rc.left, pill_rc.top, pill_rc.right, pill_rc.bottom, 6, 6);
+            SelectObject(mem_dc, ob2);
+            SelectObject(mem_dc, op2);
+            DeleteObject(pbr);
+            DeleteObject(ppen);
+
+            if font_small != 0 {
+                SelectObject(mem_dc, font_small);
+            }
+            SetTextColor(mem_dc, s_fg);
+            let mut st_rc = pill_rc;
+            let mut st_w = to_wide(&r.status);
+            DrawTextW(
+                mem_dc,
+                st_w.as_mut_ptr(),
+                (st_w.len().saturating_sub(1)) as i32,
+                &mut st_rc,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_RTLREADING | DT_END_ELLIPSIS,
+            );
+        }
+
+        DeleteDC(src_dc);
+    }
+
+    if old_f != 0 {
+        SelectObject(mem_dc, old_f);
+    }
+
+    BitBlt(hdc, 0, 0, cw, ch, mem_dc, 0, 0, SRCCOPY);
+    SelectObject(mem_dc, old_bmp);
+    DeleteObject(mem_bmp);
+    DeleteDC(mem_dc);
+    EndPaint(hwnd, &ps);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Share Quality Settings Modal Dialog
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy)]
+pub struct ShareQualitySettings {
+    pub fps: i32,
+    pub max_height: i32,
+    pub bitrate_kbps: i32,
+    pub force_unicast: bool,
+}
+
+struct ShareDlgState {
+    done: bool,
+    accepted: bool,
+    cb_res: HWND,
+    cb_fps: HWND,
+    cb_br: HWND,
+    chk_uni: HWND,
+    bg_brush: HBRUSH,
+    result: ShareQualitySettings,
+}
+
+static SHARE_DLG_OPEN: AtomicBool = AtomicBool::new(false);
+static SHARE_DLG_STATE: Mutex<Option<ShareDlgState>> = Mutex::new(None);
+
+const RES_VALS: &[i32] = &[720, 900, 1080];
+const RES_LABELS: &[&str] = &["720p (خفيف)", "900p (متوسط)", "1080p (دقة كاملة)"];
+const FPS_VALS: &[i32] = &[10, 15, 24, 30];
+const FPS_LABELS: &[&str] = &["10 إطار/ثا", "15 إطار/ثا (موصى به)", "24 إطار/ثا", "30 إطار/ثا"];
+const BR_VALS: &[i32] = &[1200, 2500, 4000, 6000];
+const BR_LABELS: &[&str] = &[
+    "1200 kbps (شبكة ضعيفة)",
+    "2500 kbps (متوازن)",
+    "4000 kbps (عالي)",
+    "6000 kbps (فائق)",
+];
+
+pub fn prompt_share_settings(cur: ShareQualitySettings) -> Option<ShareQualitySettings> {
+    if SHARE_DLG_OPEN.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let res = unsafe { run_share_settings_dialog(cur) };
+    SHARE_DLG_OPEN.store(false, Ordering::SeqCst);
+    res
+}
+
+unsafe fn populate_combo(cb: HWND, labels: &[&str], vals: &[i32], current: i32) {
+    for &lbl in labels {
+        let w = to_wide(lbl);
+        SendMessageW(cb, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
+    }
+    let idx = vals
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, &v)| (v - current).abs())
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    SendMessageW(cb, CB_SETCURSEL, idx, 0);
+}
+
+unsafe fn run_share_settings_dialog(cur: ShareQualitySettings) -> Option<ShareQualitySettings> {
+    let hinst = GetModuleHandleW(std::ptr::null());
+    let bg_brush = CreateSolidBrush(COL_WHITE);
+    let cls = to_wide("TeacherHelperShareSettingsDlg");
+    let wc = WNDCLASSW {
+        lpfnWndProc: Some(share_dlg_proc),
+        hInstance: hinst,
+        hCursor: LoadCursorW(0, IDC_ARROW),
+        hbrBackground: bg_brush,
+        lpszClassName: cls.as_ptr(),
+        ..std::mem::zeroed()
+    };
+    RegisterClassW(&wc);
+
+    let dw = 420;
+    let dh = 310;
+    let sx = GetSystemMetrics(SM_CXSCREEN);
+    let sy = GetSystemMetrics(SM_CYSCREEN);
+    let dlg = CreateWindowExW(
+        WS_EX_DLGMODALFRAME | WS_EX_TOPMOST | WS_EX_LAYOUTRTL,
+        cls.as_ptr(),
+        to_wide("إعدادات جودة مشاركة الشاشة").as_ptr(),
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+        ((sx - dw) / 2).max(0),
+        ((sy - dh) / 2).max(0),
+        dw,
+        dh,
+        MAIN_HWND.load(Ordering::Relaxed) as HWND,
+        0,
+        hinst,
+        std::ptr::null(),
+    );
+    if dlg == 0 {
+        DeleteObject(bg_brush);
+        return None;
+    }
+
+    let font = make_font(-14, FW_NORMAL as i32);
+    let font_bold = make_font(-14, FW_SEMIBOLD as i32);
+
+    let make_lbl = |text: &str, y: i32| {
+        let h = CreateWindowExW(
+            0,
+            to_wide("STATIC").as_ptr(),
+            to_wide(text).as_ptr(),
+            WS_CHILD | WS_VISIBLE,
+            20,
+            y,
+            135,
+            26,
+            dlg,
+            0,
+            hinst,
+            std::ptr::null(),
+        );
+        apply_font(h, font);
+    };
+    let make_cb = |y: i32, id: isize| {
+        let h = CreateWindowExW(
+            0,
+            to_wide("COMBOBOX").as_ptr(),
+            to_wide("").as_ptr(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (CBS_DROPDOWNLIST as u32),
+            162,
+            y - 2,
+            220,
+            160,
+            dlg,
+            id,
+            hinst,
+            std::ptr::null(),
+        );
+        apply_font(h, font);
+        h
+    };
+
+    make_lbl("الدقة القصوى:", 24);
+    let cb_res = make_cb(24, 101);
+    populate_combo(cb_res, RES_LABELS, RES_VALS, cur.max_height);
+
+    make_lbl("معدل الإطارات:", 68);
+    let cb_fps = make_cb(68, 102);
+    populate_combo(cb_fps, FPS_LABELS, FPS_VALS, cur.fps);
+
+    make_lbl("معدل البت:", 112);
+    let cb_br = make_cb(112, 103);
+    populate_combo(cb_br, BR_LABELS, BR_VALS, cur.bitrate_kbps);
+
+    let chk_uni = CreateWindowExW(
+        0,
+        to_wide("BUTTON").as_ptr(),
+        to_wide("إجبار البث الأحادي (Unicast TCP) بدل الجماعي").as_ptr(),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_AUTOCHECKBOX as u32),
+        20,
+        160,
+        362,
+        26,
+        dlg,
+        104,
+        hinst,
+        std::ptr::null(),
+    );
+    apply_font(chk_uni, font);
+    SendMessageW(chk_uni, BM_SETCHECK, if cur.force_unicast { 1 } else { 0 }, 0);
+
+    create_flat_btn(
+        dlg,
+        hinst,
+        IDOK as usize,
+        "حفظ",
+        BtnStyle::Primary,
+        COL_WHITE,
+        font_bold,
+        20,
+        214,
+        104,
+        34,
+    );
+    create_flat_btn(
+        dlg,
+        hinst,
+        IDCANCEL as usize,
+        "إلغاء",
+        BtnStyle::Neutral,
+        COL_WHITE,
+        font,
+        134,
+        214,
+        104,
+        34,
+    );
+
+    *SHARE_DLG_STATE.lock().unwrap() = Some(ShareDlgState {
+        done: false,
+        accepted: false,
+        cb_res,
+        cb_fps,
+        cb_br,
+        chk_uni,
+        bg_brush,
+        result: cur,
+    });
+
+    ShowWindow(dlg, SW_SHOW);
+    SetForegroundWindow(dlg);
+
+    let mut msg: MSG = std::mem::zeroed();
+    loop {
+        if SHARE_DLG_STATE.lock().unwrap().as_ref().map(|s| s.done).unwrap_or(true) {
+            break;
+        }
+        let r = GetMessageW(&mut msg, 0, 0, 0);
+        if r <= 0 {
+            if r == 0 {
+                PostQuitMessage(msg.wParam as i32);
+            }
+            break;
+        }
+        if msg.message == 0x0100 && msg.wParam == 0x1B {
+            SendMessageW(dlg, WM_COMMAND, IDCANCEL as WPARAM, 0);
+            continue;
+        }
+        if IsDialogMessageW(dlg, &msg) == 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+
+    DestroyWindow(dlg);
+    if font != 0 {
+        DeleteObject(font);
+    }
+    if font_bold != 0 {
+        DeleteObject(font_bold);
+    }
+
+    match SHARE_DLG_STATE.lock().unwrap().take() {
+        Some(s) => {
+            if s.bg_brush != 0 {
+                DeleteObject(s.bg_brush);
+            }
+            if s.accepted {
+                Some(s.result)
+            } else {
+                None
+            }
+        }
+        None => {
+            DeleteObject(bg_brush);
+            None
+        }
+    }
+}
+
+unsafe extern "system" fn share_dlg_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_CTLCOLORSTATIC => {
+            let hdc = wparam as HDC;
+            SetTextColor(hdc, COL_TEXT_PRIMARY);
+            SetBkColor(hdc, COL_WHITE);
+            let br = SHARE_DLG_STATE
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|s| s.bg_brush)
+                .unwrap_or(0);
+            br as LRESULT
+        }
+        WM_COMMAND => {
+            let id = (wparam & 0xFFFF) as i32;
+            if id == IDOK {
+                if let Some(ref mut st) = *SHARE_DLG_STATE.lock().unwrap() {
+                    let i_res = SendMessageW(st.cb_res, CB_GETCURSEL, 0, 0) as usize;
+                    let i_fps = SendMessageW(st.cb_fps, CB_GETCURSEL, 0, 0) as usize;
+                    let i_br = SendMessageW(st.cb_br, CB_GETCURSEL, 0, 0) as usize;
+                    let uni = SendMessageW(st.chk_uni, BM_GETCHECK, 0, 0) != 0;
+                    st.result = ShareQualitySettings {
+                        max_height: *RES_VALS.get(i_res).unwrap_or(&1080),
+                        fps: *FPS_VALS.get(i_fps).unwrap_or(&15),
+                        bitrate_kbps: *BR_VALS.get(i_br).unwrap_or(&2500),
+                        force_unicast: uni,
+                    };
+                    st.accepted = true;
+                    st.done = true;
+                }
+                return 0;
+            } else if id == IDCANCEL {
+                if let Some(ref mut st) = *SHARE_DLG_STATE.lock().unwrap() {
+                    st.accepted = false;
+                    st.done = true;
+                }
+                return 0;
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_CLOSE => {
+            if let Some(ref mut st) = *SHARE_DLG_STATE.lock().unwrap() {
                 st.accepted = false;
                 st.done = true;
             }

@@ -44,11 +44,14 @@ impl MsgType {
     pub const POINTER: &'static str = "pointer";
     pub const INPUT: &'static str = "input";
     pub const HELP_REQUEST: &'static str = "help";
+    pub const STUDENT_FILE_ACK: &'static str = "studentFileAck";
+    pub const STUDENT_FILE_DONE: &'static str = "studentFileDone";
 
     // Student -> teacher
     pub const STATUS: &'static str = "status";
     pub const RESULT: &'static str = "result";
     pub const FILE_PROGRESS: &'static str = "fileProgress";
+    pub const STUDENT_FILE_SEND: &'static str = "studentFileSend";
     pub const THUMBNAIL: &'static str = "thumbnail";
     pub const ACTIVITY: &'static str = "activity";
 }
@@ -289,6 +292,41 @@ pub struct FileProgressPayload {
     pub done: bool,
     pub error: Option<String>,
     pub existed: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StudentFileSendPayload {
+    pub id: String,
+    pub files: Vec<OfferedFile>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StudentFileAckPayload {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub accepted: bool,
+    #[serde(default)]
+    pub token: String,
+    #[serde(default = "default_files_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StudentFileDonePayload {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub saved_count: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

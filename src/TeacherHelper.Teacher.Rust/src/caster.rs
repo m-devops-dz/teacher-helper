@@ -47,7 +47,12 @@ impl ScreenCaster {
         self.inner.lock().map(|g| g.running).unwrap_or(false)
     }
 
-    pub fn start(&self) -> Result<(String, i32, i32), String> {
+    pub fn start(
+        &self,
+        fps: i32,
+        max_height: i32,
+        bitrate_kbps: i32,
+    ) -> Result<(String, i32, i32), String> {
         self.stop();
         let ffmpeg_exe = exe_dir().join("ffmpeg.exe");
         if !ffmpeg_exe.exists() {
@@ -56,21 +61,29 @@ impl ScreenCaster {
 
         self.ensure_relay_listener();
 
+        let fps = fps.clamp(5, 30);
+        let max_height = max_height.clamp(480, 1080);
+        let bitrate_kbps = bitrate_kbps.clamp(500, 8000);
+        let gop = (fps * 2).to_string();
+        let fps_s = fps.to_string();
+        let maxrate = format!("{bitrate_kbps}k");
+        let bufsize = format!("{}k", bitrate_kbps * 2);
+
         let (sw, sh) = primary_screen_size();
         let token = crypto::new_nonce();
         let stop = Arc::new(AtomicBool::new(false));
 
-        let vf = if sh <= 1080 {
+        let vf = if sh <= max_height {
             "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p".to_string()
         } else {
-            "scale=-2:1080:flags=bicubic,format=yuv420p".to_string()
+            format!("scale=-2:{max_height}:flags=bicubic,format=yuv420p")
         };
 
         let mut cmd = Command::new(&ffmpeg_exe);
         cmd.args([
             "-hide_banner", "-loglevel", "error",
             "-f", "gdigrab",
-            "-framerate", "15",
+            "-framerate", &fps_s,
             "-draw_mouse", "1",
             "-offset_x", "0", "-offset_y", "0",
             "-video_size", &format!("{sw}x{sh}"),
@@ -80,10 +93,10 @@ impl ScreenCaster {
             "-preset", "ultrafast",
             "-tune", "zerolatency",
             "-sc_threshold", "0",
-            "-g", "30",
+            "-g", &gop,
             "-crf", "23",
-            "-maxrate", "2500k",
-            "-bufsize", "5000k",
+            "-maxrate", &maxrate,
+            "-bufsize", &bufsize,
             "-an",
             "-f", "mpegts",
             "-muxdelay", "0",
@@ -106,7 +119,9 @@ impl ScreenCaster {
             g.stop_flag = Some(stop.clone());
         }
 
-        log_info(&format!("ScreenCaster started ({sw}x{sh} @15fps)"));
+        log_info(&format!(
+            "ScreenCaster started ({sw}x{sh} @{fps}fps maxH={max_height} {bitrate_kbps}kbps)"
+        ));
 
         // Open one multicast sender UDP socket per active IPv4 adapter
         let group: Ipv4Addr = Defaults::MULTICAST_GROUP.parse().unwrap();

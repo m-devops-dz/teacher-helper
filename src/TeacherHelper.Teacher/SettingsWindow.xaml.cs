@@ -62,6 +62,13 @@ public partial class SettingsWindow : Window
         IdleMinutes.SelectedItem = TeacherSettings.IdleChoices.Contains(_s.IdleMinutes) ? _s.IdleMinutes : 3;
         UpdateWifiButton();
 
+        AllowStudentFiles.IsChecked = _s.AllowStudentFiles;
+        StudentFilesFolder.Text = _s.StudentFilesFolder;
+        var maxChoices = new object[] { 25, 50, 100, 250, 500, 1024, "بدون حد" };
+        StudentFilesMaxMb.ItemsSource = maxChoices;
+        StudentFilesMaxMb.SelectedItem = _s.StudentFilesMaxMb <= 0 ? (object)"بدون حد"
+            : new[] { 25, 50, 100, 250, 500, 1024 }.Contains(_s.StudentFilesMaxMb) ? _s.StudentFilesMaxMb : 100;
+
         ClassPassword.Text = _s.ClassPassword;
         _previousPassword = _s.ClassPassword;
         TeacherName.Text = _s.TeacherName;
@@ -76,6 +83,14 @@ public partial class SettingsWindow : Window
         WifiButton.Content = _s.AllowedSsids.Count == 0
             ? "شبكات الواي فاي المسموحة (غير مفعّل)..."
             : $"شبكات الواي فاي المسموحة: {string.Join("، ", _s.AllowedSsids)}...";
+
+    void BrowseStudentFiles_Click(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "مجلد حفظ ملفات التلاميذ" };
+        if (Directory.Exists(_s.EffectiveStudentFilesFolder)) dlg.SelectedPath = _s.EffectiveStudentFilesFolder;
+        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+            StudentFilesFolder.Text = dlg.SelectedPath;
+    }
 
     void Wifi_Click(object sender, RoutedEventArgs e)
     {
@@ -224,6 +239,9 @@ public partial class SettingsWindow : Window
         _s.WakeOnStart = WakeOnStart.IsChecked == true;
         bool idleChanged = _s.IdleMinutes != (int)IdleMinutes.SelectedItem;
         _s.IdleMinutes = (int)IdleMinutes.SelectedItem;
+        _s.AllowStudentFiles = AllowStudentFiles.IsChecked == true;
+        _s.StudentFilesFolder = StudentFilesFolder.Text.Trim();
+        _s.StudentFilesMaxMb = StudentFilesMaxMb.SelectedItem is int mb ? mb : 0;
         _s.ClassPassword = ClassPassword.Text.Trim();
         _s.TeacherName = string.IsNullOrWhiteSpace(TeacherName.Text) ? Environment.MachineName : TeacherName.Text.Trim();
         Autostart.Set(StartWithWindows.IsChecked == true);

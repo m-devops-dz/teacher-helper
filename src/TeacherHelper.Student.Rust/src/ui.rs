@@ -19,10 +19,14 @@ use windows_sys::Win32::Graphics::Gdi::{
     HBRUSH, HDC, HMONITOR, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST,
+    OPENFILENAMEW,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
@@ -50,6 +54,7 @@ const TIMER_REASSERT: usize = 1;
 const MENU_HELP: usize = 1001;
 const MENU_EXIT: usize = 1002;
 const MENU_PASSWORD_FIX: usize = 1003;
+const MENU_SEND_FILE: usize = 1004;
 
 const LLKHF_INJECTED: u32 = 0x10;
 const LLMHF_INJECTED: u32 = 0x01;
@@ -71,6 +76,7 @@ pub enum UiCommand {
     ShareCursorShape(CursorShapePayload),
     ShareCursor(ShareCursorPayload),
     RaiseShareCursor,
+    ShowBalloon { title: String, body: String },
 }
 
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -118,6 +124,7 @@ struct UiState {
     share_cur_last_h: i32,
     cursor_shapes: HashMap<String, CursorShape>,
     on_help_toggle: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_send_file: Option<Arc<dyn Fn() + Send + Sync>>,
     on_password_fix: Option<Arc<dyn Fn() + Send + Sync>>,
     on_exit_request: Option<Arc<dyn Fn() + Send + Sync>>,
 }
@@ -137,9 +144,10 @@ pub fn post_ui(cmd: UiCommand) {
     }
 }
 
-pub fn run_ui_loop<H, P, E>(on_help_toggle: H, on_password_fix: P, on_exit_request: E)
+pub fn run_ui_loop<H, S, P, E>(on_help_toggle: H, on_send_file: S, on_password_fix: P, on_exit_request: E)
 where
     H: Fn() + Send + Sync + 'static,
+    S: Fn() + Send + Sync + 'static,
     P: Fn() + Send + Sync + 'static,
     E: Fn() + Send + Sync + 'static,
 {
@@ -166,6 +174,7 @@ where
         share_cur_last_h: 0,
         cursor_shapes: HashMap::new(),
         on_help_toggle: Some(Arc::new(on_help_toggle)),
+        on_send_file: Some(Arc::new(on_send_file)),
         on_password_fix: Some(Arc::new(on_password_fix)),
         on_exit_request: Some(Arc::new(on_exit_request)),
     });
@@ -507,6 +516,9 @@ unsafe fn process_commands() {
                     );
                 }
             }
+            UiCommand::ShowBalloon { title, body } => {
+                tray_balloon(main_hwnd, &title, &body);
+            }
         }
     }
 }
@@ -550,6 +562,11 @@ unsafe extern "system" fn main_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
                 let cb = UI_STATE.lock().unwrap().as_ref().and_then(|s| s.on_help_toggle.clone());
                 if let Some(cb) = cb {
                     cb();
+                }
+            } else if id == MENU_SEND_FILE {
+                let cb = UI_STATE.lock().unwrap().as_ref().and_then(|s| s.on_send_file.clone());
+                if let Some(cb) = cb {
+                    std::thread::spawn(move || cb());
                 }
             } else if id == MENU_PASSWORD_FIX {
                 let cb = UI_STATE.lock().unwrap().as_ref().and_then(|s| s.on_password_fix.clone());
@@ -1112,6 +1129,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     let menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&status).as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+    AppendMenuW(menu, MF_STRING, MENU_SEND_FILE, to_wide("إرسال ملف إلى الأستاذ...").as_ptr());
     let help_label = if help_raised {
         "إلغاء طلب المساعدة"
     } else {
@@ -1225,6 +1243,67 @@ unsafe fn tray_update(hwnd: HWND, status: &str, connected: bool, help_raised: bo
 unsafe fn tray_remove(hwnd: HWND) {
     let nid = make_nid(hwnd, "");
     Shell_NotifyIconW(NIM_DELETE, &nid);
+}
+
+unsafe fn tray_balloon(hwnd: HWND, title: &str, body: &str) {
+    if hwnd == 0 {
+        return;
+    }
+    let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+    nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    nid.hWnd = hwnd;
+    nid.uID = 1;
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_INFO;
+    let tw: Vec<u16> = title.encode_utf16().take(63).collect();
+    for (i, &c) in tw.iter().enumerate() {
+        nid.szInfoTitle[i] = c;
+    }
+    let bw: Vec<u16> = body.encode_utf16().take(255).collect();
+    for (i, &c) in bw.iter().enumerate() {
+        nid.szInfo[i] = c;
+    }
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+pub fn pick_files() -> Vec<String> {
+    let mut buf = vec![0u16; 32 * 1024];
+    let filter = to_wide("كل الملفات (*.*)\0*.*\0");
+    let title = to_wide("إرسال ملفات إلى الأستاذ");
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = 0;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+
+    if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
+        return Vec::new();
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    let mut start = 0usize;
+    while start < buf.len() {
+        let end = buf[start..].iter().position(|&c| c == 0).unwrap_or(0);
+        if end == 0 {
+            break;
+        }
+        parts.push(String::from_utf16_lossy(&buf[start..start + end]));
+        start += end + 1;
+    }
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    if parts.len() == 1 {
+        return vec![parts[0].clone()];
+    }
+    let dir = std::path::PathBuf::from(&parts[0]);
+    parts[1..]
+        .iter()
+        .map(|name| dir.join(name).to_string_lossy().to_string())
+        .collect()
 }
 
 fn make_nid(hwnd: HWND, status: &str) -> NOTIFYICONDATAW {

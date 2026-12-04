@@ -61,6 +61,7 @@ public partial class MainWindow : Window
                 await _ctl.PowerAsync(pcs, PowerAction.Restart);
         }));
         _ctl.SeatQuestionAsked += q => { _seatQuestions.Enqueue(q); Dispatcher.BeginInvoke(new Action(AskSeats)); };
+        _ctl.StudentFilesReceived += OnStudentFilesReceived;
         RefreshClassBox();
         ApplyView();
         ContentRendered += (_, _) =>
@@ -236,6 +237,57 @@ public partial class MainWindow : Window
             Dialogs.Warn("تعذر إرسال الملفات: " + ex.Message);
         }
     }
+
+    string? _lastReceivedDir;
+
+    void OnStudentFilesReceived(StudentItem item, string dir, List<string> saved)
+    {
+        _lastReceivedDir = dir;
+        var names = string.Join("، ", saved.Take(3).Select(System.IO.Path.GetFileName));
+        if (saved.Count > 3) names += $" (+{saved.Count - 3})";
+        FilesBannerText.Text = $"استُلم {saved.Count} ملف من {item.DisplayName}: {names}";
+        FilesBanner.Visibility = Visibility.Visible;
+        try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+    }
+
+    void OpenBannerFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(_lastReceivedDir) && System.IO.Directory.Exists(_lastReceivedDir))
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{_lastReceivedDir}\"") { UseShellExecute = true });
+        else
+            _ctl.OpenStudentFilesFolder();
+    }
+
+    void CloseFilesBanner_Click(object sender, RoutedEventArgs e) =>
+        FilesBanner.Visibility = Visibility.Collapsed;
+
+    void StudentFiles_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, PlacementTarget = (UIElement)sender };
+        var toggle = new MenuItem
+        {
+            Header = "السماح للتلاميذ بإرسال الملفات",
+            IsCheckable = true,
+            IsChecked = _ctl.AllowStudentFiles,
+        };
+        toggle.Click += (_, _) => _ctl.AllowStudentFiles = toggle.IsChecked;
+        menu.Items.Add(toggle);
+        menu.Items.Add(new Separator());
+        var open = new MenuItem { Header = "فتح مجلد ملفات التلاميذ" };
+        open.Click += (_, _) => _ctl.OpenStudentFilesFolder();
+        menu.Items.Add(open);
+        var clear = new MenuItem { Header = "مسح علامات الإرسال (حصة جديدة)", IsEnabled = _ctl.AnyStudentSentFiles };
+        clear.Click += (_, _) =>
+        {
+            _ctl.ClearAllSentFiles();
+            FilesBanner.Visibility = Visibility.Collapsed;
+        };
+        menu.Items.Add(clear);
+        menu.IsOpen = true;
+    }
+
+    void OpenStudentFiles_Click(object sender, RoutedEventArgs e) =>
+        _ctl.OpenStudentFilesFolder(StudentList.SelectedItem as StudentItem);
 
     async Task SendFilesAsync(IEnumerable<string>? files)
     {

@@ -10,7 +10,7 @@ use crate::config::{log_error, log_info};
 use crate::crypto;
 use crate::protocol::{
     ActivityPayload, ChallengePayload, Envelope, FileProgressPayload, HelloPayload, HelpPayload,
-    MsgType, Ports, ResultPayload, StudentState,
+    MsgType, Ports, ResultPayload, StudentFileSendPayload, StudentState, ThumbnailPayload,
 };
 
 const MAX_FRAME: usize = 32 * 1024 * 1024;
@@ -97,6 +97,14 @@ pub enum ServerEvent {
     FileProgress {
         id: String,
         progress: FileProgressPayload,
+    },
+    Thumbnail {
+        id: String,
+        jpeg_b64: String,
+    },
+    StudentFileSend {
+        id: String,
+        req: StudentFileSendPayload,
     },
 }
 
@@ -284,6 +292,24 @@ where
                         id: student_id.clone(),
                         progress,
                     });
+                }
+            }
+            MsgType::STUDENT_FILE_SEND => {
+                if let Ok(req) = msg.data::<StudentFileSendPayload>() {
+                    on_event(ServerEvent::StudentFileSend {
+                        id: student_id.clone(),
+                        req,
+                    });
+                }
+            }
+            MsgType::THUMBNAIL => {
+                if let Ok(thumb) = msg.data::<ThumbnailPayload>() {
+                    if !thumb.data.is_empty() {
+                        on_event(ServerEvent::Thumbnail {
+                            id: student_id.clone(),
+                            jpeg_b64: thumb.data,
+                        });
+                    }
                 }
             }
             _ => {}

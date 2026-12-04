@@ -88,6 +88,15 @@ public partial class App : Application
         {
             if (args.PropertyName == nameof(TeacherController.CountText)) _tray.SetStatus(controller.CountText);
         };
+        controller.StudentFilesReceived += (item, dir, saved) =>
+        {
+            var names = string.Join("، ", saved.Take(3).Select(Path.GetFileName));
+            if (saved.Count > 3) names += $" (+{saved.Count - 3})";
+            _tray.ShowBalloon($"ملفات من {item.DisplayName}:\n{names}", () =>
+            {
+                try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true }); } catch { }
+            });
+        };
         _tray.SetStatus(controller.CountText);
         SessionEnding += (_, _) =>
         {

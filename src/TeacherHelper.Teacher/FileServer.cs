@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -7,17 +8,14 @@ using TeacherHelper.Shared;
 namespace TeacherHelper.Teacher;
 
 /// <summary>
-/// Serves the files sent to students. Each PC downloads straight from the teacher over TCP: on Wi-Fi a unicast
-/// copy travels at the student's full link speed, while multicast is sent at the slowest basic rate and needs its
-/// own repair protocol, so for 15 PCs plain TCP is as fast and much more robust (resume after a drop).
-/// Only a few PCs are served at a time: they finish one after another instead of all at the very end,
-/// and the teacher's disk and the access point are not overloaded.
+/// Serves the files sent to students and receives files uploaded by students over TCP (<see cref="Ports.Files"/>).
 /// </summary>
 sealed class FileServer
 {
     const int Slots = 4;
 
     readonly ConcurrentDictionary<string, Transfer> _transfers = new();
+    readonly ConcurrentDictionary<string, UploadSession> _uploads = new();
     readonly SemaphoreSlim _slots = new(Slots, Slots);
     TcpListener? _listener;
 
@@ -25,6 +23,24 @@ sealed class FileServer
     {
         public string Token = "";
         public List<string> Paths = new();
+    }
+
+    sealed class UploadSession
+    {
+        public string Id = "";
+        public string Token = "";
+        public string TargetDir = "";
+        public List<OfferedFile> Files = new();
+        public bool[] Started = new bool[0];
+        public bool[] Done = new bool[0];
+        public long[] ReceivedPerFile = new long[0];
+        public List<string> Saved = new();
+        public long TotalBytes;
+        public DateTime LastProgress = DateTime.MinValue;
+        public bool Finished;
+        public Action<int>? OnProgress;
+        public Action<bool, string?, List<string>>? OnDone;
+        public readonly object Gate = new();
     }
 
     /// <summary>
@@ -48,6 +64,29 @@ sealed class FileServer
                 Name = Path.GetFileName(p), Size = new FileInfo(p).Length, Sha256 = hashes?[i],
             }).ToList(),
         };
+    }
+
+    /// <summary>Registers an expected upload from a student and returns its per-transfer token.</summary>
+    public string AcceptUpload(string id, string targetDir, List<OfferedFile> files,
+        Action<int>? onProgress, Action<bool, string?, List<string>>? onDone)
+    {
+        EnsureListening();
+        var token = Crypto.NewNonce();
+        var session = new UploadSession
+        {
+            Id = id,
+            Token = token,
+            TargetDir = targetDir,
+            Files = files,
+            Started = new bool[files.Count],
+            Done = new bool[files.Count],
+            ReceivedPerFile = new long[files.Count],
+            TotalBytes = Math.Max(1, files.Sum(f => Math.Max(0, f.Size))),
+            OnProgress = onProgress,
+            OnDone = onDone,
+        };
+        _uploads[id] = session;
+        return token;
     }
 
     void EnsureListening()
@@ -81,11 +120,20 @@ sealed class FileServer
             try
             {
                 tcp.SendBufferSize = 256 * 1024;
+                tcp.ReceiveBufferSize = 256 * 1024;
                 var stream = tcp.GetStream();
-                var lines = await ReadLinesAsync(stream, 4).ConfigureAwait(false);
-                if (!_transfers.TryGetValue(lines[0], out var transfer) || !Crypto.SameText(lines[1], transfer.Token)
-                    || !int.TryParse(lines[2], out int index) || index < 0 || index >= transfer.Paths.Count
-                    || !long.TryParse(lines[3], out long offset) || offset < 0)
+                var first = await ReadLineAsync(stream).ConfigureAwait(false);
+                if (first == "UPLOAD")
+                {
+                    await ReceiveUploadAsync(stream).ConfigureAwait(false);
+                    return;
+                }
+
+                var rest = await ReadLinesAsync(stream, 3).ConfigureAwait(false);
+                var id = first;
+                if (!_transfers.TryGetValue(id, out var transfer) || !Crypto.SameText(rest[0], transfer.Token)
+                    || !int.TryParse(rest[1], out int index) || index < 0 || index >= transfer.Paths.Count
+                    || !long.TryParse(rest[2], out long offset) || offset < 0)
                 {
                     await stream.WriteAsync(BitConverter.GetBytes(-1L), 0, 8).ConfigureAwait(false);
                     return;
@@ -108,29 +156,180 @@ sealed class FileServer
             }
             catch (Exception ex)
             {
-                Log.Info($"File download by {tcp.Client?.RemoteEndPoint} ended: {ex.Message}");
+                Log.Info($"File transfer with {tcp.Client?.RemoteEndPoint} ended: {ex.Message}");
             }
+        }
+    }
+
+    async Task ReceiveUploadAsync(NetworkStream stream)
+    {
+        var lines = await ReadLinesAsync(stream, 4).ConfigureAwait(false);
+        var id = lines[0];
+        var token = lines[1];
+        if (!_uploads.TryGetValue(id, out var session) || !Crypto.SameText(token, session.Token)
+            || !int.TryParse(lines[2], out int index) || index < 0 || index >= session.Files.Count
+            || !long.TryParse(lines[3], out long size) || size < 0 || size != session.Files[index].Size)
+        {
+            await stream.WriteAsync(BitConverter.GetBytes(-1L), 0, 8).ConfigureAwait(false);
+            return;
+        }
+
+        var expected = session.Files[index];
+        bool alreadyBusy;
+        lock (session.Gate)
+        {
+            alreadyBusy = session.Finished || session.Started[index] || session.Done[index];
+            if (!alreadyBusy) session.Started[index] = true;
+        }
+        if (alreadyBusy)
+        {
+            await stream.WriteAsync(BitConverter.GetBytes(-1L), 0, 8).ConfigureAwait(false);
+            return;
+        }
+
+        string? partPath = null;
+        try
+        {
+            Directory.CreateDirectory(session.TargetDir);
+            var safeName = SafeName(expected.Name);
+            CheckFreeSpace(session.TargetDir, size, safeName);
+            var shortId = id.Substring(0, Math.Min(8, id.Length));
+            partPath = Path.Combine(session.TargetDir, $".{safeName}.{shortId}.{index}.part");
+
+            var buffer = new byte[1 << 16];
+            long remaining = size;
+            using (var fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+            {
+                File.SetAttributes(partPath, FileAttributes.Hidden);
+                while (remaining > 0)
+                {
+                    var readTask = stream.ReadAsync(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+                    if (await Task.WhenAny(readTask, Task.Delay(60000)).ConfigureAwait(false) != readTask)
+                        throw new IOException("انتهت مهلة استقبال الملف");
+                    int n = await readTask.ConfigureAwait(false);
+                    if (n == 0) throw new EndOfStreamException("انقطع الاتصال قبل اكتمال الملف");
+                    await fs.WriteAsync(buffer, 0, n).ConfigureAwait(false);
+                    remaining -= n;
+                    ReportUploadProgress(session, index, size - remaining);
+                }
+            }
+
+            if (!string.IsNullOrEmpty(expected.Sha256) && !Crypto.SameText(Crypto.FileSha256(partPath), expected.Sha256))
+                throw new InvalidDataException($"وصل «{safeName}» تالفاً");
+
+            File.SetAttributes(partPath, FileAttributes.Normal);
+            string finalPath;
+            bool allDone;
+            List<string>? savedSnapshot = null;
+            lock (session.Gate)
+            {
+                finalPath = FreeName(session.TargetDir, safeName);
+                File.Move(partPath, finalPath);
+                partPath = null;
+                session.Done[index] = true;
+                session.ReceivedPerFile[index] = size;
+                session.Saved.Add(finalPath);
+                allDone = session.Done.All(d => d);
+                if (allDone && !session.Finished)
+                {
+                    session.Finished = true;
+                    savedSnapshot = session.Saved.ToList();
+                    _uploads.TryRemove(id, out _);
+                }
+            }
+            Log.Info($"Received student upload {finalPath} ({size} bytes)");
+            await stream.WriteAsync(BitConverter.GetBytes(0L), 0, 8).ConfigureAwait(false);
+            if (allDone && savedSnapshot is not null)
+                session.OnDone?.Invoke(true, null, savedSnapshot);
+        }
+        catch (Exception ex)
+        {
+            if (partPath is not null) { try { File.Delete(partPath); } catch { } }
+            bool notify = false;
+            lock (session.Gate)
+            {
+                if (!session.Finished)
+                {
+                    session.Finished = true;
+                    notify = true;
+                    _uploads.TryRemove(id, out _);
+                }
+            }
+            try { await stream.WriteAsync(BitConverter.GetBytes(-1L), 0, 8).ConfigureAwait(false); } catch { }
+            if (notify) session.OnDone?.Invoke(false, ex.Message, new List<string>());
+        }
+    }
+
+    static void ReportUploadProgress(UploadSession session, int index, long received)
+    {
+        int? pct = null;
+        lock (session.Gate)
+        {
+            session.ReceivedPerFile[index] = received;
+            var now = DateTime.UtcNow;
+            if (now - session.LastProgress >= TimeSpan.FromMilliseconds(500))
+            {
+                session.LastProgress = now;
+                long sum = session.ReceivedPerFile.Sum();
+                pct = (int)Math.Min(100, sum * 100 / session.TotalBytes);
+            }
+        }
+        if (pct.HasValue) session.OnProgress?.Invoke(pct.Value);
+    }
+
+    static void CheckFreeSpace(string dir, long size, string name)
+    {
+        if (size <= 0) return;
+        try
+        {
+            var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dir)));
+            if (drive.AvailableFreeSpace < size)
+                throw new IOException($"لا توجد مساحة كافية على القرص {drive.Name} لحفظ «{name}»");
+        }
+        catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        {
+        }
+    }
+
+    static string SafeName(string name)
+    {
+        var n = Path.GetFileName(name ?? "");
+        foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');
+        return string.IsNullOrWhiteSpace(n) || n.Trim('.').Length == 0 ? "file" : n;
+    }
+
+    static string FreeName(string dir, string name)
+    {
+        var candidate = Path.Combine(dir, name);
+        if (!File.Exists(candidate)) return candidate;
+        var stem = Path.GetFileNameWithoutExtension(name);
+        var ext = Path.GetExtension(name);
+        for (int i = 2; ; i++)
+        {
+            candidate = Path.Combine(dir, $"{stem} ({i}){ext}");
+            if (!File.Exists(candidate)) return candidate;
+        }
+    }
+
+    static async Task<string> ReadLineAsync(Stream stream)
+    {
+        var line = new StringBuilder();
+        var one = new byte[1];
+        while (true)
+        {
+            var read = stream.ReadAsync(one, 0, 1);
+            if (await Task.WhenAny(read, Task.Delay(10000)).ConfigureAwait(false) != read || await read == 0)
+                throw new IOException("Incomplete request");
+            if (one[0] == (byte)'\n') return line.ToString();
+            if (line.Length < 200) line.Append((char)one[0]);
+            else throw new IOException("Request too long");
         }
     }
 
     static async Task<string[]> ReadLinesAsync(Stream stream, int count)
     {
         var lines = new string[count];
-        var line = new StringBuilder();
-        var one = new byte[1];
-        for (int i = 0; i < count;)
-        {
-            var read = stream.ReadAsync(one, 0, 1);
-            if (await Task.WhenAny(read, Task.Delay(10000)).ConfigureAwait(false) != read || await read == 0)
-                throw new IOException("Incomplete request");
-            if (one[0] == (byte)'\n')
-            {
-                lines[i++] = line.ToString();
-                line.Clear();
-            }
-            else if (line.Length < 200) line.Append((char)one[0]);
-            else throw new IOException("Request too long");
-        }
+        for (int i = 0; i < count; i++) lines[i] = await ReadLineAsync(stream).ConfigureAwait(false);
         return lines;
     }
 }
