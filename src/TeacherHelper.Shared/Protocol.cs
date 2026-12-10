@@ -125,6 +125,15 @@ public static class MsgType
     public const string StudentFileAck = "studentFileAck";
     public const string StudentFileDone = "studentFileDone";
 
+    /// <summary>
+    /// Handing out the quiz reports (PDF) in a later lesson (1.3.59+, <see cref="ResultsStartPayload"/>): the student
+    /// picks their class and name (<see cref="ResultsRequest"/>), the teacher answers with the file
+    /// (<see cref="ResultsFile"/>). <see cref="ResultsStop"/> closes the page. Older agents ignore all of them.
+    /// </summary>
+    public const string ResultsStart = "resultsStart";
+    public const string ResultsStop = "resultsStop";
+    public const string ResultsFile = "resultsFile";
+
     // Student -> teacher
     public const string Status = "status";
     public const string Result = "result";
@@ -147,6 +156,9 @@ public static class MsgType
 
     /// <summary>The tasks ticked on the to-do list (all of them, each time one changes, and after reconnecting).</summary>
     public const string TodoProgress = "todoProgress";
+
+    /// <summary>A student asks for their quiz report (<see cref="ResultsRequestPayload"/>).</summary>
+    public const string ResultsRequest = "resultsRequest";
 
     // Both ways: the student raises / lowers its hand, the teacher lowers it ("helped").
     public const string HelpRequest = "help";
@@ -868,6 +880,43 @@ public static class QuizNames
     }
 
     public static bool Same(string a, string b) => Normalize(a) == Normalize(b);
+
+    /// <summary>
+    /// Names close to what was typed although spelled differently ("بن على احمد" for "بن علي أحمد" is already the
+    /// same; "بلعلي احمد" for "بن علي أحمد" is close): letters changed, added or left out, counted on the normalized
+    /// names, at most one in five letters. Best first.
+    /// </summary>
+    public static List<string> Close(IEnumerable<string> names, string typed, int max = 6)
+    {
+        var t = Normalize(typed);
+        if (t.Length < 3) return new List<string>();
+        int limit = Math.Max(2, t.Length / 5);
+        return names
+            .Select(n => new { Name = n, D = Distance(Normalize(n), t) })
+            .Where(x => x.D <= limit)
+            .OrderBy(x => x.D)
+            .Take(max)
+            .Select(x => x.Name)
+            .ToList();
+    }
+
+    /// <summary>Letters to change, add or remove to turn one text into the other (Levenshtein).</summary>
+    public static int Distance(string a, string b)
+    {
+        var prev = new int[b.Length + 1];
+        var cur = new int[b.Length + 1];
+        for (int j = 0; j <= b.Length; j++) prev[j] = j;
+        for (int i = 1; i <= a.Length; i++)
+        {
+            cur[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+                cur[j] = Math.Min(Math.Min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+            var swap = prev; // no ValueTuple on net45
+            prev = cur;
+            cur = swap;
+        }
+        return prev[b.Length];
+    }
 }
 
 public sealed class QuizNamePayload
@@ -1072,6 +1121,57 @@ public sealed class RegisterNamesPayload
 {
     public string Id { get; set; } = "";
     public List<string> Names { get; set; } = new();
+}
+
+// ---------------------------------------------------------------- handing out the quiz reports
+
+/// <summary>
+/// Teacher -> student: show the "pick your class, type your name" page for the reports of one quiz. The names are
+/// those of the reports (a name the same twice in a class carries its date and PC, so each label is unique).
+/// </summary>
+public sealed class ResultsStartPayload
+{
+    /// <summary>First student program that shows the page.</summary>
+    public static readonly Version Since = new(1, 3, 59);
+
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public List<ResultsClass> Classes { get; set; } = new();
+}
+
+public sealed class ResultsClass
+{
+    public string Name { get; set; } = "";
+    public List<string> Names { get; set; } = new();
+}
+
+/// <summary>Teacher -> student (<see cref="MsgType.ResultsStop"/>): close the page; "" = whatever page is shown.</summary>
+public sealed class ResultsStopPayload
+{
+    public string Id { get; set; } = "";
+}
+
+/// <summary>Student -> teacher: the report of this name (a label of <see cref="ResultsClass.Names"/>).</summary>
+public sealed class ResultsRequestPayload
+{
+    public string Id { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+/// <summary>Teacher -> student: the report asked for, or why there is none.</summary>
+public sealed class ResultsFilePayload
+{
+    public string Id { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public string Name { get; set; } = "";
+
+    /// <summary>
+    /// The PDF ("الفصل الثالث - بن علي أحمد.pdf", 1–3 MB with pictures), downloaded from the file server like sent
+    /// files (resumes after a Wi-Fi drop, a few PCs at a time) to the desktop; null with <see cref="Error"/>.
+    /// </summary>
+    public FileOfferPayload? Offer { get; set; }
+    public string? Error { get; set; }
 }
 
 // ---------------------------------------------------------------- to-do list

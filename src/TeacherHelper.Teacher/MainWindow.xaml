@@ -464,6 +464,8 @@
                                           ToolTip="تسجيل حضور الفوج في بداية الحصة، وتغيير أماكن التلاميذ على الحواسيب" />
                         <local:ToolButton Content="اختبار" Icon="{StaticResource IconQuiz}" GlyphBrush="#8E44AD" Click="Quiz_Click"
                                           ToolTip="إنشاء اختبار (أسئلة متعددة الاختيارات) وإرساله ومتابعة الإجابات مباشرة" />
+                        <local:ToolButton Content="النتائج" Icon="{StaticResource IconCheck}" GlyphBrush="#8E44AD" Click="Results_Click"
+                                          ToolTip="توزيع تقارير اختبار سابق (PDF): يختار كل تلميذ قسمه واسمه فيُحفظ تقريره على سطح المكتب ويُفتح" />
                         <local:ToolButton Content="المهام" Icon="{StaticResource IconTodo}" GlyphBrush="#2E9E62" Click="Todo_Click"
                                           ToolTip="إرسال قائمة مهام (To-do) يضع عليها التلاميذ علامة عند الإنجاز، ومتابعة تقدمهم" />
                         <local:ToolButton Content="حماية" Icon="{StaticResource IconShield}" GlyphBrush="#1E5AA8" Click="Protect_Click"

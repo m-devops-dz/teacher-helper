@@ -431,16 +431,29 @@ public partial class QuizResultsWindow : Window
         var offline = _session.Rows.Count(r => !r.Submitted && !r.Pc.Online);
         var note = offline == 0 ? "" : $"\n\n{offline} حاسوب غير متصل الآن: ما أجاب عنه التلميذ يُضاف إلى النتائج والتقرير عند عودة الاتصال (خلال ساعتين).";
         if (!Dialogs.Confirm("إنهاء الاختبار وإغلاقه عند كل التلاميذ؟\n(يمكنك حفظ النتائج بعد ذلك)" + note)) return;
-        await StopAsync();
+        bool? discard = null;
+        if (_session.EndedEarly && _session.AnyHandedIn)
+        {
+            // Nobody handed in: discarded without asking. Someone did within two minutes: rare, the teacher decides.
+            discard = Dialogs.Confirm($"بدأ الاختبار منذ أقل من {QuizSession.MistakeTime.TotalMinutes:0} دقيقة.\n\n" +
+                                      "هل بدأته بالخطأ (اختبار أو نوع أو قسم خطأ)؟\nنعم: حذف هذه الجلسة وتقريرها (إلى سلة المهملات)\nلا: الاحتفاظ بها");
+        }
+        if (await StopAsync(discard))
+        {
+            Dialogs.Info("حُذفت هذه الجلسة القصيرة وتقريرها (في سلة المهملات): لن يستلم أي تلميذ تقريراً فارغاً منها.");
+            Close();
+        }
     }
 
-    async Task StopAsync()
+    /// <summary>Returns whether the session was discarded (started by mistake).</summary>
+    async Task<bool> StopAsync(bool? discard = null)
     {
         _stopped = true;
         StopButton.IsEnabled = false;
         UpdateFont();
-        if (_ctl.Quiz == _session) await _ctl.StopQuizAsync();
+        bool discarded = _ctl.Quiz == _session && await _ctl.StopQuizAsync(discard);
         UpdateSummary();
+        return discarded;
     }
 
     protected override async void OnClosing(CancelEventArgs e)

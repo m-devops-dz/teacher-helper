@@ -637,9 +637,24 @@ public sealed class QuizSession
         Id = id;
         StartedAt = startedAt;
         Waiting = waiting;
+        BeganAt = waiting ? null : startedAt;
         EndsAt = endsAt;
         Report = new QuizReport(this);
     }
+
+    /// <summary>When the questions showed (null: still waiting for the names).</summary>
+    public DateTime? BeganAt { get; private set; }
+
+    /// <summary>A quiz ended this soon after its questions showed was started by mistake (wrong quiz, kind or class).</summary>
+    public static readonly TimeSpan MistakeTime = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Ended before the questions were up <see cref="MistakeTime"/> (or never started): its report is not kept when
+    /// nobody handed in, so a student never gets an empty one besides the real one.
+    /// </summary>
+    public bool EndedEarly => BeganAt is not { } began || DateTime.Now - began < MistakeTime;
+
+    public bool AnyHandedIn => Rows.Any(r => r.Submitted);
 
     /// <summary>Names being typed; the questions and the clock wait for <see cref="Begin"/>.</summary>
     public bool Waiting { get; private set; }
@@ -649,6 +664,7 @@ public sealed class QuizSession
     {
         if (!Waiting) return;
         Waiting = false;
+        BeganAt = DateTime.Now;
         if (Quiz.DurationMinutes > 0) EndsAt = DateTime.UtcNow.AddMinutes(Quiz.DurationMinutes);
         foreach (var r in Rows) r.Waiting = false;
     }

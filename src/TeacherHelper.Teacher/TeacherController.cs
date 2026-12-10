@@ -649,6 +649,8 @@ public sealed class TeacherController : ObservableObject
             else await SendUpgradeAsync(item, upgrade);
         }
         if (RegisterId is not null && _registerTargets.Contains(item)) await SendRegisterAsync(item);
+        if (Results is { } results && results.Targets.Contains(item) && CanTakeResults(item))
+            await Send(item, MsgType.ResultsStart, results.Payload);
         _ = PreloadLockImageAsync(item);
 
         // The to-do list: given back after a reboot with what was ticked; an ended or replaced one closes.
@@ -778,6 +780,9 @@ public sealed class TeacherController : ObservableObject
                     break;
                 case MsgType.TodoProgress:
                     OnTodoProgress(item, env.Data<TodoProgressPayload>());
+                    break;
+                case MsgType.ResultsRequest:
+                    _ = OnResultsRequestAsync(item, env.Data<ResultsRequestPayload>());
                     break;
                 case MsgType.QuizName:
                     var name = env.Data<QuizNamePayload>();
@@ -1683,6 +1688,7 @@ public sealed class TeacherController : ObservableObject
 
     void OnFileProgress(StudentItem item, FileProgressPayload p)
     {
+        if (OnResultsProgress(item, p)) return;
         if (item.PendingUpgrade?.Offer.Id == p.Id)
         {
             if (p.Error is not null) EndUpgrade(item, "لم يُستلم التحديث: " + p.Error);
@@ -2594,6 +2600,122 @@ public sealed class TeacherController : ObservableObject
         return sent;
     }
 
+    // ---------------------------------------------------------------- handing out the quiz reports (later lesson)
+
+    /// <summary>The reports being handed out now (null: none). Started for one group, ended before the next.</summary>
+    public ResultsRun? Results { get; private set; }
+
+    /// <summary>A student took a report, or asked for a name that has none (UI thread).</summary>
+    public event Action? ResultsChanged;
+
+    public static bool CanTakeResults(StudentItem item) =>
+        Version.TryParse(item.Version ?? "", out var v) && v >= ResultsStartPayload.Since;
+
+    public const string NoResultsSupport = "لا يدعم توزيع النتائج: حدّث برنامج التلميذ";
+
+    /// <summary>Shows the "pick your class and name" page on the PCs; returns on how many it opened.</summary>
+    public async Task<int> StartResultsAsync(ResultsQuiz quiz, IReadOnlyList<StudentItem> targets)
+    {
+        if (Results is not null) await StopResultsAsync();
+        var run = new ResultsRun(quiz, targets);
+        Results = run;
+        var online = targets.Where(t => t.Online).ToList();
+        foreach (var t in online.Where(t => !CanTakeResults(t))) t.Note = NoResultsSupport;
+        var ready = online.Where(CanTakeResults).ToList();
+        foreach (var t in ready)
+        {
+            t.Note = null;
+            t.Progress = ResultsRun.WaitingText;
+        }
+        var sent = await Task.WhenAll(ready.Select(t => Send(t, MsgType.ResultsStart, run.Payload)));
+        int count = sent.Count(ok => ok);
+        Activity = $"توزيع نتائج «{quiz.Title}» على {count} حاسوب";
+        Log.Info($"Results of '{quiz.Title}' handed out: {quiz.Entries.Count} reports, page shown on {count} PCs");
+        ResultsChanged?.Invoke();
+        return count;
+    }
+
+    public async Task StopResultsAsync()
+    {
+        var run = Results;
+        if (run is null) return;
+        Results = null;
+        foreach (var t in run.Targets)
+        {
+            if (t.Progress is { } p && (p == ResultsRun.WaitingText || p.StartsWith(ResultsRun.ReceivedPrefix, StringComparison.Ordinal) || p.StartsWith("تحميل النتيجة", StringComparison.Ordinal))) t.Progress = null;
+            if (t.Note == NoResultsSupport || t.Note?.StartsWith(ResultsRun.MissingPrefix, StringComparison.Ordinal) == true) t.Note = null;
+        }
+        await Task.WhenAll(run.Targets.Where(t => t.Online && CanTakeResults(t))
+            .Select(t => Send(t, MsgType.ResultsStop, new ResultsStopPayload { Id = run.Id })));
+        Activity = $"انتهى توزيع النتائج: استلم {run.Received.Count} تلميذ";
+        Log.Info($"Results hand-out ended: {run.Received.Count} reports taken");
+        ResultsChanged?.Invoke();
+    }
+
+    async Task OnResultsRequestAsync(StudentItem item, ResultsRequestPayload request)
+    {
+        var reply = new ResultsFilePayload { Id = request.Id, ClassName = request.ClassName, Name = request.Name };
+        var run = Results;
+        var entry = run is not null && run.Id == request.Id ? run.Quiz.Find(request.ClassName, request.Name) : null;
+        if (run is null || run.Id != request.Id)
+            reply.Error = "انتهى توزيع النتائج.";
+        else if (entry is null || item.Session is null)
+        {
+            reply.Error = "لا يوجد تقرير بهذا الاسم. راجع الأستاذ.";
+            item.Note = ResultsRun.MissingPrefix + request.Name;
+            run.Missing.Add(new ResultsRun.Taken(item, request.ClassName, request.Name));
+        }
+        else
+        {
+            try
+            {
+                var hash = await Task.Run(() => Crypto.FileSha256(entry.Pdf));
+                var offer = _files.Offer(new[] { entry.Pdf }, FileDestination.Desktop, overwrite: true, new[] { hash });
+                offer.Files[0].Name = QuizStore.SafeName($"{run.Quiz.Title} - {entry.Name}", "report") + ".pdf";
+                reply.Offer = OfferFor(item.Session, offer);
+                run.Offers[offer.Id] = new ResultsRun.Taken(item, entry.ClassName, entry.Name);
+                item.Progress = "تحميل النتيجة...";
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Could not offer {entry.Pdf}", ex);
+                reply.Error = "تعذّرت قراءة التقرير عند الأستاذ. راجع الأستاذ.";
+                item.Note = ResultsRun.MissingPrefix + request.Name;
+            }
+        }
+        await Send(item, MsgType.ResultsFile, reply);
+        ResultsChanged?.Invoke();
+    }
+
+    /// <summary>The download of a report: progress, then received (or failed).</summary>
+    bool OnResultsProgress(StudentItem item, FileProgressPayload p)
+    {
+        if (Results is not { } run || !run.Offers.TryGetValue(p.Id, out var taken)) return false;
+        if (p.Error is not null)
+        {
+            run.Offers.Remove(p.Id);
+            item.Progress = null;
+            item.Note = $"لم تصل نتيجة {taken.Name}: {p.Error}";
+            Log.Info($"{item.PcLabel}: report of {taken.Name} not received: {p.Error}");
+        }
+        else if (p.Done)
+        {
+            run.Offers.Remove(p.Id);
+            run.Received.Add(new ResultsRun.Taken(item, taken.ClassName, taken.Name));
+            var here = run.Received.Where(t => t.Pc == item).Select(t => t.Name).Distinct();
+            item.Progress = ResultsRun.ReceivedPrefix + string.Join("، ", here);
+            if (item.Note?.StartsWith(ResultsRun.MissingPrefix, StringComparison.Ordinal) == true) item.Note = null;
+            Log.Info($"{item.PcLabel}: report of {taken.Name} ({taken.ClassName}) received");
+        }
+        else
+        {
+            item.Progress = $"تحميل النتيجة {p.Percent}%";
+            return true;
+        }
+        ResultsChanged?.Invoke();
+        return true;
+    }
+
     /// <summary>Minutes a correction stays open on the students' screens unless closed before.</summary>
     public const int CorrectionMinutes = 10;
 
@@ -2607,10 +2729,15 @@ public sealed class TeacherController : ObservableObject
         return closed;
     }
 
-    public async Task StopQuizAsync()
+    /// <param name="discard">
+    /// true: the report goes to the recycle bin; null: only when the quiz ended early (<see cref="QuizSession.EndedEarly"/>)
+    /// and nobody handed in, i.e. started by mistake. Returns whether it went.
+    /// </param>
+    public async Task<bool> StopQuizAsync(bool? discard = null)
     {
         var session = Quiz;
-        if (session is null) return;
+        if (session is null) return false;
+        bool drop = discard ?? (session.EndedEarly && !session.AnyHandedIn);
         _quizSaveTimer.Stop();
         _quizDirty = false;
         _quizStore.Clear();
@@ -2622,8 +2749,17 @@ public sealed class TeacherController : ObservableObject
         // The students' screens close first; the report (drawing 20+ pictures) is saved in the background after.
         await Task.WhenAll(session.Rows.Where(r => r.Pc.Online)
             .Select(r => Send(r.Pc, MsgType.QuizStop, new QuizSubmitPayload { QuizId = session.Id })));
+        if (drop)
+        {
+            // Still in _endedQuizzes: a PC off the Wi-Fi gets its quiz closed when it is back; its late answers are dropped.
+            await session.Report.DiscardAsync();
+            Activity = "حُذفت جلسة الاختبار القصيرة (في سلة المهملات)";
+            Log.Info($"Quiz '{session.Quiz.Title}' ended early with nobody handed in: report discarded");
+            return true;
+        }
         Activity = "انتهى الاختبار";
         _ = session.Report.SaveNow();
+        return false;
     }
 
     /// <summary>Takes a snapshot on the UI thread and writes it to the older backup slot on a background thread.</summary>

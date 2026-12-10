@@ -401,6 +401,8 @@ public partial class MainWindow : Window
 
     void Todo_Click(object sender, RoutedEventArgs e) => TodoListWindow.Open(this, _ctl, Targets, TargetDescription);
 
+    void Results_Click(object sender, RoutedEventArgs e) => ResultsWindow.Open(this, _ctl, Targets, TargetDescription);
+
     QuizResultsWindow? _quizWindow;
 
     async void Quiz_Click(object sender, RoutedEventArgs e)

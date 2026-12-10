@@ -63,6 +63,7 @@ public sealed partial class QuizReport
     /// </summary>
     public void Changed(QuizRow row)
     {
+        if (_discarded) return;
         _fresh.Remove(row);
         if (row.Submitted || _s.EndedAt != default) _dirty.Add(row);
         if (_s.EndedAt != default) _summary = true;
@@ -82,6 +83,7 @@ public sealed partial class QuizReport
     /// <summary>Everything, now (end of the quiz, or the teacher opens the report): the students not drawn yet or changed since.</summary>
     public Task SaveNow()
     {
+        if (_discarded) return Task.FromResult(0);
         _timer.Stop();
         foreach (var r in _s.Rows.Where(r => !_fresh.Contains(r))) _dirty.Add(r);
         _summary = true;
@@ -90,6 +92,34 @@ public sealed partial class QuizReport
 
     Task? _running;
     bool _again;
+    bool _discarded;
+
+    /// <summary>
+    /// A quiz started by mistake (wrong quiz, kind or class) and ended at once: nothing more is saved and its folder
+    /// goes to the recycle bin, so it never gives a student an empty report.
+    /// </summary>
+    public async Task DiscardAsync()
+    {
+        _discarded = true;
+        _timer.Stop();
+        _dirty.Clear();
+        if (_running is { } running)
+        {
+            try { await running; }
+            catch (Exception ex) { Log.Error("Quiz report save before discarding failed", ex); }
+        }
+        if (!Directory.Exists(Folder)) return;
+        try
+        {
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(Folder,
+                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            Log.Info($"Quiz report moved to the recycle bin: {Folder}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Could not move {Folder} to the recycle bin", ex);
+        }
+    }
 
     /// <summary>
     /// Only the drawing runs on the UI thread, one picture at a time with the dispatcher getting its turn in between
@@ -112,16 +142,19 @@ public sealed partial class QuizReport
         {
             do
             {
+                if (_discarded) return;
                 _again = false;
                 Directory.CreateDirectory(StudentsFolder);
                 var rows = _dirty.ToList();
                 _dirty.Clear();
                 foreach (var row in rows)
                 {
+                    if (_discarded) return;
                     if (!_s.Rows.Contains(row)) continue; // taken out meanwhile
                     await SaveStudentAsync(row);
                     await Dispatcher.Yield(DispatcherPriority.Background);
                 }
+                if (_discarded) return;
                 var numbered = Numbered();
                 if (_summary)
                 {
@@ -202,6 +235,7 @@ public sealed partial class QuizReport
             Group = _s.Setup.Group,
             Date = _s.StartedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
             MaxPoints = quiz.MaxPoints,
+            Roster = _s.Setup.Roster.Count > 0 ? _s.Setup.Roster.ToList() : null,
             Questions = quiz.Questions.Select((q, i) => new ReportQuestion
             {
                 Number = i + 1,
@@ -221,6 +255,8 @@ public sealed partial class QuizReport
             {
                 Pc = r.Pc.PcLabel,
                 Name = r.Name,
+                File = _files.TryGetValue(r, out var file) ? Path.GetFileName(file) + ".pdf" : null,
+                Submitted = r.Submitted,
                 Status = r.Status,
                 Score = r.Score,
                 OutOf20 = QuizText.OutOf20(r.Score, r.OutOf),
@@ -259,6 +295,9 @@ public sealed class ReportFile
     public string Group { get; set; } = "";
     public string Date { get; set; } = "";
     public double MaxPoints { get; set; }
+
+    /// <summary>The class list of the school's marks file the names were picked from (null: typed freely, or older reports).</summary>
+    public List<string>? Roster { get; set; }
     public List<ReportQuestion> Questions { get; set; } = new();
     public List<ReportStudent> Students { get; set; } = new();
 }
@@ -280,6 +319,12 @@ public sealed class ReportStudent
 {
     public string Pc { get; set; } = "";
     public string? Name { get; set; }
+
+    /// <summary>The student's PDF in التلاميذ\ (null: not drawn yet, or a report older than 1.3.59).</summary>
+    public string? File { get; set; }
+
+    /// <summary>Handed in (false in reports older than 1.3.59: then <see cref="Status"/> and the answers tell).</summary>
+    public bool Submitted { get; set; }
     public string Status { get; set; } = "";
     public double Score { get; set; }
     public double OutOf20 { get; set; }

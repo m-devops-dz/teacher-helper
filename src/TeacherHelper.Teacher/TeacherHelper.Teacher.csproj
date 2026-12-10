@@ -15,6 +15,8 @@
     <Reference Include="System.Security" />
     <!-- The school's marks file (.xlsx = zip of XML): SchoolGrades -->
     <Reference Include="System.IO.Compression" />
+    <!-- A quiz started by mistake goes to the recycle bin (FileSystem.DeleteDirectory): part of .NET Framework -->
+    <Reference Include="Microsoft.VisualBasic" />
   </ItemGroup>
 
   <ItemGroup>

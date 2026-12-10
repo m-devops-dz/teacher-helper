@@ -28,6 +28,9 @@ public partial class App : Application
     StreamReceiver _receiver = null!;
     TrayIcon _tray = null!;
     FileReceiver _files = null!;
+
+    /// <summary>Reports handed out by the teacher: their own receiver, so the results page hears how the download ends.</summary>
+    FileReceiver _resultFiles = null!;
     FileSender _fileSender = null!;
     ThumbnailSender _thumbs = null!;
     QuizWindow? _quiz;
@@ -225,6 +228,16 @@ public partial class App : Application
         };
 
         _files = new FileReceiver(progress => _link.Send(MsgType.FileProgress, progress));
+        _resultFiles = new FileReceiver(progress =>
+        {
+            _link.Send(MsgType.FileProgress, progress);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_results is not { } w) return;
+                if (progress.Error is not null) w.OnFailed(progress.Id, progress.Error);
+                else if (!progress.Done) w.OnProgress(progress.Id, progress.Percent);
+            }));
+        });
         _sender = new ScreenSender();
         _sender.Ended += () => Dispatcher.InvokeAsync(EndWatch);
         _thumbs = new ThumbnailSender(thumb => _link.Send(MsgType.Thumbnail, thumb), () => _viewingNow || _sender.IsSending);
@@ -584,6 +597,31 @@ public partial class App : Application
                 case MsgType.RegisterStop:
                     var registerStop = env.Data<RegisterStopPayload>();
                     if (_register is not null && (registerStop.Id == "" || registerStop.Id == _register.RequestId)) CloseRegister();
+                    return;
+
+                case MsgType.ResultsStart:
+                    ShowResults(env.Data<ResultsStartPayload>());
+                    return;
+
+                case MsgType.ResultsStop:
+                    var resultsStop = env.Data<ResultsStopPayload>();
+                    if (_results is { } shownResults && (resultsStop.Id == "" || resultsStop.Id == shownResults.RequestId)) CloseResults();
+                    return;
+
+                case MsgType.ResultsFile:
+                    var resultsFile = env.Data<ResultsFilePayload>();
+                    if (_results is { } waiting && waiting.RequestId == resultsFile.Id)
+                    {
+                        waiting.OnFile(resultsFile);
+                        if (resultsFile.Offer is { } reportOffer)
+                        {
+                            _resultFiles.Receive(reportOffer, _link.TeacherAddress, saved =>
+                                Dispatcher.BeginInvoke(new Action(() =>
+                                {
+                                    if (saved.Count > 0) _results?.OnSaved(reportOffer.Id, saved[0]);
+                                })));
+                        }
+                    }
                     return;
 
                 case MsgType.TodoStart:
@@ -965,6 +1003,42 @@ public partial class App : Application
         _register = null;
         w.AllowClose = true;
         w.Close();
+    }
+
+    // ---------------------------------------------------------------- handing out the quiz reports
+
+    ResultsWindow? _results;
+
+    /// <summary>The same hand-out again (after a Wi-Fi drop): the page already shown stays, with what was typed.</summary>
+    void ShowResults(ResultsStartPayload request)
+    {
+        if (_results is { } shown && shown.RequestId == request.Id)
+        {
+            if (shown.WindowState == WindowState.Minimized) shown.WindowState = WindowState.Normal;
+            return;
+        }
+        CloseResults();
+        var w = new ResultsWindow(request);
+        w.Requested += (className, name) =>
+        {
+            _link.Send(MsgType.ResultsRequest, new ResultsRequestPayload { Id = request.Id, ClassName = className, Name = name });
+            Log.Info($"Report asked for: {name} ({className})");
+        };
+        w.Closed += (_, _) => { if (_results == w) _results = null; };
+        _results = w;
+        w.Show();
+        Native.ForceForeground(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+        Log.Info($"Results page shown: '{request.Title}', {request.Classes.Count} classes");
+    }
+
+    void CloseResults()
+    {
+        var w = _results;
+        if (w is null) return;
+        _results = null;
+        w.AllowClose = true;
+        w.Close();
+        Log.Info("Results page closed by the teacher");
     }
 
     QuizReviewWindow? _review;
