@@ -491,9 +491,8 @@
                                       ToolTip="جدول دون صور: الاسم، IP، الإصدار، البرنامج المفتوح... انقر عنوان عمود للترتيب. مرّر الفأرة على حاسوب لرؤية شاشته" />
                         <ComboBoxItem Content="مخطط القاعة" Tag="room" ToolTip="عرض الحواسيب كما هي في القاعة" />
                     </ComboBox>
-                    <Button x:Name="EditRoomButton" Style="{StaticResource FlatButton}" Click="EditRoom_Click" Margin="0,0,6,0"
-                            ToolTip="اسحب كل حاسوب إلى مكانه في القاعة (إفلاته على حاسوب آخر يبدّل مكانيهما)" />
-                    <Button x:Name="RoomShapeButton" Style="{StaticResource FlatButton}" Content="شكل القاعة..." Click="RoomShape_Click" Margin="0,0,16,0" />
+                    <Button x:Name="EditRoomButton" Style="{StaticResource FlatButton}" Click="EditRoom_Click" Margin="0,0,16,0"
+                            ToolTip="اسحب كل حاسوب إلى مكانه في القاعة (إفلاته على حاسوب آخر يبدّل مكانيهما، وعلى الشريط السفلي يزيله من المخطط)" />
                 </StackPanel>
                 <StackPanel x:Name="SortPanel" DockPanel.Dock="Left" Orientation="Horizontal">
                     <TextBlock Text="ترتيب حسب:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
@@ -731,9 +730,6 @@
                 <TextBlock x:Name="EmptyHint" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center"
                            TextAlignment="Center" FontSize="16" Foreground="#888" LineHeight="28"
                            Text="لا توجد حواسيب بعد.&#x0a;شغّل برنامج التلميذ على حواسيب القسم وستظهر هنا تلقائياً." />
-
-                <TextBlock x:Name="FrontLabel" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,2"
-                           Foreground="#9AA3AE" FontSize="12" IsHitTestVisible="False" Text="▼  مقدمة القاعة (مكتب الأستاذ والسبورة)" />
 
                 <!-- Big picture of the screen under the mouse (the tiles are small on a full room plan) -->
                 <Popup x:Name="HoverPopup" Placement="Mouse" HorizontalOffset="18" VerticalOffset="18" AllowsTransparency="True"

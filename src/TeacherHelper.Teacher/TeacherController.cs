@@ -331,7 +331,6 @@ public sealed class TeacherController : ObservableObject
         {
             item = new StudentItem(hello.PcName, mac) { Seat = seat };
             Insert(item);
-            AutoPlace(item);
         }
         else
         {
@@ -1405,43 +1404,6 @@ public sealed class TeacherController : ObservableObject
 
     // ---------------------------------------------------------------- room plan
 
-    /// <summary>New room shape: the teacher's places, in their order; the PCs fill them in the current order.</summary>
-    public void SetRoomLayout(string shape, IList<int> sides, IList<RoomPlace> places, bool placeAll)
-    {
-        Settings.Room = new RoomLayout { Shape = shape, Count = places.Count, Sides = sides.ToList(), Places = RoomShape.Normalize(places) };
-        if (placeAll)
-        {
-            foreach (var s in Students) s.RoomX = s.RoomY = null;
-            foreach (var s in Students) AutoPlace(s);
-        }
-        else
-        {
-            foreach (var s in Students.Where(s => s.RoomX is null)) AutoPlace(s);
-        }
-        SaveRoomPositions();
-    }
-
-    /// <summary>A PC without a place: the first free place of the plan, else a row under it.</summary>
-    void AutoPlace(StudentItem item)
-    {
-        if (Settings.Room is not { } room || item.RoomX is not null) return;
-        var free = room.Places.FirstOrDefault(p => !Students.Any(s => s != item && IsAt(s, p.X, p.Y)));
-        if (free is not null)
-        {
-            item.RoomX = free.X;
-            item.RoomY = free.Y;
-            return;
-        }
-        double y = Math.Max(room.Places.Count == 0 ? 0 : room.Places.Max(p => p.Y), Students.Where(s => s.RoomY is not null).Select(s => s.RoomY!.Value).DefaultIfEmpty(0).Max()) + 1.5;
-        double x = 0;
-        while (Students.Any(s => s != item && IsAt(s, x, y))) x++;
-        item.RoomX = x;
-        item.RoomY = y;
-    }
-
-    static bool IsAt(StudentItem s, double x, double y) =>
-        s.RoomX is { } sx && s.RoomY is { } sy && Math.Abs(sx - x) < 0.5 && Math.Abs(sy - y) < 0.5;
-
     public void SaveRoomPositions()
     {
         foreach (var s in Students)
@@ -1484,8 +1446,6 @@ public sealed class TeacherController : ObservableObject
                 Settings.DetailsView = false;
                 ApplyThumbnails();
             }
-            if (value && Settings.Room is not null)
-                foreach (var s in Students.Where(s => s.RoomX is null)) AutoPlace(s);
             Settings.Save();
             Raise(nameof(RoomView), nameof(DetailsView));
         }

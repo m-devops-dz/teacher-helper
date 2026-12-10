@@ -220,9 +220,6 @@ public sealed class TeacherSettings
     /// <summary>The teacher's groups: students, the PC each one sits at, weekly hours, attendance.</summary>
     public List<SchoolClass> Classes { get; set; } = new();
 
-    /// <summary>Shape of the lab (null: never set up).</summary>
-    public RoomLayout? Room { get; set; }
-
     /// <summary>The dashboard shows the room plan instead of the tiles in rows.</summary>
     public bool RoomView { get; set; }
 

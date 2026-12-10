@@ -672,7 +672,7 @@ public partial class MainWindow : Window
         ScrollViewer.SetHorizontalScrollBarVisibility(StudentList, details ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
         ZoomPanel.Visibility = room || details ? Visibility.Collapsed : Visibility.Visible;
         SortPanel.Visibility = room ? Visibility.Collapsed : Visibility.Visible;
-        EditRoomButton.Visibility = RoomShapeButton.Visibility = FrontLabel.Visibility = room ? Visibility.Visible : Visibility.Collapsed;
+        EditRoomButton.Visibility = room ? Visibility.Visible : Visibility.Collapsed;
         StudentList.Padding = room ? new Thickness(8, 0, 8, 20) : details ? new Thickness(16, 0, 16, 0) : new Thickness(8, 0, 8, 0);
         _applyingView = true;
         ViewBox.SelectedValue = room ? "room" : details ? "details" : "tiles";
@@ -689,7 +689,7 @@ public partial class MainWindow : Window
         switch (ViewBox.SelectedValue as string)
         {
             case "room":
-                if (_ctl.Settings.Room is not null || RoomShapeDialog.Open(this, _ctl)) _ctl.RoomView = true;
+                _ctl.RoomView = true;
                 break;
             case "details":
                 _ctl.DetailsView = true;
@@ -728,17 +728,11 @@ public partial class MainWindow : Window
         ApplyView();
     }
 
-    void RoomShape_Click(object sender, RoutedEventArgs e)
-    {
-        if (!RoomShapeDialog.Open(this, _ctl)) return;
-        RoomPanel?.InvalidateMeasure();
-        RoomPanel?.InvalidateVisual();
-    }
-
     StudentItem? _dragged;
     ListBoxItem? _draggedTile;
     Point _dragStart;
     double _dragX, _dragY;
+    bool _dragWasLoose;
 
     /// <summary>Moving PCs on the plan: the tile follows the mouse in half-tile steps.</summary>
     void StudentList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -756,8 +750,10 @@ public partial class MainWindow : Window
         _dragged = item;
         _draggedTile = tile;
         _dragStart = e.GetPosition(panel);
-        _dragX = item.RoomX ?? Math.Floor(panel.ToPlace(_dragStart).X);
-        _dragY = item.RoomY ?? Math.Floor(panel.ToPlace(_dragStart).Y);
+        _dragWasLoose = item.RoomX is null || item.RoomY is null;
+        var at = panel.PlaceOf(item) ?? new Point(Math.Floor(panel.ToPlace(_dragStart).X), Math.Floor(panel.ToPlace(_dragStart).Y));
+        _dragX = at.X;
+        _dragY = at.Y;
         Panel.SetZIndex(tile, 10);
         panel.Frozen = true;
         StudentList.CaptureMouse();
@@ -771,9 +767,11 @@ public partial class MainWindow : Window
             return;
         }
         if (_dragged is null || RoomPanel is not { } panel) return;
+        // Anywhere in the frame shown: the free border around the plan makes it grow, the strip takes the place away.
         var p = e.GetPosition(panel);
-        _dragged.RoomX = Math.Max(0, Snap(_dragX + (p.X - _dragStart.X) / panel.CellWidth));
-        _dragged.RoomY = Math.Max(0, Snap(_dragY + (p.Y - _dragStart.Y) / panel.CellHeight));
+        var bounds = panel.Bounds;
+        _dragged.RoomX = Math.Max(bounds.Left, Math.Min(bounds.Right, Snap(_dragX + (p.X - _dragStart.X) / panel.CellWidth)));
+        _dragged.RoomY = Math.Max(bounds.Top, Math.Min(bounds.Bottom, Snap(_dragY + (p.Y - _dragStart.Y) / panel.CellHeight)));
         panel.InvalidateArrange();
         panel.InvalidateVisual();
     }
@@ -873,24 +871,29 @@ public partial class MainWindow : Window
 
         if (drop && item.RoomX is { } x && item.RoomY is { } y)
         {
-            var place = _ctl.Settings.Room?.Places
-                .OrderBy(p => Math.Abs(p.X - x) + Math.Abs(p.Y - y))
-                .FirstOrDefault(p => Math.Abs(p.X - x) <= 0.5 && Math.Abs(p.Y - y) <= 0.5);
-            if (place is not null)
+            if (RoomPanel is { } frame && frame.InStrip(y + 0.5))
             {
-                x = place.X;
-                y = place.Y;
+                // Dropped on the strip: no place any more (back with the PCs waiting for one).
+                item.RoomX = item.RoomY = null;
             }
-            var other = _ctl.Students.FirstOrDefault(s => s != item && s.RoomX is { } ox && s.RoomY is { } oy && Math.Abs(ox - x) < 0.75 && Math.Abs(oy - y) < 0.75);
-            if (other is not null)
+            else
             {
-                x = other.RoomX!.Value;
-                y = other.RoomY!.Value;
-                other.RoomX = _dragX;
-                other.RoomY = _dragY;
+                // Dropped on another PC: they swap (from the strip, the other one goes to the strip).
+                var other = _ctl.Students.FirstOrDefault(s => s != item && s.RoomX is { } ox && s.RoomY is { } oy && Math.Abs(ox - x) < 0.75 && Math.Abs(oy - y) < 0.75);
+                if (other is not null)
+                {
+                    x = other.RoomX!.Value;
+                    y = other.RoomY!.Value;
+                    other.RoomX = _dragWasLoose ? null : _dragX;
+                    other.RoomY = _dragWasLoose ? null : _dragY;
+                }
+                item.RoomX = x;
+                item.RoomY = y;
             }
-            item.RoomX = x;
-            item.RoomY = y;
+        }
+        else if (!drop && _dragWasLoose)
+        {
+            item.RoomX = item.RoomY = null;
         }
         _ctl.SaveRoomPositions();
         if (RoomPanel is { } panel)
