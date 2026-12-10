@@ -19,11 +19,25 @@ static class InputBlocker
     static readonly LowLevelHook Keyboard = new(Native.WH_KEYBOARD_LL,
         (_, key) => !Injected(key, 8, LLKHF_INJECTED) && (_active || (_quiz && IsSystemKey(key))));
     static readonly LowLevelHook Mouse = new(Native.WH_MOUSE_LL,
-        (message, info) => _active && message != WM_MOUSEMOVE && !Injected(info, 12, LLMHF_INJECTED));
+        (message, info) => _active && message != WM_MOUSEMOVE && !Injected(info, 12, LLMHF_INJECTED) && !InClickable(info));
     static bool _active, _quiz;
 
     /// <summary>The teacher controls this PC: their events (sent with SendInput) pass even while the student is blocked.</summary>
     public static volatile bool AllowInjected;
+
+    /// <summary>
+    /// Screen pixels where clicks pass while blocked (the "close the share" button, when the teacher allows it);
+    /// empty = none.
+    /// </summary>
+    public static Native.RECT Clickable;
+
+    static bool InClickable(IntPtr info)
+    {
+        var r = Clickable;
+        if (r.Width <= 0) return false;
+        int x = Marshal.ReadInt32(info), y = Marshal.ReadInt32(info, 4);
+        return x >= r.Left && x < r.Right && y >= r.Top && y < r.Bottom;
+    }
 
     static bool Injected(IntPtr info, int flagsOffset, int flag) =>
         AllowInjected && (Marshal.ReadInt32(info, flagsOffset) & flag) != 0;

@@ -14,14 +14,33 @@ public partial class ShareBar : Window
         InitializeComponent();
         Caption.Text = $"أنت تعرض شاشتك على {viewers} حاسوب";
         SourceInitialized += (_, _) =>
+        {
+            var h = new WindowInteropHelper(this).Handle;
             // Keep the bar out of the stream itself (Windows 10 2004+; ignored on older systems).
-            Native.SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, Native.WDA_EXCLUDEFROMCAPTURE);
+            Native.SetWindowDisplayAffinity(h, Native.WDA_EXCLUDEFROMCAPTURE);
+            HwndSource.FromHwnd(h)?.AddHook(KeepEnabled);
+        };
+        ShowAllowClose(false);
         Loaded += (_, _) =>
         {
             var area = SystemParameters.WorkArea;
             Left = area.Left + (area.Width - ActualWidth) / 2;
             Top = area.Top;
         };
+    }
+
+    const int WM_ENABLE = 0x000A;
+
+    /// <summary>
+    /// Any window the program opens modally (settings, send files, a message...) disables every other window of the
+    /// program, this bar too: when that window was hidden behind other programs or under the minimized dashboard,
+    /// "stop" could neither be clicked nor the bar moved, and the share could only be stopped from the tray icon.
+    /// The bar refuses to be disabled.
+    /// </summary>
+    static IntPtr KeepEnabled(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_ENABLE && wParam == IntPtr.Zero) Native.EnableWindow(hwnd, true);
+        return IntPtr.Zero;
     }
 
     public event Action? StopRequested;
@@ -43,6 +62,24 @@ public partial class ShareBar : Window
             : "حركة الفأرة الأنعم متوقفة: مؤشر الفأرة داخل الصورة. انقر للتفعيل.")
             + (note is null ? "" : "\n" + note);
     }
+
+    /// <summary>The teacher clicked the close-permission button: argument = the wanted state.</summary>
+    public event Action<bool>? AllowCloseToggled;
+
+    bool _allowClose;
+
+    public void ShowAllowClose(bool allow)
+    {
+        _allowClose = allow;
+        AllowCloseButton.Background = new SolidColorBrush(allow ? Color.FromRgb(0x2E, 0x7D, 0x32) : Color.FromRgb(0x55, 0x55, 0x55));
+        // Open lock: the shackle lifted on its left side.
+        Shackle.Data = Geometry.Parse(allow ? "M4,5.5 A4,4 0 0 1 12,5.5 L12,9" : "M4,9 L4,5.5 A4,4 0 0 1 12,5.5 L12,9");
+        AllowCloseButton.ToolTip = allow
+            ? "التلاميذ يستطيعون إغلاق العرض (زر «إغلاق العرض» أعلى شاشتهم). انقر للقفل: يعود العرض عند من أغلقه."
+            : "التلاميذ لا يستطيعون إغلاق العرض. انقر للسماح لهم بإغلاقه بعد أن يفهموا المطلوب.";
+    }
+
+    void AllowClose_Click(object sender, RoutedEventArgs e) => AllowCloseToggled?.Invoke(!_allowClose);
 
     void Cursor_Click(object sender, RoutedEventArgs e) => CursorToggled?.Invoke(!_cursorOn);
     void Stop_Click(object sender, RoutedEventArgs e) => StopRequested?.Invoke();

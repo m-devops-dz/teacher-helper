@@ -88,11 +88,26 @@ sealed class CursorCaster
         var shape = ShapeFor(info.hCursor);
         if (shape is null) return new ShareCursorPayload { Visible = false };
         // 4 decimals: a tenth of a pixel on a 4K screen, and short messages.
-        return new ShareCursorPayload { X = Math.Round(x, 4), Y = Math.Round(y, 4), Shape = shape.Id };
+        return new ShareCursorPayload { X = Math.Round(x, 4), Y = Math.Round(y, 4), Shape = shape.Id, Button = PressedButton() };
+    }
+
+    /// <summary>A click is shown at least this long, so a quick one is still seen (and not lost between two reads).</summary>
+    static readonly TimeSpan MinPressed = TimeSpan.FromMilliseconds(350);
+    DateTime _leftUntil, _rightUntil;
+
+    string PressedButton()
+    {
+        const int VK_LBUTTON = 0x01, VK_RBUTTON = 0x02;
+        var now = DateTime.UtcNow;
+        // GetAsyncKeyState reads the physical buttons: swap them back for a left-handed mouse.
+        bool swapped = System.Windows.Forms.SystemInformation.MouseButtonsSwapped;
+        if ((Native.GetAsyncKeyState(swapped ? VK_RBUTTON : VK_LBUTTON) & 0x8001) != 0) _leftUntil = now + MinPressed;
+        if ((Native.GetAsyncKeyState(swapped ? VK_LBUTTON : VK_RBUTTON) & 0x8001) != 0) _rightUntil = now + MinPressed;
+        return now < _leftUntil ? PointerButton.Left : now < _rightUntil ? PointerButton.Right : PointerButton.None;
     }
 
     static bool SameAs(ShareCursorPayload a, ShareCursorPayload b) =>
-        a.Visible == b.Visible && (!a.Visible || (a.X == b.X && a.Y == b.Y && a.Shape == b.Shape));
+        a.Visible == b.Visible && (!a.Visible || (a.X == b.X && a.Y == b.Y && a.Shape == b.Shape && a.Button == b.Button));
 
     CursorShapePayload? ShapeFor(IntPtr handle)
     {

@@ -15,6 +15,14 @@
                 <Path Data="M0,0 L0,52 L13,40 L22,62 L32,58 L23,37 L40,37 Z" Fill="White" Stroke="Black"
                       StrokeThickness="3" Stretch="Uniform" Height="17" FlowDirection="LeftToRight" />
             </Button>
+            <!-- Locked: the students cannot close the shared screen; open: each one may close it (taken back = reopened). -->
+            <Button x:Name="AllowCloseButton" Margin="6,0,0,0" Width="30" Height="26" Click="AllowClose_Click" Cursor="Hand"
+                    BorderThickness="0" Padding="0" Background="#555">
+                <Canvas Width="16" Height="18" FlowDirection="LeftToRight">
+                    <Path x:Name="Shackle" Stroke="White" StrokeThickness="2.2" Data="M4,9 L4,5.5 A4,4 0 0 1 12,5.5 L12,9" />
+                    <Rectangle Canvas.Left="1" Canvas.Top="8.5" Width="14" Height="9.5" RadiusX="1.5" RadiusY="1.5" Fill="White" />
+                </Canvas>
+            </Button>
             <Button Content="إيقاف العرض" Margin="10,0,0,0" Padding="14,4" Click="Stop_Click" Cursor="Hand"
                     Background="#D9534F" Foreground="White" BorderThickness="0" FontWeight="SemiBold" />
             <Button Content="فتح البرنامج" Margin="6,0,0,0" Padding="10,4" Click="Open_Click" Cursor="Hand"

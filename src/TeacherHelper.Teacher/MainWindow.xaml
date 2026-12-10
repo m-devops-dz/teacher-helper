@@ -17,6 +17,7 @@
             <MenuItem Header="فتح القفل" Click="Unlock_Click" />
             <MenuItem Header="عرض شاشتي على المحدد" Click="Share_Click" />
             <MenuItem Header="عرض شاشة هذا التلميذ على الآخرين" Click="Exhibit_Click" />
+            <MenuItem Header="إزالة زر «إعادة مشاهدة العرض»" Click="ClearReplay_Click" />
             <MenuItem Header="تنظيف سطح المكتب" Click="Clean_Click" />
             <MenuItem Header="تشغيل موقع / برنامج..." Click="Run_Click" />
             <MenuItem Header="إرسال ملفات..." Click="SendFiles_Click" />
@@ -447,7 +448,13 @@
                         <local:ToolButton Content="فتح القفل" Icon="{StaticResource IconUnlock}" Click="Unlock_Click" />
                         <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />
                         <local:ToolButton x:Name="ShareButton" Content="عرض شاشتي" Icon="{StaticResource IconMonitor}" GlyphBrush="#E8743B"
-                                          Click="Share_Click" ToolTip="عرض شاشة الأستاذ على حواسيب التلاميذ بملء الشاشة" />
+                                          Click="Share_Click" ToolTip="عرض شاشة الأستاذ على حواسيب التلاميذ بملء الشاشة. بعد العرض يجد كل تلميذ زراً لإعادة مشاهدته (زر الفأرة الأيمن هنا لإزالته)">
+                            <local:ToolButton.ContextMenu>
+                                <ContextMenu FlowDirection="RightToLeft">
+                                    <MenuItem Header="إزالة زر «إعادة مشاهدة العرض» من كل الحواسيب" Click="ClearReplayAll_Click" />
+                                </ContextMenu>
+                            </local:ToolButton.ContextMenu>
+                        </local:ToolButton>
                         <local:ToolButton x:Name="StopShareButton" Content="إيقاف العرض" Icon="{StaticResource IconStop}" GlyphBrush="#D9534F"
                                           Click="StopShare_Click" />
                         <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />

@@ -68,6 +68,15 @@ public static class MsgType
     /// <summary>The teacher's mouse while sharing (sent apart from the video, see <see cref="SharePayload.SeparateCursor"/>).</summary>
     public const string ShareCursor = "shareCursor";
     public const string ShareCursorShape = "shareCursorShape";
+
+    /// <summary>
+    /// During a share (1.3.61+): the teacher allows (or no longer allows) the students to close the shared screen
+    /// (<see cref="ShareAllowClosePayload"/>). Taking the permission back reopens it on the PCs that closed it.
+    /// </summary>
+    public const string ShareAllowClose = "shareAllowClose";
+
+    /// <summary>Removes the "watch the share again" button (and its recording) from the student's screen (1.3.61+).</summary>
+    public const string ReplayClear = "replayClear";
     public const string Clean = "clean";
     public const string Run = "run";
     public const string Power = "power";
@@ -228,6 +237,12 @@ public sealed class StudentState
 
     /// <summary>To-do list shown on this PC (null: none; agents older than 1.3.27 never have one).</summary>
     public string? TodoId { get; set; }
+
+    /// <summary>The student closed the teacher's screen (allowed by the teacher, see <see cref="MsgType.ShareAllowClose"/>).</summary>
+    public bool ShareClosed { get; set; }
+
+    /// <summary>The last share is recorded on this PC and its "watch again" button is on the screen.</summary>
+    public bool Replay { get; set; }
 }
 
 public sealed class HelloPayload
@@ -350,6 +365,14 @@ public sealed class SharePayload
     /// </summary>
     public string? RdpInvitation { get; set; }
     public string? RdpPassword { get; set; }
+
+    /// <summary>The students may close the shared screen (see <see cref="MsgType.ShareAllowClose"/>). Since 1.3.61.</summary>
+    public bool AllowClose { get; set; }
+}
+
+public sealed class ShareAllowClosePayload
+{
+    public bool Allow { get; set; }
 }
 
 /// <summary>Position as a fraction of the teacher's screen (0..1); <see cref="Shape"/>: id of a <see cref="CursorShapePayload"/>.</summary>
@@ -359,6 +382,12 @@ public sealed class ShareCursorPayload
     public double Y { get; set; }
     public bool Visible { get; set; } = true;
     public string Shape { get; set; } = "";
+
+    /// <summary>
+    /// The teacher is clicking (<see cref="PointerButton"/>): the student shows a mouse with that button in red, as in
+    /// remote control. Since 1.3.62; older agents ignore it.
+    /// </summary>
+    public string Button { get; set; } = PointerButton.None;
 }
 
 /// <summary>A pointer picture (PNG, base64), sent once per share before the first position that uses it.</summary>

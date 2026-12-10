@@ -174,10 +174,20 @@ public partial class MainWindow : Window
             _ctl.Settings.SeparateCursor && !_ctl.SeparateCursorActive ? TeacherController.OldStudentsCursorNote : null);
         bar.CursorToggled += async on =>
         {
-            bar.IsEnabled = false; // the capture restarts: about a second
-            var note = await _ctl.SetSeparateCursorAsync(on);
-            bar.IsEnabled = true;
+            // The capture restarts (about a second). Only this button waits: the whole bar used to, and a PC on a
+            // dead Wi-Fi link could keep "stop" unclickable for minutes (or for good when the restart failed).
+            bar.CursorButton.IsEnabled = false;
+            string? note = null;
+            try { note = await _ctl.SetSeparateCursorAsync(on); }
+            catch (Exception ex) { Log.Error("Pointer mode not changed", ex); }
+            finally { bar.CursorButton.IsEnabled = true; }
             bar.ShowCursor(on, note);
+        };
+        bar.AllowCloseToggled += async allow =>
+        {
+            bar.ShowAllowClose(allow);
+            try { await _ctl.SetShareAllowCloseAsync(allow); }
+            catch (Exception ex) { Log.Error("Close permission not sent", ex); }
         };
         bar.Show();
     }
@@ -192,6 +202,10 @@ public partial class MainWindow : Window
     WindowState _stateBeforeShare = WindowState.Maximized;
 
     async void StopShare_Click(object sender, RoutedEventArgs e) => await StopShareAsync();
+
+    async void ClearReplay_Click(object sender, RoutedEventArgs e) => await _ctl.ClearReplayAsync(Targets());
+
+    async void ClearReplayAll_Click(object sender, RoutedEventArgs e) => await _ctl.ClearReplayAsync(_ctl.Students.ToList());
 
     /// <summary>Tray menu: share my screen with the class, or stop when already sharing.</summary>
     public async void ToggleShareFromTray()

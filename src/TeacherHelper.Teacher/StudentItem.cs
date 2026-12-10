@@ -342,6 +342,9 @@ public sealed class StudentItem : ObservableObject
         _ => null,
     };
     public bool Viewing { get => _viewing; set { if (Set(ref _viewing, value)) RaiseState(); } }
+    /// <summary>The student closed the shared screen (the teacher allowed it).</summary>
+    public bool ShareClosed { get => _shareClosed; set { if (Set(ref _shareClosed, value)) RaiseState(); } }
+    bool _shareClosed;
     /// <summary>Multicast / unicast while viewing.</summary>
     public string? Transport { get => _transport; set { if (Set(ref _transport, value)) RaiseState(); } }
 
@@ -358,7 +361,7 @@ public sealed class StudentItem : ObservableObject
         StudentStateKind.Viewing => Transport == Shared.Transport.Multicast ? "يشاهد (جماعي)"
             : Transport == Shared.Transport.Unicast ? "يشاهد (فردي)" : "يشاهد شاشتك",
         StudentStateKind.Locked => "مقفل",
-        _ => SeatStopped ? "المقعد متوقف" : "متصل",
+        _ => SeatStopped ? "المقعد متوقف" : ShareClosed ? "أغلق العرض" : "متصل",
     };
 
     // Teacher-side bookkeeping (not shown).
@@ -392,6 +395,7 @@ public sealed class StudentItem : ObservableObject
     {
         Locked = s.Locked;
         Viewing = s.Viewing;
+        ShareClosed = s.ShareClosed;
         Transport = s.Transport;
         LockImageHash = s.LockImageHash;
         Ssid = s.Ssid;

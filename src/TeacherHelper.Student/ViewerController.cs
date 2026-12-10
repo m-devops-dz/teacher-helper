@@ -34,6 +34,9 @@ sealed class ViewerController
 
     public bool IsViewing => _active;
 
+    /// <summary>Also gets every byte of the video (kept for "watch again").</summary>
+    public ShareRecorder? Recorder { get; set; }
+
     /// <summary>Raised when viewing stops on its own (ffplay keeps failing).</summary>
     public event Action<string>? Failed;
 
@@ -93,6 +96,7 @@ sealed class ViewerController
     /// <summary>Feeds MPEG-TS bytes to the player. Called from the receive thread; never throws.</summary>
     public void Write(byte[] buffer, int offset, int count)
     {
+        Recorder?.Write(buffer, offset, count);
         Stream? input;
         lock (_gate) input = _input;
         if (input is null) return;
@@ -188,7 +192,11 @@ sealed class ViewerController
         if (main != IntPtr.Zero && Native.GetForegroundWindow() != main)
             Native.ForceForeground(main);
         if (_separateCursor) _cursor?.Raise();
+        Raised?.Invoke();
     }
+
+    /// <summary>The player was just put back above every window: what must stay above it goes up again.</summary>
+    public event Action? Raised;
 
     static string? _setptsExe;
     static bool _setpts;

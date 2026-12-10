@@ -21,7 +21,7 @@ sealed class PointerOverlay : Window
     const double ArrowSize = 72;
     /// <summary>The pointer stays where the teacher left it (to show a button); this only covers a lost "hide" message.</summary>
     static readonly TimeSpan HideAfter = TimeSpan.FromSeconds(60);
-    static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xE5, 0x23, 0x23));
+    internal static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xE5, 0x23, 0x23));
 
     readonly Rect _bounds = Screen.PrimaryScreen.Bounds;
     readonly Canvas _canvas = new();
@@ -169,7 +169,8 @@ sealed class PointerOverlay : Window
     }
 
     /// <summary>A computer mouse (60×90) whose buttons can be filled in red.</summary>
-    static Canvas MouseGlyph(out Path left, out Path right)
+    /// <summary>A mouse, 60 x 90, buttons on top; also used for the teacher's clicks while sharing.</summary>
+    internal static Canvas MouseGlyph(out Path left, out Path right)
     {
         var halo = new Path
         {

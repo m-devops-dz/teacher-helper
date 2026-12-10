@@ -26,6 +26,16 @@ public partial class App : Application
     readonly RdpView _rdp = new();
     bool ViewingAny => _viewer.IsViewing || _rdp.IsViewing;
     StreamReceiver _receiver = null!;
+
+    /// <summary>The share in progress (kept while the student has closed it: taking the permission back reopens it).</summary>
+    SharePayload? _share;
+    bool _shareActive, _allowClose, _closedByStudent;
+    CloseShareButton? _closeButton;
+
+    /// <summary>The last share, kept for "watch again" (not for RDP shares).</summary>
+    readonly ShareRecorder _recording = new();
+    ReplayPlayer _replayPlayer = null!;
+    ReplayButton? _replayButton;
     TrayIcon _tray = null!;
     FileReceiver _files = null!;
 
@@ -219,6 +229,11 @@ public partial class App : Application
         prepare.Start();
         _viewer = new ViewerController(_config);
         _receiver = new StreamReceiver(_viewer, Dispatcher);
+        _recording.Clear(); // a recording left by the last session (its button is gone)
+        _viewer.Recorder = _recording;
+        _viewer.Raised += () => _closeButton?.Raise();
+        _replayPlayer = new ReplayPlayer(_recording, Dispatcher);
+        _replayPlayer.Closed += ApplyState;
         _receiver.TransportChanged += () => _link.Send(MsgType.Status, CurrentState());
         _viewer.Failed += message =>
         {
@@ -319,6 +334,8 @@ public partial class App : Application
         _receiver?.Stop();
         _viewer?.Stop();
         _rdp.Stop();
+        _replayPlayer?.Close();
+        _recording.End();
         SendToIntegration.StopIpcServer();
         _tray?.Dispose();
         if (_tray is not null) Log.Info("Student agent stopped");
@@ -344,6 +361,8 @@ public partial class App : Application
         ScreenWidth = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,
         ScreenHeight = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height,
         TodoId = _todo?.Id,
+        ShareClosed = _shareActive && _closedByStudent,
+        Replay = _replayButton is not null,
     };
 
     HelloPayload BuildHello(string ip, string mac) => new()
@@ -380,22 +399,36 @@ public partial class App : Application
                     break;
 
                 case MsgType.ShareStart:
-                    StartViewing(env.Data<SharePayload>());
+                    OnShareStart(env.Data<SharePayload>());
                     break;
 
                 case MsgType.ShareStop:
-                    _receiver.Stop();
-                    _viewer.Stop();
-                    _rdp.Stop();
+                    EndShare();
+                    break;
+
+                case MsgType.ShareAllowClose:
+                    OnShareAllowClose(env.Data<ShareAllowClosePayload>().Allow);
+                    break;
+
+                case MsgType.ReplayClear:
+                    ClearReplay();
                     break;
 
                 case MsgType.ShareCursorShape:
-                    _viewer.AddCursorShape(env.Data<CursorShapePayload>());
+                {
+                    var shape = env.Data<CursorShapePayload>();
+                    _viewer.AddCursorShape(shape);
+                    _recording.AddShape(shape);
                     return; // no state change: no status reply 30 times a second
+                }
 
                 case MsgType.ShareCursor:
-                    _viewer.MoveCursor(env.Data<ShareCursorPayload>());
+                {
+                    var position = env.Data<ShareCursorPayload>();
+                    _viewer.MoveCursor(position);
+                    if (_viewer.IsViewing) _recording.AddCursor(position);
                     return; // no state change: no status reply 30 times a second
+                }
 
                 case MsgType.Clean:
                     int n = await DesktopCleaner.CleanAsync(env.Data<CleanPayload>());
@@ -647,6 +680,85 @@ public partial class App : Application
         ApplyState();
     }
 
+    /// <summary>
+    /// A share starts, or the one in progress is sent again (reconnection, pointer mode changed, teacher restarted):
+    /// then the recording goes on, and a student who closed it (allowed) keeps it closed.
+    /// </summary>
+    void OnShareStart(SharePayload share)
+    {
+        bool continuing = _shareActive;
+        _share = share;
+        _shareActive = true;
+        _allowClose = share.AllowClose;
+        if (!continuing || !_allowClose) _closedByStudent = false;
+        if (!continuing)
+        {
+            ClearReplayButton();
+            if (string.IsNullOrEmpty(share.RdpInvitation)) _recording.Begin(share);
+            else _recording.Clear(); // RDP: no stream on this PC to keep
+        }
+        else _recording.Continue(share);
+        if (!_closedByStudent) StartViewing(share);
+    }
+
+    void EndShare()
+    {
+        _shareActive = false;
+        _allowClose = false;
+        _closedByStudent = false;
+        _share = null;
+        _receiver.Stop();
+        _viewer.Stop();
+        _rdp.Stop();
+        _recording.End();
+    }
+
+    void OnShareAllowClose(bool allow)
+    {
+        _allowClose = allow && _shareActive;
+        Log.Info(allow ? "The teacher allows closing the share" : "The teacher no longer allows closing the share");
+        // Taken back: the screen comes back on this PC if the student had closed it.
+        if (!allow && _closedByStudent && _share is { } share)
+        {
+            _closedByStudent = false;
+            StartViewing(share);
+        }
+    }
+
+    void CloseShareByStudent()
+    {
+        if (!_allowClose || !_shareActive || _closedByStudent) return;
+        _closedByStudent = true;
+        _receiver.Stop();
+        _viewer.Stop();
+        _rdp.Stop();
+        Log.Info("The student closed the share (allowed by the teacher)");
+        ApplyState();
+    }
+
+    void OpenReplay()
+    {
+        if (_viewer.ExePath is not { } ffplay || _shareActive) return;
+        if (!_replayPlayer.Open(ffplay)) Log.Info("Replay not opened");
+        ApplyState();
+    }
+
+    /// <summary>The teacher removed the "watch again" button.</summary>
+    void ClearReplay()
+    {
+        ClearReplayButton();
+        _recording.Clear();
+        Log.Info("Share replay removed by the teacher");
+    }
+
+    void ClearReplayButton()
+    {
+        _replayPlayer.Close();
+        var w = _replayButton;
+        _replayButton = null;
+        w?.Close();
+    }
+
     void StartViewing(SharePayload share)
     {
         if (!string.IsNullOrEmpty(share.RdpInvitation))
@@ -886,6 +998,28 @@ public partial class App : Application
         if (_quiz is not null) _quiz.Visibility = viewing ? Visibility.Hidden : Visibility.Visible;
         // Not over the teacher's screen, a quiz or the lock screen (it would cover them, or be the only thing usable).
         if (_todo is not null) _todo.Visibility = viewing || _quiz is not null || _lockScreen.IsShown ? Visibility.Hidden : Visibility.Visible;
+
+        if (viewing && _allowClose && !_closedByStudent)
+        {
+            if (_closeButton is null)
+            {
+                _closeButton = new CloseShareButton();
+                _closeButton.Clicked += CloseShareByStudent;
+            }
+            if (!_closeButton.IsVisible) _closeButton.Show();
+        }
+        else _closeButton?.Hide();
+
+        if (_replayButton is null && !_shareActive && _recording.HasReplay)
+        {
+            _replayButton = new ReplayButton(_recording.Seconds);
+            _replayButton.Clicked += OpenReplay;
+            _replayButton.Show();
+            Log.Info($"Share replay offered ({_recording.Seconds:0} s)");
+        }
+        if (_replayButton is not null)
+            _replayButton.Visibility = viewing || _quiz is not null || _lockScreen.IsShown || _replayPlayer.IsOpen
+                ? Visibility.Hidden : Visibility.Visible;
         InputBlocker.Active = viewing || (_locked && _quiz is null);
         InputBlocker.QuizMode = _quiz is not null && !viewing;
         _link.Send(MsgType.Status, CurrentState());
@@ -1162,9 +1296,7 @@ public partial class App : Application
         Log.Info("Teacher unreachable for too long: unlocking");
         _locked = false;
         CloseQuiz();
-        _receiver.Stop();
-        _viewer.Stop();
-        _rdp.Stop();
+        EndShare();
         ApplyState();
     }
 

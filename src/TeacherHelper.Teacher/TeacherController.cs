@@ -628,7 +628,7 @@ public sealed class TeacherController : ObservableObject
     {
         if (IsSharing && item.DesiredViewing)
             await SendShareAsync(item);
-        else if (state.Viewing)
+        else if (state.Viewing || state.ShareClosed)
             await Send(item, MsgType.ShareStop);
 
         if (item.DesiredLocked && !state.Locked)
@@ -981,6 +981,7 @@ public sealed class TeacherController : ObservableObject
             return "تعذر بدء التقاط الشاشة: " + ex.Message;
         }
 
+        ShareAllowClose = false; // every share starts locked
         IsSharing = true;
         foreach (var t in targets) t.DesiredViewing = true;
         var online = targets.Where(t => t.Online).ToList();
@@ -1005,6 +1006,7 @@ public sealed class TeacherController : ObservableObject
             return "تعذر بدء العرض عبر RDP: " + ex.Message;
         }
 
+        ShareAllowClose = false; // every share starts locked
         IsSharing = true;
         foreach (var t in targets) t.DesiredViewing = true;
         var online = targets.Where(t => t.Online).ToList();
@@ -1063,7 +1065,32 @@ public sealed class TeacherController : ObservableObject
             ScreenHeight = _exhibit?.ScreenHeight ?? screen.Height,
             RdpInvitation = _rdp.IsRunning ? _rdp.Invitation : null,
             RdpPassword = _rdp.IsRunning ? _rdp.Password : null,
+            AllowClose = ShareAllowClose,
         });
+    }
+
+    /// <summary>The students may close the share in progress (reset to false at each new share).</summary>
+    public bool ShareAllowClose { get; private set; }
+
+    /// <summary>
+    /// Allows or forbids closing the shared screen. Forbidding it again reopens the screen on the PCs that closed it
+    /// (the student program does it by itself; it still knows the share).
+    /// </summary>
+    public async Task SetShareAllowCloseAsync(bool allow)
+    {
+        ShareAllowClose = allow;
+        if (!IsSharing) return;
+        var viewers = Students.Where(s => s.DesiredViewing && s.Online).ToList();
+        await Task.WhenAll(viewers.Select(s => Send(s, MsgType.ShareAllowClose, new ShareAllowClosePayload { Allow = allow })));
+        Activity = allow ? "يمكن للتلاميذ الآن إغلاق العرض" : "لم يعد إغلاق العرض مسموحاً: يعود العرض عند من أغلقه";
+    }
+
+    /// <summary>Removes the "watch the share again" button from these PCs (a new share replaces it anyway).</summary>
+    public async Task ClearReplayAsync(IReadOnlyList<StudentItem> targets)
+    {
+        var online = targets.Where(t => t.Online).ToList();
+        await Task.WhenAll(online.Select(t => Send(t, MsgType.ReplayClear)));
+        Activity = $"أُزيل زر إعادة مشاهدة العرض من {online.Count} حاسوب";
     }
 
     // ---------------------------------------------------------------- mouse pointer while sharing
@@ -1204,6 +1231,7 @@ public sealed class TeacherController : ObservableObject
         var exhibit = _exhibit;
         Exhibited = null;
         IsSharing = false;
+        ShareAllowClose = false;
         var viewers = Students.Where(s => s.DesiredViewing || s.Viewing).ToList();
         foreach (var s in viewers) s.DesiredViewing = false;
         await Task.WhenAll(viewers.Where(s => s.Online).Select(s => Send(s, MsgType.ShareStop)));

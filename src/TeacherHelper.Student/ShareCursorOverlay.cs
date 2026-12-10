@@ -23,6 +23,11 @@ sealed class ShareCursorOverlay : Window
     readonly Dictionary<string, Shape> _shapes = new();
     readonly Canvas _canvas = new();
     readonly Image _image = new() { Visibility = Visibility.Collapsed };
+
+    /// <summary>The teacher is clicking: a mouse with the pressed button in red, as in remote control.</summary>
+    readonly Canvas _mouse;
+    readonly System.Windows.Shapes.Path _leftButton, _rightButton;
+    string _button = PointerButton.None;
     int _teacherWidth = 1920, _teacherHeight = 1080;
     Shape? _shape;
     Point _from, _to, _now;
@@ -44,14 +49,18 @@ sealed class ShareCursorOverlay : Window
         public int HotY { get; }
     }
 
-    public ShareCursorOverlay()
+    /// <param name="topmost">
+    /// False for the replay: the overlay is then owned by the player's window (above it, but not above other programs)
+    /// and placed on it with <see cref="SetArea"/>.
+    /// </param>
+    public ShareCursorOverlay(bool topmost = true)
     {
         Title = AppInfo.Name;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
-        Topmost = true;
+        Topmost = topmost;
         ShowInTaskbar = false;
         ShowActivated = false;
         Focusable = false;
@@ -64,8 +73,12 @@ sealed class ShareCursorOverlay : Window
 
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         _canvas.Children.Add(_image);
+        _mouse = PointerOverlay.MouseGlyph(out _leftButton, out _rightButton);
+        _mouse.Visibility = Visibility.Collapsed;
+        _canvas.Children.Add(_mouse);
         Content = _canvas;
 
+        SizeChanged += (_, _) => Place();
         SourceInitialized += (_, _) =>
         {
             var h = new WindowInteropHelper(this).Handle;
@@ -83,6 +96,7 @@ sealed class ShareCursorOverlay : Window
             _teacherHeight = teacherHeight;
         }
         _image.Visibility = Visibility.Collapsed;
+        _mouse.Visibility = Visibility.Collapsed;
         _shape = null;
         if (!IsVisible) Show();
         Raise();
@@ -94,6 +108,7 @@ sealed class ShareCursorOverlay : Window
     {
         CompositionTarget.Rendering -= OnRendering;
         _image.Visibility = Visibility.Collapsed;
+        _mouse.Visibility = Visibility.Collapsed;
         if (IsVisible) Hide();
     }
 
@@ -101,9 +116,18 @@ sealed class ShareCursorOverlay : Window
     public void Raise()
     {
         var h = new WindowInteropHelper(this).Handle;
-        if (h == IntPtr.Zero || !IsVisible) return;
+        if (h == IntPtr.Zero || !IsVisible || !Topmost) return;
         Native.SetWindowPos(h, Native.HWND_TOPMOST, 0, 0, 0, 0,
             Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+    }
+
+    /// <summary>The video's place on the screen, in WPF units (the replay window's client area).</summary>
+    public void SetArea(Rect area)
+    {
+        if (Left != area.Left) Left = area.Left;
+        if (Top != area.Top) Top = area.Top;
+        if (Width != area.Width) Width = area.Width;
+        if (Height != area.Height) Height = area.Height;
     }
 
     public void AddShape(CursorShapePayload p)
@@ -133,6 +157,7 @@ sealed class ShareCursorOverlay : Window
         if (!p.Visible || !_shapes.TryGetValue(p.Shape, out var shape))
         {
             _image.Visibility = Visibility.Collapsed;
+            _mouse.Visibility = Visibility.Collapsed;
             _gliding = false;
             return;
         }
@@ -143,7 +168,7 @@ sealed class ShareCursorOverlay : Window
         }
 
         var target = new Point(Clamp(p.X), Clamp(p.Y));
-        bool wasHidden = _image.Visibility != Visibility.Visible;
+        bool wasHidden = _image.Visibility != Visibility.Visible && _mouse.Visibility != Visibility.Visible;
         if (wasHidden || Math.Abs(target.X - _now.X) > SnapDistance || Math.Abs(target.Y - _now.Y) > SnapDistance)
         {
             _now = _to = target;
@@ -158,8 +183,16 @@ sealed class ShareCursorOverlay : Window
             _glideMs = Math.Max(15, Math.Min(MaxGlideMs, sinceLast));
             _gliding = true;
         }
+        _button = p.Button ?? PointerButton.None;
+        bool pressed = _button is PointerButton.Left or PointerButton.Right;
+        if (pressed)
+        {
+            _leftButton.Fill = _button == PointerButton.Left ? PointerOverlay.Red : Brushes.White;
+            _rightButton.Fill = _button == PointerButton.Right ? PointerOverlay.Red : Brushes.White;
+        }
         Place();
-        _image.Visibility = Visibility.Visible;
+        _image.Visibility = pressed ? Visibility.Collapsed : Visibility.Visible;
+        _mouse.Visibility = pressed ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void OnRendering(object? sender, EventArgs e)
@@ -189,8 +222,12 @@ sealed class ShareCursorOverlay : Window
         double size = Math.Max(scale, 0.75 * DipPerPixel);
         _image.Width = _shape.Bitmap.PixelWidth * size;
         _image.Height = _shape.Bitmap.PixelHeight * size;
-        Canvas.SetLeft(_image, left + _now.X * videoWidth - _shape.HotX * size);
-        Canvas.SetTop(_image, top + _now.Y * videoHeight - _shape.HotY * size);
+        double x = left + _now.X * videoWidth, y = top + _now.Y * videoHeight;
+        Canvas.SetLeft(_image, x - _shape.HotX * size);
+        Canvas.SetTop(_image, y - _shape.HotY * size);
+        // Same place as in remote control: the mouse's top centre (between its buttons) on the clicked point.
+        Canvas.SetLeft(_mouse, x - 30);
+        Canvas.SetTop(_mouse, y - 10);
     }
 
     /// <summary>WPF units per pixel of this screen (1 at 100 %).</summary>
