@@ -222,7 +222,7 @@ public sealed class TeacherController : ObservableObject
         _server.WrongPassword += OnWrongPassword;
         _server.MessageReceived += OnMessage;
         _server.Start(portWait);
-        if (Settings.WakeOnStart) _ = WakeAsync(Students.ToList(), quiet: true);
+        if (Settings.AddonWake && Settings.WakeOnStart) _ = WakeAsync(Students.ToList(), quiet: true);
     }
 
     /// <summary>Wake-on-LAN to the PCs that are not connected (one packet set per MAC: seats share the PC).</summary>
@@ -761,7 +761,7 @@ public sealed class TeacherController : ObservableObject
                     }
                     if (r.Command == MsgType.Upgrade) OnUpgradeResult(item, r);
                     if (!r.Ok) item.Note = r.Message;
-                    else if (r.Command is MsgType.ShareStart or MsgType.AdminRun) item.Note = r.Message;
+                    else if (r.Command is MsgType.ShareStart or MsgType.AdminRun or MsgType.Resolution) item.Note = r.Message;
                     break;
                 case MsgType.NetTestResult:
                     NetTestResultReceived?.Invoke(item, env.Data<NetTestResultPayload>());
@@ -968,7 +968,7 @@ public sealed class TeacherController : ObservableObject
     /// <summary>Returns an error message, or null when sharing started.</summary>
     public async Task<string?> StartShareAsync(IReadOnlyList<StudentItem> targets)
     {
-        if (Settings.ShareMethod == TeacherSettings.ShareRdp) return await StartRdpShareAsync(targets);
+        if (Settings.UseRdp) return await StartRdpShareAsync(targets);
         if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود بجانب برنامج الأستاذ — أعد التثبيت.";
         _separateCursor = Settings.SeparateCursor && targets.Where(t => t.Online).All(CanDrawCursor);
         _cursorPeers.Clear();
@@ -1585,6 +1585,15 @@ public sealed class TeacherController : ObservableObject
         Activity = $"{verb} {online.Count} حاسوب";
     }
 
+    /// <summary>Screen resolution of the online PCs (0×0: native); each answers with the mode it took.</summary>
+    public async Task SetResolutionAsync(IReadOnlyList<StudentItem> targets, int width, int height, bool keep)
+    {
+        var online = targets.Where(t => t.Online).ToList();
+        var payload = new ResolutionPayload { Width = width, Height = height, Keep = keep };
+        await Task.WhenAll(online.Select(t => Send(t, MsgType.Resolution, payload)));
+        Activity = $"دقة الشاشة {(width > 0 ? $"{width}×{height}" : "الأصلية")}{(keep ? " (مثبّتة)" : "")}: {online.Count} حاسوب";
+    }
+
     /// <summary>Thaw (frozen=false) or re-freeze (frozen=true) Deep Freeze on the online PCs, then they restart.</summary>
     public async Task DeepFreezeAsync(IReadOnlyList<StudentItem> targets, bool frozen, string password)
     {
@@ -2022,11 +2031,13 @@ public sealed class TeacherController : ObservableObject
             DisableTaskManager = Settings.DisableTaskManager,
             HideNetworkIcon = Settings.HideNetworkIcon,
             KeepAwake = Settings.KeepAwake,
-            KeyboardsFrArOnly = Settings.KeyboardsFrArOnly,
-            KeyboardsAddFrAr = Settings.KeyboardsAddFrAr,
+            KeyboardsFrArOnly = Settings.AddonKeyboards && Settings.KeyboardsFrArOnly,
+            KeyboardsAddFrAr = Settings.AddonKeyboards && Settings.KeyboardsAddFrAr,
             AllowedSsids = Settings.AllowedSsids.ToList(),
             WifiWarning = Settings.WifiWarning,
             WifiReturnSeconds = Settings.WifiReturnSeconds,
+            BlockAirplaneMode = Settings.BlockAirplaneMode,
+            ResolutionAddon = Settings.AddonResolution,
         });
 
     // ---------------------------------------------------------------- Wi-Fi

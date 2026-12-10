@@ -78,11 +78,14 @@ static class Restrictions
         public bool DisableTaskManager { get; set; }
         public bool HideNetworkIcon { get; set; }
 
+        /// <summary>Airplane mode blocked (machine-wide, see <see cref="AirplaneMode"/>).</summary>
+        public bool BlockAirplaneMode { get; set; }
+
         /// <summary>Only increases: an old request copied back over the file is ignored.</summary>
         public long Seq { get; set; }
         public string Mac { get; set; } = "";
 
-        public string Signed => $"restrictions|{Sid}|{BlockCtrlAltDel}|{DisableTaskManager}|{HideNetworkIcon}|{Seq}";
+        public string Signed => $"restrictions|{Sid}|{BlockCtrlAltDel}|{DisableTaskManager}|{HideNetworkIcon}|{BlockAirplaneMode}|{Seq}";
     }
 
     // ---------------------------------------------------------------- agent (signed-in user, not elevated)
@@ -97,7 +100,8 @@ static class Restrictions
     public static void Apply(RestrictionsPayload r, bool locked, byte[] classKey, bool exiting = false)
     {
         bool taskManager = r.DisableTaskManager || locked;
-        var wanted = $"{r.BlockCtrlAltDel}/{taskManager}/{r.HideNetworkIcon}";
+        bool airplane = r.BlockAirplaneMode && r.AllowedSsids is { Count: > 0 };
+        var wanted = $"{r.BlockCtrlAltDel}/{taskManager}/{r.HideNetworkIcon}/{airplane}";
         if (wanted == _requested) return;
         _requested = wanted;
         // The first request is the saved state, already in effect since logon; a later change needs a new taskbar.
@@ -106,7 +110,7 @@ static class Restrictions
         try
         {
             var sid = WindowsIdentity.GetCurrent().User!.Value;
-            var req = new Request { Sid = sid, BlockCtrlAltDel = r.BlockCtrlAltDel, DisableTaskManager = taskManager, HideNetworkIcon = r.HideNetworkIcon };
+            var req = new Request { Sid = sid, BlockCtrlAltDel = r.BlockCtrlAltDel, DisableTaskManager = taskManager, HideNetworkIcon = r.HideNetworkIcon, BlockAirplaneMode = airplane };
             req.Seq = Math.Max(DateTime.UtcNow.Ticks, LastSeq(sid) + 1); // a PC clock set back must not block requests
             req.Mac = Crypto.HmacBase64(classKey, req.Signed);
             JsonFile.Save(Path.Combine(AppPaths.LocalDir, RequestFile), req);
@@ -184,6 +188,7 @@ static class Restrictions
     public static int ApplyRequests()
     {
         var key = Crypto.DeriveClassKey(ClassFile.Load().ClassPassword);
+        bool? airplane = null; // machine-wide: blocked while any signed-in student's teacher asks for it
         foreach (var sid in Registry.Users.GetSubKeyNames().Where(IsUserSid))
         {
             try
@@ -198,6 +203,7 @@ static class Restrictions
                     Log.Info($"Policies: ignoring an unsigned request for {sid}");
                     continue;
                 }
+                airplane = airplane == true || req.BlockAirplaneMode;
                 if (req.Seq <= LastSeq(sid)) continue;
 
                 using var hive = Registry.Users.OpenSubKey(sid, writable: true);
@@ -217,6 +223,7 @@ static class Restrictions
                 Log.Error($"Applying policies for {sid} failed", ex);
             }
         }
+        if (airplane is bool block) AirplaneMode.Apply(block); // no valid request at all: leave it as it is
         return 0;
     }
 
@@ -267,6 +274,7 @@ static class Restrictions
                 if (hivePath is not null && File.Exists(hivePath)) ClearOffline(sid, hivePath);
             }
         }
+        AirplaneMode.Apply(false);
         try { PowerKeeper.Restore(); }
         catch (Exception ex) { Log.Error("Power settings could not be put back", ex); }
         Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\TeacherHelper", throwOnMissingSubKey: false);

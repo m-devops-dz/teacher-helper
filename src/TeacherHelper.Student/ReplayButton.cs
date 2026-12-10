@@ -14,13 +14,23 @@ namespace TeacherHelper.Student;
 /// "Watch the share again": a small button at the bottom left of the screen, above every program, once the teacher's
 /// share has ended. A click opens the recording (<see cref="ReplayPlayer"/>); it can be dragged elsewhere. Only the
 /// teacher removes it (or the next share replaces it). Clicks never take the keyboard from the student's program.
+/// <para>
+/// After <see cref="CompactAfter"/> it shrinks to a small see-through play icon, so it does not get in the way of the
+/// student's work; under the mouse it shows in full again.
+/// </para>
 /// </summary>
 sealed class ReplayButton : Window
 {
     const double EdgeGap = 6, BottomGap = 70;
 
+    static readonly TimeSpan CompactAfter = TimeSpan.FromSeconds(15);
+    static readonly Brush FullBackground = Frozen(Color.FromArgb(0xEE, 0x1F, 0x29, 0x37));
+    static readonly Brush CompactBackground = Frozen(Color.FromArgb(0x66, 0x1F, 0x29, 0x37));
+
     readonly DispatcherTimer _topmost = new() { Interval = TimeSpan.FromSeconds(2) };
+    readonly DispatcherTimer _compact = new() { Interval = CompactAfter };
     readonly Border _pill;
+    readonly FrameworkElement _text;
     Point _pressedAt;
     bool _pressed, _moved;
 
@@ -65,7 +75,7 @@ sealed class ReplayButton : Window
 
         _pill = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x1F, 0x29, 0x37)),
+            Background = FullBackground,
             CornerRadius = new CornerRadius(22),
             Padding = new Thickness(6, 6, 14, 6),
             Cursor = Cursors.Hand,
@@ -73,8 +83,17 @@ sealed class ReplayButton : Window
             ToolTip = "انقر لمشاهدة ما عرضه الأستاذ مرة أخرى.\nالمسافة: إيقاف مؤقت / متابعة — الأسهم: ترجيع / تقديم — نقرتان: ملء الشاشة.\nيمكنك سحب هذا الزر إلى مكان آخر.",
         };
         ToolTipService.SetInitialShowDelay(_pill, 300);
-        _pill.MouseEnter += (_, _) => _pill.Opacity = 0.9;
-        _pill.MouseLeave += (_, _) => _pill.Opacity = 1;
+        _text = text;
+        _compact.Tick += (_, _) => SetCompact(true);
+        _pill.MouseEnter += (_, _) =>
+        {
+            _compact.Stop();
+            SetCompact(false);
+        };
+        _pill.MouseLeave += (_, _) =>
+        {
+            if (!_pressed) _compact.Start();
+        };
         _pill.MouseLeftButtonDown += (_, e) =>
         {
             _pressed = true;
@@ -108,13 +127,43 @@ sealed class ReplayButton : Window
         };
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible) _topmost.Start();
-            else _topmost.Stop();
+            if (IsVisible)
+            {
+                _topmost.Start();
+                SetCompact(false); // a new share's button is seen in full first
+                _compact.Start();
+            }
+            else
+            {
+                _topmost.Stop();
+                _compact.Stop();
+            }
         };
-        Closed += (_, _) => _topmost.Stop();
+        Closed += (_, _) =>
+        {
+            _topmost.Stop();
+            _compact.Stop();
+        };
     }
 
     public event Action? Clicked;
+
+    /// <summary>Small and see-through (only the play icon), or in full with its text.</summary>
+    void SetCompact(bool compact)
+    {
+        _compact.Stop();
+        _text.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        _pill.Padding = compact ? new Thickness(4) : new Thickness(6, 6, 14, 6);
+        _pill.Background = compact ? CompactBackground : FullBackground;
+        _pill.Opacity = compact ? 0.55 : 1;
+    }
+
+    static Brush Frozen(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
 
     void Place()
     {

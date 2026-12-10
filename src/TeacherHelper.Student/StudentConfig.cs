@@ -27,6 +27,9 @@ public sealed class LocalState
     /// <summary>Last restrictions received from the teacher, applied again at logon before the teacher is found.</summary>
     public RestrictionsPayload Restrictions { get; set; } = new();
 
+    /// <summary>Screen resolution the teacher asked to keep (null: none).</summary>
+    public ResolutionPayload? KeptResolution { get; set; }
+
     public static string FilePath => Path.Combine(AppPaths.LocalDir, "state.json");
     public static string LockImagePath => Path.Combine(AppPaths.LocalDir, "lock-image.jpg");
 

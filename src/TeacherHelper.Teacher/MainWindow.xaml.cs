@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         };
         UpdateHints();
         UpdateButtons();
+        ApplyAddons();
         StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) _shownState = WindowState; };
 
         _gridTile = StudentList.ItemTemplate;
@@ -327,16 +328,22 @@ public partial class MainWindow : Window
     void Power_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, PlacementTarget = (UIElement)sender };
-        var wake = new MenuItem { Header = "تشغيل الحواسيب المطفأة (Wake-on-LAN)" };
-        wake.Click += async (_, _) => await _ctl.WakeAsync(Targets());
-        menu.Items.Add(wake);
-        menu.Items.Add(new Separator());
+        if (_ctl.Settings.AddonWake)
+        {
+            var wake = new MenuItem { Header = "تشغيل الحواسيب المطفأة (Wake-on-LAN)" };
+            wake.Click += async (_, _) => await _ctl.WakeAsync(Targets());
+            menu.Items.Add(wake);
+            menu.Items.Add(new Separator());
+        }
         menu.Items.Add(PowerItem("إيقاف التشغيل", PowerAction.Shutdown));
         menu.Items.Add(PowerItem("إعادة التشغيل", PowerAction.Restart));
         menu.Items.Add(PowerItem("تسجيل الخروج", PowerAction.Logoff));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(DeepFreezeItem("إعادة التشغيل بدون تجميد (Deep Freeze)", frozen: false));
-        menu.Items.Add(DeepFreezeItem("إعادة التشغيل مع التجميد (Deep Freeze)", frozen: true));
+        if (_ctl.Settings.AddonDeepFreeze)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(DeepFreezeItem("إعادة التشغيل بدون تجميد (Deep Freeze)", frozen: false));
+            menu.Items.Add(DeepFreezeItem("إعادة التشغيل مع التجميد (Deep Freeze)", frozen: true));
+        }
         menu.IsOpen = true;
     }
 
@@ -397,6 +404,17 @@ public partial class MainWindow : Window
         var wifi = new MenuItem { Header = s.AllowedSsids.Count == 0 ? "شبكات الواي فاي المسموحة..." : $"شبكات الواي فاي المسموحة ({s.AllowedSsids.Count})..." };
         wifi.Click += (_, _) => WifiDialog.Open(this, _ctl);
         menu.Items.Add(wifi);
+        var airplane = ProtectItem("منع وضع الطائرة (مع الشبكات المسموحة، Windows 8–11)", s.BlockAirplaneMode, on => s.BlockAirplaneMode = on);
+        airplane.IsEnabled = s.AllowedSsids.Count > 0;
+        if (!airplane.IsEnabled) airplane.ToolTip = "حدّد أولاً شبكات الواي فاي المسموحة";
+        ToolTipService.SetShowOnDisabled(airplane, true);
+        menu.Items.Add(airplane);
+        if (s.AddonKeyboards)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(ProtectItem("حذف كل لغات لوحة المفاتيح ما عدا الفرنسية والعربية", s.KeyboardsFrArOnly, on => s.KeyboardsFrArOnly = on));
+            menu.Items.Add(ProtectItem("إضافة الفرنسية (AZERTY) والعربية إن لم تكونا موجودتين", s.KeyboardsAddFrAr, on => s.KeyboardsAddFrAr = on));
+        }
         menu.IsOpen = true;
     }
 
@@ -993,14 +1011,72 @@ public partial class MainWindow : Window
     void OpenSettings()
     {
         var win = new SettingsWindow(_ctl) { Owner = this };
-        if (win.ShowDialog() == true && win.NeedsRestart) RequestExit(restart: true);
+        if (win.ShowDialog() != true) return;
+        ApplyAddons();
+        if (win.NeedsRestart) RequestExit(restart: true);
     }
 
-    void About_Click(object sender, RoutedEventArgs e)
+    GridViewColumn? _freezeColumn;
+    int _freezeColumnIndex;
+
+    /// <summary>Shows or hides what belongs to the add-ons (Settings > Add-ons) in this window.</summary>
+    void ApplyAddons()
     {
-        var v = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3);
-        Dialogs.Info($"{AppInfo.Name} {v}\n\nبرنامج مجاني لإدارة قاعة الإعلاميات (ويندوز 7 إلى 11).\nعرض الشاشة يعتمد على FFmpeg: تُضغط الشاشة مرة واحدة وتُرسل لكل التلاميذ.");
+        bool deepFreeze = _ctl.Settings.AddonDeepFreeze;
+        StudentItem.ShowDeepFreeze = deepFreeze;
+        foreach (var s in _ctl.Students) s.RefreshDeepFreeze();
+
+        var grid = (GridView)FindResource("DetailsGrid");
+        _freezeColumn ??= grid.Columns.FirstOrDefault(c => c.Header is GridViewColumnHeader { Tag: "freeze" });
+        if (_freezeColumn is not null)
+        {
+            bool shown = grid.Columns.Contains(_freezeColumn);
+            if (!deepFreeze && shown)
+            {
+                _freezeColumnIndex = grid.Columns.IndexOf(_freezeColumn);
+                grid.Columns.Remove(_freezeColumn);
+            }
+            else if (deepFreeze && !shown)
+            {
+                grid.Columns.Insert(Math.Min(_freezeColumnIndex, grid.Columns.Count), _freezeColumn);
+            }
+        }
+        FreezeFilterLabel.Visibility = FreezeFilterBox.Visibility = deepFreeze ? Visibility.Visible : Visibility.Collapsed;
+        if (!deepFreeze && FreezeFilterBox.SelectedIndex != 0) FreezeFilterBox.SelectedIndex = 0;
     }
+
+    void About_Click(object sender, RoutedEventArgs e) => AboutWindow.Open(this);
+
+    // ---- share method (right-click on "share my screen"); also in Settings > Screen share
+
+    void ShareMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        MethodRdpItem.IsChecked = _ctl.Settings.UseRdp;
+        MethodVideoItem.IsChecked = !_ctl.Settings.UseRdp;
+    }
+
+    void MethodVideo_Click(object sender, RoutedEventArgs e) => SetShareMethod(TeacherSettings.ShareVideo);
+
+    void MethodRdp_Click(object sender, RoutedEventArgs e) => SetShareMethod(TeacherSettings.ShareRdp);
+
+    void SetShareMethod(string method)
+    {
+        _ctl.Settings.ShareMethod = method;
+        _ctl.Settings.Save();
+        _ctl.Activity = method == TeacherSettings.ShareRdp
+            ? "طريقة العرض: RDP (يُطبَّق عند العرض التالي)"
+            : "طريقة العرض: فيديو (يُطبَّق عند العرض التالي)";
+    }
+
+    /// <summary>Entries of add-ons that are off are hidden.</summary>
+    void TileMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        foreach (var item in ((ContextMenu)sender).Items.OfType<MenuItem>())
+            if (item.Tag is "addon-resolution")
+                item.Visibility = _ctl.Settings.AddonResolution ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void Resolution_Click(object sender, RoutedEventArgs e) => ResolutionDialog.Open(this, _ctl, Targets(), TargetDescription());
 
     // ---------------------------------------------------------------- selection & zoom
 

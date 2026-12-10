@@ -15,6 +15,8 @@
     <Reference Include="Microsoft.CSharp" />
     <!-- WMI: the network adapters' "allow the computer to turn off this device" (PowerKeeper) -->
     <Reference Include="System.Management" />
+    <!-- Stopping / starting the radio management service (AirplaneMode) -->
+    <Reference Include="System.ServiceProcess" />
   </ItemGroup>
 
   <ItemGroup>

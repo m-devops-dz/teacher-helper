@@ -83,8 +83,13 @@ public sealed class TeacherSettings
     /// <summary>Frames per second chosen by the teacher; null = the quality preset's own.</summary>
     public int? Fps { get; set; }
 
-    /// <summary>Custom bitrate cap (kbps) for video and RDP; null = the quality preset's own.</summary>
-    public int? BitrateKbps { get; set; }
+    /// <summary>Custom bitrate cap (kbps) for video and RDP; null = the quality preset's own. 2 Mbit/s by default (1.3.64).</summary>
+    public int? BitrateKbps { get; set; } = DefaultBitrateKbps;
+
+    public const int DefaultBitrateKbps = 2000;
+
+    /// <summary>Set once <see cref="BitrateKbps"/> got the 1.3.64 default where no cap was set.</summary>
+    public bool BitrateDefaultReviewed { get; set; }
 
     /// <summary>Use 8-bit color in RDP (faster on weak Wi-Fi, less color fidelity) instead of 16-bit.</summary>
     public bool Rdp8BitColor { get; set; }
@@ -135,6 +140,9 @@ public sealed class TeacherSettings
     public List<string> AllowedSsids { get; set; } = new();
     public string WifiWarning { get; set; } = DefaultWifiWarning;
     public int WifiReturnSeconds { get; set; } = 3;
+
+    /// <summary>Airplane mode cannot be turned on while <see cref="AllowedSsids"/> is set (Windows 8–11).</summary>
+    public bool BlockAirplaneMode { get; set; } = true;
 
     public const string DefaultWifiWarning = "لا يُسمح بتغيير شبكة الواي فاي أثناء الحصة. سيتم إرجاعك إلى شبكة القسم.";
     public static readonly int[] WifiReturnChoices = { 3, 10, 30 };
@@ -211,6 +219,24 @@ public sealed class TeacherSettings
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "ملفات التلاميذ")
             : Environment.ExpandEnvironmentVariables(StudentFilesFolder.Trim());
 
+    // ---- add-ons (1.3.64): features few classes need, hidden until turned on in Settings > Add-ons. Off by default,
+    // after an upgrade too; the options of an add-on are kept, so turning it on again brings them back.
+
+    /// <summary>Restart with / without Deep Freeze, the "frozen" column, filter and badges.</summary>
+    public bool AddonDeepFreeze { get; set; }
+
+    /// <summary>Keyboard languages: only French and Arabic (<see cref="KeyboardsFrArOnly"/>, <see cref="KeyboardsAddFrAr"/>).</summary>
+    public bool AddonKeyboards { get; set; }
+
+    /// <summary>Screen resolution of the student PCs (right-click on a PC).</summary>
+    public bool AddonResolution { get; set; }
+
+    /// <summary>Wake-on-LAN (<see cref="WakeOnStart"/>, power menu).</summary>
+    public bool AddonWake { get; set; }
+
+    [System.Web.Script.Serialization.ScriptIgnore]
+    public bool UseRdp => ShareMethod == ShareRdp;
+
     /// <summary>Wake-on-LAN to every known PC when the teacher program starts (PCs set up for it in the BIOS wake).</summary>
     public bool WakeOnStart { get; set; } = true;
 
@@ -254,6 +280,11 @@ public sealed class TeacherSettings
             // Older versions turned multicast on for everybody: start once from the new default (off).
             s.Multicast = false;
             s.MulticastReviewed = true;
+        }
+        if (!s.BitrateDefaultReviewed)
+        {
+            s.BitrateKbps ??= DefaultBitrateKbps;
+            s.BitrateDefaultReviewed = true;
         }
         return s;
     }

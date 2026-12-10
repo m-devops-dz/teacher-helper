@@ -29,6 +29,7 @@ sealed class WifiDialog : Window
     readonly TextBox _manual = new() { FlowDirection = FlowDirection.LeftToRight, Width = 220, Margin = new Thickness(0, 0, 8, 0) };
     readonly TextBox _warning = new() { TextWrapping = TextWrapping.Wrap, AcceptsReturn = false, Height = 50, Margin = new Thickness(0, 4, 0, 8) };
     readonly ComboBox _delay = new() { Width = 70, Margin = new Thickness(8, 0, 8, 0) };
+    readonly CheckBox _blockAirplane = new() { Content = "منع وضع الطائرة (Windows 8–11): زر وضع الطائرة لا يعمل ما دامت الشبكات محددة، وإن كان مفعّلاً يُلغى", Margin = new Thickness(0, 8, 0, 0) };
     readonly CheckBox _hideIcon = new() { Content = "إخفاء رمز الشبكة من شريط المهام (Windows 7–10؛ على Windows 11 يبقى الرمز، لكن الحاسوب يعود وحده إلى الشبكة المسموحة)", Margin = new Thickness(0, 8, 0, 0) };
     readonly TextBlock _scanStatus = new() { Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
     bool _firstScan = true;
@@ -67,6 +68,7 @@ sealed class WifiDialog : Window
         _delay.ItemsSource = TeacherSettings.WifiReturnChoices;
         _delay.SelectedItem = TeacherSettings.WifiReturnChoices.Contains(_s.WifiReturnSeconds) ? _s.WifiReturnSeconds : 3;
         _hideIcon.IsChecked = _s.HideNetworkIcon;
+        _blockAirplane.IsChecked = _s.BlockAirplaneMode;
 
         var save = new Button { Content = "حفظ وتطبيق", IsDefault = true, Width = 110, Padding = new Thickness(0, 5, 0, 5) };
         var cancel = new Button { Content = "إلغاء", IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
@@ -95,6 +97,7 @@ sealed class WifiDialog : Window
                     _delay,
                     new TextBlock { Text = "ثوانٍ", VerticalAlignment = VerticalAlignment.Center },
                 } },
+                _blockAirplane,
                 _hideIcon,
                 Hint("يحتاج كل حاسوب أن يكون قد اتصل بشبكة القسم مرة واحدة على الأقل (كلمة سر الشبكة محفوظة في ويندوز)."),
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0),
@@ -211,6 +214,7 @@ sealed class WifiDialog : Window
         _s.WifiWarning = string.IsNullOrWhiteSpace(_warning.Text) ? TeacherSettings.DefaultWifiWarning : _warning.Text.Trim();
         _s.WifiReturnSeconds = _delay.SelectedItem as int? ?? 3;
         _s.HideNetworkIcon = _hideIcon.IsChecked == true;
+        _s.BlockAirplaneMode = _blockAirplane.IsChecked == true;
         _s.Save();
         _ctl.ApplyRestrictions();
         _ctl.Activity = allowed.Count == 0 ? "تم إلغاء مراقبة الواي فاي" : "الشبكات المسموحة: " + string.Join("، ", allowed);

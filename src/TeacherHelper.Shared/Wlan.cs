@@ -135,6 +135,61 @@ public static class Wlan
         }
     }
 
+    const int OpcodeRadioState = 4;
+    const int RadioOn = 1, RadioOff = 2;
+
+    /// <summary>
+    /// Turns the software radio of every Wi-Fi adapter on where it is off (airplane mode left on while the radio
+    /// management service was stopped). The hardware switch cannot be changed. Returns how many radios were turned on.
+    /// Needs administrator rights.
+    /// </summary>
+    public static int TurnRadiosOn()
+    {
+        lock (Gate)
+        {
+            return WithHandle(h =>
+            {
+                int turnedOn = 0;
+                foreach (var kv in Interfaces(h))
+                {
+                    var iface = kv.Key;
+                    if (WlanQueryInterface(h, ref iface, OpcodeRadioState, IntPtr.Zero, out _, out var data, IntPtr.Zero) != 0) continue;
+                    var off = new List<int>();
+                    try
+                    {
+                        // WLAN_RADIO_STATE: number of PHYs, then WLAN_PHY_RADIO_STATE { index, software, hardware }.
+                        int phys = Math.Min(64, Marshal.ReadInt32(data));
+                        for (int i = 0; i < phys; i++)
+                        {
+                            var phy = data + 4 + i * 12;
+                            if (Marshal.ReadInt32(phy + 4) == RadioOff) off.Add(Marshal.ReadInt32(phy));
+                        }
+                    }
+                    finally
+                    {
+                        WlanFreeMemory(data);
+                    }
+                    foreach (int index in off)
+                    {
+                        var state = Marshal.AllocHGlobal(12);
+                        try
+                        {
+                            Marshal.WriteInt32(state, index);
+                            Marshal.WriteInt32(state + 4, RadioOn);
+                            Marshal.WriteInt32(state + 8, 0);
+                            if (WlanSetInterface(h, ref iface, OpcodeRadioState, 12, state, IntPtr.Zero) == 0) turnedOn++;
+                        }
+                        finally
+                        {
+                            Marshal.FreeHGlobal(state);
+                        }
+                    }
+                }
+                return turnedOn;
+            });
+        }
+    }
+
     static T WithHandle<T>(Func<IntPtr, T> body, T fallback = default!)
     {
         IntPtr h;
@@ -225,6 +280,9 @@ public static class Wlan
 
     [DllImport("wlanapi.dll")]
     static extern int WlanGetAvailableNetworkList(IntPtr handle, ref Guid iface, int flags, IntPtr reserved, out IntPtr list);
+
+    [DllImport("wlanapi.dll")]
+    static extern int WlanSetInterface(IntPtr handle, ref Guid iface, int opcode, int size, IntPtr data, IntPtr reserved);
 
     [DllImport("wlanapi.dll")]
     static extern int WlanScan(IntPtr handle, ref Guid iface, IntPtr ssid, IntPtr ie, IntPtr reserved);

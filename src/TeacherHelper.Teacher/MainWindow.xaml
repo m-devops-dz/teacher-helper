@@ -8,7 +8,7 @@
         FontFamily="Segoe UI" Background="#F4F4F4">
 
     <Window.Resources>
-        <ContextMenu x:Key="TileMenu" x:Shared="False" FlowDirection="RightToLeft">
+        <ContextMenu x:Key="TileMenu" x:Shared="False" FlowDirection="RightToLeft" Opened="TileMenu_Opened">
             <MenuItem Header="مشاهدة الشاشة (نقرتان)" Click="Watch_Click" FontWeight="Bold" />
             <MenuItem Header="التحكم بالحاسوب (نقرتان بالزر الأيمن)" Click="Control_Click" />
             <MenuItem Header="تمت المساعدة (إنزال اليد)" Click="Helped_Click" />
@@ -24,6 +24,7 @@
             <MenuItem Header="إعادة إرسال الملفات الفاشلة" Click="ResendFiles_Click" />
             <MenuItem Header="فتح مجلد ملفات هذا التلميذ" Click="OpenStudentFiles_Click" />
             <MenuItem Header="قائمة المهام..." Click="Todo_Click" />
+            <MenuItem Header="دقة الشاشة..." Click="Resolution_Click" Tag="addon-resolution" />
             <MenuItem Header="إيقاف التشغيل" Click="Shutdown_Click" />
             <MenuItem Header="إعادة التشغيل" Click="Restart_Click" />
             <Separator />
@@ -399,10 +400,7 @@
         <!-- Sidebar (right side in Arabic layout) -->
         <Border Grid.Column="0" Background="{StaticResource SidebarBrush}">
             <DockPanel LastChildFill="False">
-                <Border DockPanel.Dock="Top" Height="96">
-                    <local:IconView Data="{StaticResource IconHome}" Width="44" Height="44" />
-                </Border>
-                <Border DockPanel.Dock="Top" Background="#5A5A5A">
+                <Border DockPanel.Dock="Top" Background="#5A5A5A" Margin="0,16,0,0">
                     <Button Style="{StaticResource SideButton}" ToolTip="الحواسيب">
                         <local:IconView Data="{StaticResource IconGrid}" />
                     </Button>
@@ -448,9 +446,12 @@
                         <local:ToolButton Content="فتح القفل" Icon="{StaticResource IconUnlock}" Click="Unlock_Click" />
                         <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />
                         <local:ToolButton x:Name="ShareButton" Content="عرض شاشتي" Icon="{StaticResource IconMonitor}" GlyphBrush="#E8743B"
-                                          Click="Share_Click" ToolTip="عرض شاشة الأستاذ على حواسيب التلاميذ بملء الشاشة. بعد العرض يجد كل تلميذ زراً لإعادة مشاهدته (زر الفأرة الأيمن هنا لإزالته)">
+                                          Click="Share_Click" ToolTip="عرض شاشة الأستاذ على حواسيب التلاميذ بملء الشاشة. زر الفأرة الأيمن: طريقة العرض (فيديو أو RDP)، وإزالة زر «إعادة مشاهدة العرض»">
                             <local:ToolButton.ContextMenu>
-                                <ContextMenu FlowDirection="RightToLeft">
+                                <ContextMenu FlowDirection="RightToLeft" Opened="ShareMenu_Opened">
+                                    <MenuItem x:Name="MethodVideoItem" Header="فيديو: حركة سلسة، مع «إعادة مشاهدة العرض»" IsCheckable="True" Click="MethodVideo_Click" />
+                                    <MenuItem x:Name="MethodRdpItem" Header="RDP: نص حاد وشاشة ثابتة لا تستهلك الشبكة، بدون إعادة مشاهدة (تجريبي)" IsCheckable="True" Click="MethodRdp_Click" />
+                                    <Separator />
                                     <MenuItem Header="إزالة زر «إعادة مشاهدة العرض» من كل الحواسيب" Click="ClearReplayAll_Click" />
                                 </ContextMenu>
                             </local:ToolButton.ContextMenu>
@@ -476,7 +477,7 @@
                         <local:ToolButton Content="المهام" Icon="{StaticResource IconTodo}" GlyphBrush="#2E9E62" Click="Todo_Click"
                                           ToolTip="إرسال قائمة مهام (To-do) يضع عليها التلاميذ علامة عند الإنجاز، ومتابعة تقدمهم" />
                         <local:ToolButton Content="حماية" Icon="{StaticResource IconShield}" GlyphBrush="#1E5AA8" Click="Protect_Click"
-                                          ToolTip="تعطيل أو تفعيل مدير المهام وخيارات Ctrl+Alt+Del عند كل التلاميذ" />
+                                          ToolTip="حماية حواسيب التلاميذ: مدير المهام، Ctrl+Alt+Del، الشبكة ووضع الطائرة، السكون (ولغات لوحة المفاتيح إن فُعّلت الإضافة)" />
                         <local:ToolButton Content="إيقاف التشغيل" Icon="{StaticResource IconPower}" GlyphBrush="#D9534F" Click="Power_Click"
                                           ToolTip="إيقاف تشغيل حواسيب التلاميذ أو إعادة تشغيلها" />
                     </WrapPanel>
@@ -512,7 +513,7 @@
                         <ComboBoxItem Content="البرنامج المفتوح" Tag="app" />
                         <ComboBoxItem Content="الحالة" Tag="state" />
                     </ComboBox>
-                    <TextBlock Text="التجميد:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
+                    <TextBlock x:Name="FreezeFilterLabel" Text="التجميد:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
                     <ComboBox x:Name="FreezeFilterBox" Width="120" VerticalContentAlignment="Center" Margin="0,0,16,0"
                               SelectedValuePath="Tag" SelectedIndex="0" SelectionChanged="FreezeFilter_SelectionChanged"
                               ToolTip="إظهار الحواسيب المجمّدة أو غير المجمّدة فقط (Deep Freeze)">
@@ -678,14 +679,14 @@
                                 <MultiDataTrigger>
                                     <MultiDataTrigger.Conditions>
                                         <Condition Binding="{Binding Online}" Value="True" />
-                                        <Condition Binding="{Binding DeepFreeze}" Value="thawed" />
+                                        <Condition Binding="{Binding DeepFreezeShown}" Value="thawed" />
                                     </MultiDataTrigger.Conditions>
                                     <Setter TargetName="ThawedBadge" Property="Visibility" Value="Visible" />
                                 </MultiDataTrigger>
                                 <MultiDataTrigger>
                                     <MultiDataTrigger.Conditions>
                                         <Condition Binding="{Binding Online}" Value="True" />
-                                        <Condition Binding="{Binding DeepFreeze}" Value="frozen" />
+                                        <Condition Binding="{Binding DeepFreezeShown}" Value="frozen" />
                                     </MultiDataTrigger.Conditions>
                                     <Setter TargetName="FrozenBadge" Property="Visibility" Value="Visible" />
                                 </MultiDataTrigger>

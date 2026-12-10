@@ -35,12 +35,12 @@ public partial class SettingsWindow : Window
         Fps.SelectedItem = _s.Fps is int fps && TeacherSettings.FpsChoices.Contains(fps) ? fps : "حسب الجودة";
         Multicast.IsChecked = _s.Multicast;
         ShareRdp.IsChecked = _s.ShareMethod == TeacherSettings.ShareRdp;
+        ShareVideo.IsChecked = ShareRdp.IsChecked != true;
         SeparateCursor.IsChecked = _s.SeparateCursor;
         ShowClicks.IsChecked = _s.ShowClicks;
         CustomBitrate.IsChecked = _s.BitrateKbps is int b && b > 0;
         BitrateKbps.Value = _s.BitrateKbps is int kb && kb > 0 ? Math.Max(200, Math.Min(4000, kb)) : _s.Preset.BitrateKbps;
         Rdp8BitColor.IsChecked = _s.Rdp8BitColor;
-        ShareAdvanced.IsExpanded = CustomBitrate.IsChecked == true || _s.Rdp8BitColor;
         UpdateBitrateUi();
         Multicast.Checked += Multicast_Checked;
         Thumbnails.IsChecked = _s.Thumbnails;
@@ -75,6 +75,35 @@ public partial class SettingsWindow : Window
         TeacherName.Text = _s.TeacherName;
 
         StartWithWindows.IsChecked = Autostart.IsEnabled;
+
+        AddonDeepFreeze.IsChecked = _s.AddonDeepFreeze;
+        AddonKeyboards.IsChecked = _s.AddonKeyboards;
+        AddonResolution.IsChecked = _s.AddonResolution;
+        AddonWake.IsChecked = _s.AddonWake;
+        Addon_Changed(this, new RoutedEventArgs());
+
+        Sections.SelectedIndex = Math.Max(0, Math.Min(Sections.Items.Count - 1, _lastSection));
+    }
+
+    /// <summary>The section shown last time the window was open (this session).</summary>
+    static int _lastSection;
+
+    void Sections_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (Sections.SelectedItem is not System.Windows.Controls.ListBoxItem selected) return;
+        _lastSection = Sections.SelectedIndex;
+        foreach (System.Windows.Controls.ListBoxItem item in Sections.Items)
+            if (FindName((string)item.Tag) is FrameworkElement page)
+                page.Visibility = item == selected ? Visibility.Visible : Visibility.Collapsed;
+        PageScroll.ScrollToTop();
+    }
+
+    /// <summary>An add-on's options are only editable while it is on.</summary>
+    void Addon_Changed(object sender, RoutedEventArgs e)
+    {
+        if (KeyboardsOptions is null || WakeOptions is null) return;
+        KeyboardsOptions.IsEnabled = AddonKeyboards.IsChecked == true;
+        WakeOptions.IsEnabled = AddonWake.IsChecked == true;
     }
 
     /// <summary>The class password or the teacher name changed: the program restarts to use them.</summary>
@@ -230,13 +259,19 @@ public partial class SettingsWindow : Window
             || _s.HideNetworkIcon != (HideNetworkIcon.IsChecked == true)
             || _s.KeepAwake != (KeepAwake.IsChecked == true)
             || _s.KeyboardsFrArOnly != (KeyboardsFrArOnly.IsChecked == true)
-            || _s.KeyboardsAddFrAr != (KeyboardsAddFrAr.IsChecked == true);
+            || _s.KeyboardsAddFrAr != (KeyboardsAddFrAr.IsChecked == true)
+            || _s.AddonKeyboards != (AddonKeyboards.IsChecked == true)
+            || _s.AddonResolution != (AddonResolution.IsChecked == true);
         _s.BlockCtrlAltDel = BlockCtrlAltDel.IsChecked == true;
         _s.DisableTaskManager = DisableTaskManager.IsChecked == true;
         _s.HideNetworkIcon = HideNetworkIcon.IsChecked == true;
         _s.KeepAwake = KeepAwake.IsChecked == true;
         _s.KeyboardsFrArOnly = KeyboardsFrArOnly.IsChecked == true;
         _s.KeyboardsAddFrAr = KeyboardsAddFrAr.IsChecked == true;
+        _s.AddonKeyboards = AddonKeyboards.IsChecked == true;
+        _s.AddonDeepFreeze = AddonDeepFreeze.IsChecked == true;
+        _s.AddonResolution = AddonResolution.IsChecked == true;
+        _s.AddonWake = AddonWake.IsChecked == true;
         _s.ShowViewNotice = ShowViewNotice.IsChecked == true;
         _s.WakeOnStart = WakeOnStart.IsChecked == true;
         bool idleChanged = _s.IdleMinutes != (int)IdleMinutes.SelectedItem;

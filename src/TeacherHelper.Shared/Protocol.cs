@@ -83,6 +83,9 @@ public static class MsgType
 
     /// <summary>Thaw / freeze Deep Freeze (the teacher knows its password) and restart. Driven as SYSTEM, see DeepFreeze.</summary>
     public const string DeepFreeze = "deepFreeze";
+
+    /// <summary>Screen resolution of the PC (<see cref="ResolutionPayload"/>, 1.3.64+, "screen resolution" add-on).</summary>
+    public const string Resolution = "resolution";
     public const string FileOffer = "fileOffer";
     public const string ThumbStart = "thumbStart";
     public const string ThumbStop = "thumbStop";
@@ -450,6 +453,16 @@ public sealed class PowerPayload
     public string Action { get; set; } = PowerAction.Shutdown;
 }
 
+public sealed class ResolutionPayload
+{
+    /// <summary>Wanted size; 0×0 = the screen's native (largest) mode. The nearest supported mode is used.</summary>
+    public int Width { get; set; }
+    public int Height { get; set; }
+
+    /// <summary>Put it back when the student changes it (kept by the PC while the add-on is on).</summary>
+    public bool Keep { get; set; }
+}
+
 public sealed class DeepFreezePayload
 {
     /// <summary>true: restart Frozen (protected again). false: restart Thawed (changes kept until re-frozen).</summary>
@@ -586,6 +599,15 @@ public sealed class RestrictionsPayload
     /// <summary>Wi-Fi networks the PC may use; empty = no check. Another network: warning, then back to one of these.</summary>
     public List<string> AllowedSsids { get; set; } = new();
     public string WifiWarning { get; set; } = "";
+
+    /// <summary>
+    /// Airplane mode cannot be turned on while <see cref="AllowedSsids"/> is not empty (1.3.64+): a student in airplane
+    /// mode had left the class network for good. Off when an older teacher does not send it.
+    /// </summary>
+    public bool BlockAirplaneMode { get; set; }
+
+    /// <summary>The "screen resolution" add-on is on: a resolution the teacher asked to keep is put back (1.3.64+).</summary>
+    public bool ResolutionAddon { get; set; }
     public int WifiReturnSeconds { get; set; } = 3;
 }
 

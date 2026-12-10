@@ -1,7 +1,7 @@
 <Window x:Class="TeacherHelper.Teacher.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="الإعدادات" Width="760" Height="760" MinHeight="500"
+        Title="الإعدادات" Width="900" Height="640" MinWidth="700" MinHeight="460"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         FlowDirection="RightToLeft" FontFamily="Segoe UI" FontSize="13" Background="#F4F4F4">
     <Window.Resources>
@@ -28,6 +28,56 @@
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Margin" Value="0,0,0,8" />
         </Style>
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="#333" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <Style x:Key="Page" TargetType="StackPanel">
+            <Setter Property="Visibility" Value="Collapsed" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="#D6D6D6" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <Style x:Key="Addon" TargetType="CheckBox">
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Margin" Value="0,2,0,4" />
+        </Style>
+        <Style x:Key="AddonOptions" TargetType="StackPanel">
+            <Setter Property="Margin" Value="24,4,0,0" />
+        </Style>
+        <Style x:Key="SectionItem" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="16,10" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="#E8E8E8" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="Transparent" Padding="{TemplateBinding Padding}" BorderThickness="0,0,4,0" BorderBrush="Transparent">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#4A4A4A" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#5A5A5A" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#F5A623" />
+                                <Setter Property="Foreground" Value="White" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <DockPanel>
@@ -38,187 +88,291 @@
             </StackPanel>
         </Border>
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
-            <StackPanel>
-                <GroupBox Header="شاشة القفل">
-                    <StackPanel>
-                        <TextBlock Text="النص الذي يظهر للتلاميذ:" />
-                        <TextBox x:Name="LockText" AcceptsReturn="True" TextWrapping="Wrap" Height="60" />
-                        <DockPanel>
-                            <TextBlock Text="حجم الخط:" VerticalAlignment="Center" />
-                            <TextBlock x:Name="FontSizeLabel" DockPanel.Dock="Right" Width="40" VerticalAlignment="Center" TextAlignment="Center" />
-                            <Slider x:Name="LockFontSize" Minimum="24" Maximum="140" TickFrequency="4" IsSnapToTickEnabled="True"
-                                    Margin="10,0" VerticalAlignment="Center" ValueChanged="LockFontSize_ValueChanged" />
-                        </DockPanel>
-                        <TextBlock Text="صورة الخلفية:" Margin="0,10,0,4" />
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Left" VerticalAlignment="Top" Margin="12,0,0,0">
-                                <Button Content="اختيار صورة..." Padding="12,4" Click="ChooseImage_Click" />
-                                <Button Content="إزالة الصورة" Padding="12,4" Margin="0,6,0,0" Click="RemoveImage_Click" />
-                            </StackPanel>
-                            <Border BorderBrush="#CCC" BorderThickness="1" Width="256" Height="144" HorizontalAlignment="Left">
-                                <Grid>
-                                    <Grid.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                            <GradientStop Color="#0F3D6E" Offset="0" />
-                                            <GradientStop Color="#1B6FB5" Offset="1" />
-                                        </LinearGradientBrush>
-                                    </Grid.Background>
-                                    <Image x:Name="ImagePreview" Stretch="UniformToFill" />
-                                    <TextBlock x:Name="PreviewText" Foreground="White" FontWeight="Bold" FontSize="14"
-                                               TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="8" />
-                                </Grid>
-                            </Border>
-                        </DockPanel>
-                    </StackPanel>
-                </GroupBox>
+        <!-- Sections (right side in Arabic layout) -->
+        <Border DockPanel.Dock="Left" Width="190" Background="#3F3F3F">
+            <ListBox x:Name="Sections" Background="Transparent" BorderThickness="0" Margin="0,10,0,0"
+                     ItemContainerStyle="{StaticResource SectionItem}" SelectionChanged="Sections_SelectionChanged"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBoxItem Content="عرض الشاشة" Tag="PageShare" />
+                <ListBoxItem Content="شاشات التلاميذ" Tag="PageThumbs" />
+                <ListBoxItem Content="القفل والتنظيف" Tag="PageLock" />
+                <ListBoxItem Content="الحماية" Tag="PageProtect" />
+                <ListBoxItem Content="ملفات التلاميذ" Tag="PageFiles" />
+                <ListBoxItem Content="القسم والاتصال" Tag="PageClass" />
+                <ListBoxItem Content="الإضافات" Tag="PageAddons" />
+                <ListBoxItem Content="عام" Tag="PageGeneral" />
+            </ListBox>
+        </Border>
 
-                <GroupBox Header="عرض الشاشة">
-                    <StackPanel>
-                        <TextBlock Text="جودة البث:" />
-                        <ComboBox x:Name="Quality" DisplayMemberPath="Label" Margin="0,2,0,6" />
-                        <DockPanel Margin="0,2,0,6">
-                            <TextBlock Text="عدد الصور في الثانية:" VerticalAlignment="Center" />
-                            <ComboBox x:Name="Fps" Width="170" Margin="8,0" HorizontalAlignment="Left" />
-                        </DockPanel>
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="أكثر = حركة أنعم (فيديو، فأرة) لكن استهلاك أكبر للشبكة والمعالج. يُطبَّق عند العرض التالي." />
-                        <CheckBox x:Name="SeparateCursor" Content="إرسال شكل الفأرة منفصلاً (حركة الفأرة أنعم عند التلاميذ)" Margin="0,4,0,2" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="يُرسَل موضع الفأرة 30 مرة في الثانية بمعزل عن الصورة، مهما كان عدد الصور في الثانية. يمكن تغييره أيضاً أثناء العرض من الشريط أعلى الشاشة. الحواسيب ذات برنامج التلميذ القديم ترى الفأرة داخل الصورة كما كانت." />
-                        <CheckBox x:Name="ShowClicks" Content="إظهار نقرات الفأرة للتلاميذ (فأرة صغيرة بجانب المؤشر، الزر المضغوط بالأحمر)" Margin="0,4,0,2" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="تعمل مع «إرسال شكل الفأرة منفصلاً». لا تظهر النقرات فوق برامج تعمل كمسؤول إن لم يكن برنامج الأستاذ كذلك." />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="الشاشة تُضغط مرة واحدة فقط مهما كان عدد التلاميذ. الشاشات الثابتة (شرائح، كود) تستهلك أقل بكثير من الحد الأقصى." />
-                        <CheckBox x:Name="ShareRdp" Content="طريقة العرض: RDP (تجريبي) بدل الفيديو — للشبكات البطيئة جداً" Margin="0,4,0,2" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="يرسل فقط أجزاء الشاشة التي تتغير، والنص يبقى حاداً، والشاشة الثابتة لا تستهلك شيئاً تقريباً. الفيديو داخل الشاشة يكون متقطعاً. يتطلب برنامج التلميذ بنفس الإصدار. يُطبَّق عند العرض التالي." />
-                        <CheckBox x:Name="Multicast" Content="إرسال جماعي (Multicast): نسخة واحدة على الشبكة لكل القسم" Margin="0,4,0,2" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="غير مفعّل افتراضياً: على أغلب شبكات الويفي يُرسَل البث الجماعي ببطء شديد فتصبح الشاشة المعروضة متقطعة أو متجمدة وغير قابلة للاستعمال. فعّله فقط إذا كانت كل الحواسيب موصولة بالكابل، أو بعد أن يُظهر «اختبار الشبكة 1» سرعة كافية." />
-                        <Expander x:Name="ShareAdvanced" Header="خيارات متقدمة (السرعة والألوان)" Margin="0,4,0,0">
-                            <StackPanel Margin="12,6,0,0">
-                                <CheckBox x:Name="CustomBitrate" Content="تحديد حد السرعة يدوياً (فيديو و RDP):" Margin="0,2,0,4"
-                                          Checked="CustomBitrate_Changed" Unchecked="CustomBitrate_Changed" />
-                                <DockPanel Margin="0,0,0,6">
-                                    <TextBlock x:Name="BitrateLabel" DockPanel.Dock="Right" Width="130" VerticalAlignment="Center" TextAlignment="Left" />
-                                    <Slider x:Name="BitrateKbps" Minimum="200" Maximum="4000" TickFrequency="100" IsSnapToTickEnabled="True"
-                                            Margin="0,0,10,0" VerticalAlignment="Center" ValueChanged="BitrateKbps_ValueChanged" />
-                                </DockPanel>
-                                <CheckBox x:Name="Rdp8BitColor" Content="ألوان 8-بت في RDP (أسرع على الشبكات الضعيفة، ألوان أقل دقة)" Margin="0,2,0,2" />
-                            </StackPanel>
-                        </Expander>
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="تشغيل الحواسيب">
-                    <StackPanel>
-                        <CheckBox x:Name="WakeOnStart" Content="تشغيل كل حواسيب التلاميذ المطفأة عند فتح البرنامج (Wake-on-LAN)" Margin="0,4,0,2" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="يعمل فقط مع الحواسيب الموصولة بخيط الشبكة والتي فُعّل فيها Wake-on-LAN في BIOS وفي بطاقة الشبكة. يمكن تشغيلها أيضاً في أي وقت من زر الطاقة." />
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="صور شاشات التلاميذ">
-                    <StackPanel>
-                        <CheckBox x:Name="Thumbnails" Content="عرض صورة مصغرة لشاشة كل تلميذ في القائمة" Margin="0,4,0,6" />
-                        <CheckBox x:Name="ShowViewNotice" Content="إعلام التلميذ عند مشاهدة شاشته (شارة صغيرة في زاوية الشاشة)" Margin="0,0,0,6" />
-                        <DockPanel Margin="0,0,0,6">
-                            <TextBlock Text="علامة «خامل» بعد" VerticalAlignment="Center" />
-                            <ComboBox x:Name="IdleMinutes" Width="70" Margin="8,0" />
-                            <TextBlock Text="دقائق دون استعمال الفأرة أو لوحة المفاتيح (0 = أبداً)" VerticalAlignment="Center" />
-                        </DockPanel>
-                        <DockPanel>
-                            <TextBlock Text="التحديث كل" VerticalAlignment="Center" />
-                            <ComboBox x:Name="ThumbSeconds" Width="70" Margin="8,0" />
-                            <TextBlock Text="ثانية" VerticalAlignment="Center" />
-                        </DockPanel>
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
-                                   Text="تُرسل الصورة فقط عندما تتغير الشاشة (حوالي 20 ك.ب)، وتتوقف أثناء عرض شاشتك. على شبكة ويفي ضعيفة اختر مدة أطول." />
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="تنظيف سطح المكتب">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="يُغلق كل نافذة مفتوحة ونوافذ المستكشف. بالإضافة إلى ذلك تُغلق البرامج التالية حتى لو لم تكن لها نافذة ظاهرة (اسم العملية، سطر لكل برنامج):" />
-                        <TextBox x:Name="AlwaysClose" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" FlowDirection="LeftToRight" />
-                        <TextBlock Text="برامج محمية لا تُغلق أبداً (سطر لكل برنامج):" />
-                        <TextBox x:Name="ProtectedApps" AcceptsReturn="True" Height="60" VerticalScrollBarVisibility="Auto" FlowDirection="LeftToRight" />
-                        <CheckBox x:Name="LockAfterClean" Content="قفل الشاشات بعد التنظيف" />
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="حماية حواسيب التلاميذ">
-                    <StackPanel>
-                        <CheckBox x:Name="BlockCtrlAltDel" Margin="0,4,0,2"
-                                  Content="تعطيل خيارات Ctrl+Alt+Del: تغيير كلمة السر وتسجيل الخروج (يبقى القفل وإعادة التشغيل وإيقاف التشغيل)" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="لا يستطيع التلميذ تغيير كلمة سر الحساب. يمكنك دائماً إيقاف الحواسيب أو إعادة تشغيلها من هذا البرنامج." />
-                        <CheckBox x:Name="DisableTaskManager" Margin="0,4,0,2"
-                                  Content="تعطيل مدير المهام (Task Manager و Ctrl+Shift+Esc) دائماً" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="بدون هذا الخيار يُعطَّل مدير المهام فقط أثناء قفل الشاشة. يبقى الإعداد مطبقاً على الحاسوب حتى لو لم يكن برنامج الأستاذ مفتوحاً، ويُزال عند إلغاء تثبيت برنامج التلميذ." />
-                        <CheckBox x:Name="HideNetworkIcon" Margin="0,4,0,2" Content="إخفاء رمز الشبكة من شريط المهام (Windows 7–10؛ لا يمكن على Windows 11)" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="ويندوز 7 إلى 10 (قد يظهر بعد إعادة تسجيل الدخول). في ويندوز 11 تبقى الشبكة في الإعدادات السريعة." />
-                        <CheckBox x:Name="KeepAwake" Margin="0,4,0,2" Content="منع السكون وشاشة التوقف وإطفاء الشاشة، وإيقاف توفير الطاقة في بطاقة الشبكة (Wi-Fi)" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="بدون هذا قد لا يصل الأستاذ إلى الحاسوب عندما تظهر شاشة التوقف أو تنطفئ الشاشة أو تدخل بطاقة الواي فاي في توفير الطاقة. يُرجَع كل شيء كما كان عند إلغاء الخيار." />
-                        <CheckBox x:Name="KeyboardsFrArOnly" Margin="0,4,0,2" Content="حذف كل لغات لوحة المفاتيح ما عدا الفرنسية والعربية" />
-                        <CheckBox x:Name="KeyboardsAddFrAr" Margin="20,2,0,2" Content="إضافة الفرنسية (AZERTY) والعربية إن لم تكونا موجودتين" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="يُطبَّق على حساب التلميذ فوراً وفي كل اتصال (إن أضاف التلميذ لغة أخرى تُحذف). اللغات المحذوفة لا تُرجَع عند إلغاء الخيار." />
-                        <Button x:Name="WifiButton" HorizontalAlignment="Left" Padding="12,3" Margin="0,8,0,0" Click="Wifi_Click" />
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="ملفات التلاميذ">
-                    <StackPanel>
-                        <CheckBox x:Name="AllowStudentFiles" Content="السماح للتلاميذ بإرسال الملفات إلى الأستاذ (من قائمة «إرسال إلى» أو أيقونة البرنامج)" Margin="0,4,0,6" />
-                        <TextBlock Text="مجلد حفظ الملفات المستلمة (اتركه فارغاً للحفظ في سطح المكتب\ملفات التلاميذ):" />
-                        <DockPanel Margin="0,2,0,6">
-                            <Button DockPanel.Dock="Right" Content="استعراض..." Padding="12,3" Margin="8,0,0,0" Click="BrowseStudentFiles_Click" />
-                            <TextBox x:Name="StudentFilesFolder" FlowDirection="LeftToRight" Margin="0" />
-                        </DockPanel>
-                        <DockPanel Margin="0,2,0,4">
-                            <TextBlock Text="الحد الأقصى لحجم الإرسال الواحد:" VerticalAlignment="Center" />
-                            <ComboBox x:Name="StudentFilesMaxMb" Width="130" Margin="8,0" HorizontalAlignment="Left" />
-                            <TextBlock Text="ميغابايت" VerticalAlignment="Center" />
-                        </DockPanel>
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="يُحفظ كل ملف في مجلد باسم التلميذ/الحاسوب، وتُسمى الملفات المكررة تلقائياً دون استبدال الملفات السابقة." />
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="القسم والاتصال">
-                    <StackPanel>
-                        <TextBlock Text="كلمة سر القسم:" />
-                        <TextBox x:Name="ClassPassword" FlowDirection="LeftToRight" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="يجب أن تكون نفسها على حواسيب التلاميذ (تُحدَّد عند تثبيت برنامج التلميذ). تغييرها يتطلب إعادة تشغيل البرنامج." />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="نصيحة: كلمة سر قصيرة (3 أحرف على الأكثر، مثل tp) لأنها تُطلب لإلغاء التثبيت على كل حاسوب. يمكنك وضعها وحدها في ملف password.txt بجانب مثبّت التلميذ (بدلاً من class.json)." />
-                        <TextBlock Text="اسم حاسوب الأستاذ:" />
-                        <TextBox x:Name="TeacherName" FlowDirection="LeftToRight" />
-                        <TextBlock Text="مفتاح الأستاذ (للحواسيب ذات الحساب المحدود):" Margin="0,10,0,0" />
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="يسمح بتحديث برنامج التلميذ وتنفيذ أوامر المسؤول على الحواسيب التي حساب التلميذ فيها ليس حساب مسؤول. يُثبَّت على كل حاسوب مرة واحدة: ضع ملف class.json بجانب مثبّت التلميذ ثم ثبّته (مثبّت الأستاذ يكتب هذا الملف بجانبه تلقائياً)." />
-                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                            <Button Content="حفظ ملف class.json..." Padding="12,3" Click="SaveClassFile_Click" />
-                            <Button Content="نسخة احتياطية من المفتاح..." Padding="12,3" Margin="8,0,0,0" Click="ExportKey_Click" />
-                            <Button Content="استرجاع المفتاح..." Padding="12,3" Margin="8,0,0,0" Click="ImportKey_Click" />
+        <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" Padding="20,16">
+            <Grid>
+                <!-- ================================================================ screen share -->
+                <StackPanel x:Name="PageShare" Style="{StaticResource Page}">
+                    <TextBlock Text="عرض الشاشة" Style="{StaticResource PageTitle}" />
+                    <GroupBox Header="طريقة العرض">
+                        <StackPanel>
+                            <RadioButton x:Name="ShareVideo" GroupName="ShareMethod" FontWeight="SemiBold" Margin="0,4,0,2"
+                                         Content="فيديو (الافتراضي)" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="20,0,0,8"
+                                       Text="حركة سلسة: مناسب للفيديو والحركة والفأرة. يدعم «إعادة مشاهدة العرض» عند التلاميذ بعد انتهائه. يستهلك الشبكة باستمرار حتى لو كانت الشاشة ثابتة." />
+                            <RadioButton x:Name="ShareRdp" GroupName="ShareMethod" FontWeight="SemiBold" Margin="0,4,0,2"
+                                         Content="RDP — للنصوص والشاشة الثابتة (تجريبي)" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="20,0,0,4"
+                                       Text="يرسل فقط ما يتغير على الشاشة: النص يبقى حاداً، والشاشة الثابتة (شرائح، كود، وثيقة) لا تستهلك شيئاً تقريباً، فهو الأنسب للشبكات البطيئة جداً. لكن الفيديو والحركة يظهران متقطعين، و«إعادة مشاهدة العرض» غير متوفرة. يتطلب برنامج التلميذ بنفس الإصدار." />
+                            <CheckBox x:Name="Rdp8BitColor" Content="ألوان 8-بت في RDP (أسرع على الشبكات الضعيفة، ألوان أقل دقة)" Margin="20,2,0,6" />
+                            <TextBlock Style="{StaticResource Hint}" Text="يُطبَّق عند العرض التالي." />
                         </StackPanel>
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="احتفظ بنسخة احتياطية في مكان آمن: بعد إعادة تثبيت ويندوز على حاسوب الأستاذ أو تغييره، بدونها يجب تثبيت برنامج التلميذ من جديد على كل الحواسيب. من يملك هذه النسخة يستطيع تنفيذ أوامر المسؤول على حواسيب القسم." />
-                    </StackPanel>
-                </GroupBox>
+                    </GroupBox>
+                    <GroupBox Header="الجودة">
+                        <StackPanel>
+                            <TextBlock Text="جودة البث:" />
+                            <ComboBox x:Name="Quality" DisplayMemberPath="Label" Margin="0,2,0,6" />
+                            <DockPanel Margin="0,2,0,6">
+                                <TextBlock Text="عدد الصور في الثانية:" VerticalAlignment="Center" />
+                                <ComboBox x:Name="Fps" Width="170" Margin="8,0" HorizontalAlignment="Left" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="أكثر = حركة أنعم (فيديو، فأرة) لكن استهلاك أكبر للشبكة والمعالج. يُطبَّق عند العرض التالي. الشاشة تُضغط مرة واحدة فقط مهما كان عدد التلاميذ، والشاشات الثابتة (شرائح، كود) تستهلك أقل بكثير من الحد الأقصى." />
+                            <CheckBox x:Name="CustomBitrate" Content="حد السرعة (فيديو و RDP):" Margin="0,6,0,4"
+                                      Checked="CustomBitrate_Changed" Unchecked="CustomBitrate_Changed" />
+                            <DockPanel Margin="20,0,0,2">
+                                <TextBlock x:Name="BitrateLabel" DockPanel.Dock="Right" Width="130" VerticalAlignment="Center" TextAlignment="Left" />
+                                <Slider x:Name="BitrateKbps" Minimum="200" Maximum="4000" TickFrequency="100" IsSnapToTickEnabled="True"
+                                        Margin="0,0,10,0" VerticalAlignment="Center" ValueChanged="BitrateKbps_ValueChanged" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="20,0,0,0"
+                                       Text="الافتراضي 2 ميغابت/ث لكل حاسوب. بدون حد تُستعمل سرعة الجودة المختارة." />
+                        </StackPanel>
+                    </GroupBox>
+                    <GroupBox Header="الفأرة">
+                        <StackPanel>
+                            <CheckBox x:Name="SeparateCursor" Content="إرسال شكل الفأرة منفصلاً (حركة الفأرة أنعم عند التلاميذ)" Margin="0,4,0,2" />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="يُرسَل موضع الفأرة 30 مرة في الثانية بمعزل عن الصورة. يمكن تغييره أيضاً أثناء العرض من الشريط أعلى الشاشة." />
+                            <CheckBox x:Name="ShowClicks" Content="إظهار نقرات الفأرة للتلاميذ (فأرة صغيرة بجانب المؤشر، الزر المضغوط بالأحمر)" Margin="0,4,0,2" />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="تعمل مع «إرسال شكل الفأرة منفصلاً». لا تظهر النقرات فوق برامج تعمل كمسؤول إن لم يكن برنامج الأستاذ كذلك." />
+                        </StackPanel>
+                    </GroupBox>
+                    <GroupBox Header="الشبكة">
+                        <StackPanel>
+                            <CheckBox x:Name="Multicast" Content="إرسال جماعي (Multicast): نسخة واحدة على الشبكة لكل القسم" Margin="0,4,0,2" />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="غير مفعّل افتراضياً: على أغلب شبكات الويفي يُرسَل البث الجماعي ببطء شديد فتصبح الشاشة المعروضة متقطعة أو متجمدة. فعّله فقط إذا كانت كل الحواسيب موصولة بالكابل، أو بعد أن يُظهر «اختبار الشبكة» سرعة كافية." />
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
 
-                <GroupBox Header="عام">
-                    <CheckBox x:Name="StartWithWindows" Content="تشغيل البرنامج تلقائياً عند بدء ويندوز" />
-                </GroupBox>
-            </StackPanel>
+                <!-- ================================================================ student screens -->
+                <StackPanel x:Name="PageThumbs" Style="{StaticResource Page}">
+                    <TextBlock Text="شاشات التلاميذ" Style="{StaticResource PageTitle}" />
+                    <GroupBox Header="الصور المصغرة">
+                        <StackPanel>
+                            <CheckBox x:Name="Thumbnails" Content="عرض صورة مصغرة لشاشة كل تلميذ في القائمة" Margin="0,4,0,6" />
+                            <DockPanel>
+                                <TextBlock Text="التحديث كل" VerticalAlignment="Center" />
+                                <ComboBox x:Name="ThumbSeconds" Width="70" Margin="8,0" />
+                                <TextBlock Text="ثانية" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
+                                       Text="تُرسل الصورة فقط عندما تتغير الشاشة (حوالي 20 ك.ب)، وتتوقف أثناء عرض شاشتك. على شبكة ويفي ضعيفة اختر مدة أطول." />
+                        </StackPanel>
+                    </GroupBox>
+                    <GroupBox Header="المتابعة">
+                        <StackPanel>
+                            <CheckBox x:Name="ShowViewNotice" Content="إعلام التلميذ عند مشاهدة شاشته (شارة صغيرة في زاوية الشاشة)" Margin="0,4,0,6" />
+                            <DockPanel>
+                                <TextBlock Text="علامة «خامل» بعد" VerticalAlignment="Center" />
+                                <ComboBox x:Name="IdleMinutes" Width="70" Margin="8,0" />
+                                <TextBlock Text="دقائق دون استعمال الفأرة أو لوحة المفاتيح (0 = أبداً)" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+
+                <!-- ================================================================ lock and clean -->
+                <StackPanel x:Name="PageLock" Style="{StaticResource Page}">
+                    <TextBlock Text="القفل والتنظيف" Style="{StaticResource PageTitle}" />
+                    <GroupBox Header="شاشة القفل">
+                        <StackPanel>
+                            <TextBlock Text="النص الذي يظهر للتلاميذ:" />
+                            <TextBox x:Name="LockText" AcceptsReturn="True" TextWrapping="Wrap" Height="60" />
+                            <DockPanel>
+                                <TextBlock Text="حجم الخط:" VerticalAlignment="Center" />
+                                <TextBlock x:Name="FontSizeLabel" DockPanel.Dock="Right" Width="40" VerticalAlignment="Center" TextAlignment="Center" />
+                                <Slider x:Name="LockFontSize" Minimum="24" Maximum="140" TickFrequency="4" IsSnapToTickEnabled="True"
+                                        Margin="10,0" VerticalAlignment="Center" ValueChanged="LockFontSize_ValueChanged" />
+                            </DockPanel>
+                            <TextBlock Text="صورة الخلفية:" Margin="0,10,0,4" />
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Left" VerticalAlignment="Top" Margin="12,0,0,0">
+                                    <Button Content="اختيار صورة..." Padding="12,4" Click="ChooseImage_Click" />
+                                    <Button Content="إزالة الصورة" Padding="12,4" Margin="0,6,0,0" Click="RemoveImage_Click" />
+                                </StackPanel>
+                                <Border BorderBrush="#CCC" BorderThickness="1" Width="256" Height="144" HorizontalAlignment="Left">
+                                    <Grid>
+                                        <Grid.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#0F3D6E" Offset="0" />
+                                                <GradientStop Color="#1B6FB5" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Grid.Background>
+                                        <Image x:Name="ImagePreview" Stretch="UniformToFill" />
+                                        <TextBlock x:Name="PreviewText" Foreground="White" FontWeight="Bold" FontSize="14"
+                                                   TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="8" />
+                                    </Grid>
+                                </Border>
+                            </DockPanel>
+                        </StackPanel>
+                    </GroupBox>
+                    <GroupBox Header="تنظيف سطح المكتب">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="يُغلق كل نافذة مفتوحة ونوافذ المستكشف. بالإضافة إلى ذلك تُغلق البرامج التالية حتى لو لم تكن لها نافذة ظاهرة (اسم العملية، سطر لكل برنامج):" />
+                            <TextBox x:Name="AlwaysClose" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto" FlowDirection="LeftToRight" />
+                            <TextBlock Text="برامج محمية لا تُغلق أبداً (سطر لكل برنامج):" />
+                            <TextBox x:Name="ProtectedApps" AcceptsReturn="True" Height="60" VerticalScrollBarVisibility="Auto" FlowDirection="LeftToRight" />
+                            <CheckBox x:Name="LockAfterClean" Content="قفل الشاشات بعد التنظيف" />
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+
+                <!-- ================================================================ protection -->
+                <StackPanel x:Name="PageProtect" Style="{StaticResource Page}">
+                    <TextBlock Text="الحماية" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,-6,0,12"
+                               Text="نفس الخيارات موجودة في زر «حماية» في الشريط. تبقى مطبقة على الحاسوب حتى لو لم يكن برنامج الأستاذ مفتوحاً، وتُزال عند إلغاء تثبيت برنامج التلميذ." />
+                    <GroupBox Header="ويندوز">
+                        <StackPanel>
+                            <CheckBox x:Name="DisableTaskManager" Margin="0,4,0,2"
+                                      Content="تعطيل مدير المهام (Task Manager و Ctrl+Shift+Esc) دائماً" />
+                            <TextBlock Style="{StaticResource Hint}" Text="بدون هذا الخيار يُعطَّل مدير المهام فقط أثناء قفل الشاشة." />
+                            <CheckBox x:Name="BlockCtrlAltDel" Margin="0,4,0,2"
+                                      Content="تعطيل خيارات Ctrl+Alt+Del: تغيير كلمة السر وتسجيل الخروج (يبقى القفل وإعادة التشغيل وإيقاف التشغيل)" />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="لا يستطيع التلميذ تغيير كلمة سر الحساب. يمكنك دائماً إيقاف الحواسيب أو إعادة تشغيلها من هذا البرنامج." />
+                            <CheckBox x:Name="KeepAwake" Margin="0,4,0,2" Content="منع السكون وشاشة التوقف وإطفاء الشاشة، وإيقاف توفير الطاقة في بطاقة الشبكة (Wi-Fi)" />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="بدون هذا قد لا يصل الأستاذ إلى الحاسوب عندما تظهر شاشة التوقف أو تنطفئ الشاشة أو تدخل بطاقة الواي فاي في توفير الطاقة. يُرجَع كل شيء كما كان عند إلغاء الخيار." />
+                        </StackPanel>
+                    </GroupBox>
+                    <GroupBox Header="الشبكة">
+                        <StackPanel>
+                            <Button x:Name="WifiButton" HorizontalAlignment="Left" Padding="12,3" Margin="0,4,0,6" Click="Wifi_Click" />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="إن غيّر التلميذ الشبكة يظهر تحذير صغير ثم يُرجَع الحاسوب إلى شبكة القسم. ما دامت الشبكات محددة يُمنع وضع الطائرة أيضاً (Windows 8–11)." />
+                            <CheckBox x:Name="HideNetworkIcon" Margin="0,4,0,2" Content="إخفاء رمز الشبكة من شريط المهام (Windows 7–10؛ لا يمكن على Windows 11)" />
+                            <TextBlock Style="{StaticResource Hint}" Text="قد يظهر التغيير بعد إعادة تسجيل الدخول." />
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+
+                <!-- ================================================================ student files -->
+                <StackPanel x:Name="PageFiles" Style="{StaticResource Page}">
+                    <TextBlock Text="ملفات التلاميذ" Style="{StaticResource PageTitle}" />
+                    <GroupBox Header="استقبال الملفات">
+                        <StackPanel>
+                            <CheckBox x:Name="AllowStudentFiles" Content="السماح للتلاميذ بإرسال الملفات إلى الأستاذ (من قائمة «إرسال إلى» أو أيقونة البرنامج)" Margin="0,4,0,6" />
+                            <TextBlock Text="مجلد حفظ الملفات المستلمة (اتركه فارغاً للحفظ في سطح المكتب\ملفات التلاميذ):" />
+                            <DockPanel Margin="0,2,0,6">
+                                <Button DockPanel.Dock="Right" Content="استعراض..." Padding="12,3" Margin="8,0,0,0" Click="BrowseStudentFiles_Click" />
+                                <TextBox x:Name="StudentFilesFolder" FlowDirection="LeftToRight" Margin="0" />
+                            </DockPanel>
+                            <DockPanel Margin="0,2,0,4">
+                                <TextBlock Text="الحد الأقصى لحجم الإرسال الواحد:" VerticalAlignment="Center" />
+                                <ComboBox x:Name="StudentFilesMaxMb" Width="130" Margin="8,0" HorizontalAlignment="Left" />
+                                <TextBlock Text="ميغابايت" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="يُحفظ كل ملف في مجلد باسم التلميذ/الحاسوب، وتُسمى الملفات المكررة تلقائياً دون استبدال الملفات السابقة." />
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+
+                <!-- ================================================================ class and connection -->
+                <StackPanel x:Name="PageClass" Style="{StaticResource Page}">
+                    <TextBlock Text="القسم والاتصال" Style="{StaticResource PageTitle}" />
+                    <GroupBox Header="الاتصال">
+                        <StackPanel>
+                            <TextBlock Text="كلمة سر القسم:" />
+                            <TextBox x:Name="ClassPassword" FlowDirection="LeftToRight" />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="يجب أن تكون نفسها على حواسيب التلاميذ (تُحدَّد عند تثبيت برنامج التلميذ). تغييرها يتطلب إعادة تشغيل البرنامج." />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="نصيحة: كلمة سر قصيرة (3 أحرف على الأكثر، مثل tp) لأنها تُطلب لإلغاء التثبيت على كل حاسوب. يمكنك وضعها وحدها في ملف password.txt بجانب مثبّت التلميذ (بدلاً من class.json)." />
+                            <TextBlock Text="اسم حاسوب الأستاذ:" />
+                            <TextBox x:Name="TeacherName" FlowDirection="LeftToRight" />
+                        </StackPanel>
+                    </GroupBox>
+                    <GroupBox Header="مفتاح الأستاذ (للحواسيب ذات الحساب المحدود)">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="يسمح بتحديث برنامج التلميذ وتنفيذ أوامر المسؤول على الحواسيب التي حساب التلميذ فيها ليس حساب مسؤول. يُثبَّت على كل حاسوب مرة واحدة: ضع ملف class.json بجانب مثبّت التلميذ ثم ثبّته (مثبّت الأستاذ يكتب هذا الملف بجانبه تلقائياً)." />
+                            <WrapPanel Margin="0,4,0,0">
+                                <Button Content="حفظ ملف class.json..." Padding="12,3" Margin="0,0,8,4" Click="SaveClassFile_Click" />
+                                <Button Content="نسخة احتياطية من المفتاح..." Padding="12,3" Margin="0,0,8,4" Click="ExportKey_Click" />
+                                <Button Content="استرجاع المفتاح..." Padding="12,3" Margin="0,0,8,4" Click="ImportKey_Click" />
+                            </WrapPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                                       Text="احتفظ بنسخة احتياطية في مكان آمن: بعد إعادة تثبيت ويندوز على حاسوب الأستاذ أو تغييره، بدونها يجب تثبيت برنامج التلميذ من جديد على كل الحواسيب. من يملك هذه النسخة يستطيع تنفيذ أوامر المسؤول على حواسيب القسم." />
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+
+                <!-- ================================================================ add-ons -->
+                <StackPanel x:Name="PageAddons" Style="{StaticResource Page}">
+                    <TextBlock Text="الإضافات" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,-6,0,12"
+                               Text="ميزات لا تحتاجها أغلب القاعات. تبقى مخفية من القوائم حتى تفعّلها هنا، ولا تحتاج تثبيت أي شيء. عند إلغاء إضافة تُحفظ خياراتها، وتُرفع القيود التي تفرضها على الحواسيب." />
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <CheckBox x:Name="AddonDeepFreeze" Style="{StaticResource Addon}" Content="Deep Freeze" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="24,0,0,4"
+                                       Text="في زر «إيقاف التشغيل»: إعادة التشغيل بدون تجميد / مع التجميد. وفي القائمة: عمود «التجميد» وشارة مجمّد/غير مجمّد وفرز الحواسيب حسبها. (Deep Freeze Standard)" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <CheckBox x:Name="AddonKeyboards" Style="{StaticResource Addon}" Content="لغات لوحة المفاتيح" Checked="Addon_Changed" Unchecked="Addon_Changed" />
+                            <StackPanel x:Name="KeyboardsOptions" Style="{StaticResource AddonOptions}">
+                                <CheckBox x:Name="KeyboardsFrArOnly" Margin="0,2,0,2" Content="حذف كل لغات لوحة المفاتيح ما عدا الفرنسية والعربية" />
+                                <CheckBox x:Name="KeyboardsAddFrAr" Margin="20,2,0,2" Content="إضافة الفرنسية (AZERTY) والعربية إن لم تكونا موجودتين" />
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="يُطبَّق على حساب التلميذ فوراً وفي كل اتصال (إن أضاف التلميذ لغة أخرى تُحذف). اللغات المحذوفة لا تُرجَع عند إلغاء الخيار. موجود أيضاً في زر «حماية»." />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <CheckBox x:Name="AddonResolution" Style="{StaticResource Addon}" Content="دقة الشاشة" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="24,0,0,4"
+                                       Text="زر الفأرة الأيمن على حاسوب (أو على عدة حواسيب محددة): «دقة الشاشة...» لتغيير دقة شاشات التلاميذ، مع خيار إرجاعها إن غيّرها التلميذ." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <CheckBox x:Name="AddonWake" Style="{StaticResource Addon}" Content="Wake-on-LAN" Checked="Addon_Changed" Unchecked="Addon_Changed" />
+                            <StackPanel x:Name="WakeOptions" Style="{StaticResource AddonOptions}">
+                                <CheckBox x:Name="WakeOnStart" Content="تشغيل كل حواسيب التلاميذ المطفأة عند فتح البرنامج" Margin="0,2,0,2" />
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="يعمل فقط مع الحواسيب الموصولة بخيط الشبكة والتي فُعّل فيها Wake-on-LAN في BIOS وفي بطاقة الشبكة. يمكن تشغيلها أيضاً في أي وقت من زر «إيقاف التشغيل»." />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ================================================================ general -->
+                <StackPanel x:Name="PageGeneral" Style="{StaticResource Page}">
+                    <TextBlock Text="عام" Style="{StaticResource PageTitle}" />
+                    <GroupBox Header="بدء التشغيل">
+                        <CheckBox x:Name="StartWithWindows" Content="تشغيل البرنامج تلقائياً عند بدء ويندوز" Margin="0,4" />
+                    </GroupBox>
+                </StackPanel>
+            </Grid>
         </ScrollViewer>
     </DockPanel>
 </Window>

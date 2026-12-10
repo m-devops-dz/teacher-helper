@@ -217,6 +217,7 @@ public partial class App : Application
         Restrictions.Apply(_state.Restrictions, locked: false, _classKey);
         PowerKeeper.Apply(_state.Restrictions.KeepAwake);
         Keyboards.Apply(_state.Restrictions);
+        StartResolutionGuard();
 
         _lockScreen = new LockScreen();
         // Lock windows and picture ready before the teacher's first "lock" (once the PC has settled after sign-in).
@@ -446,6 +447,16 @@ public partial class App : Application
                     await Task.Run(() => StudentActions.Power(power));
                     return;
 
+                case MsgType.Resolution:
+                    var res = env.Data<ResolutionPayload>();
+                    _state.KeptResolution = res.Keep ? res : null;
+                    _state.Save();
+                    var resError = ScreenResolution.Apply(res.Width, res.Height);
+                    var now = ScreenResolution.Current;
+                    Reply(MsgType.Resolution, resError is null, resError ?? $"الدقة: {now.Width}×{now.Height}");
+                    _link.Send(MsgType.Status, CurrentState());
+                    return;
+
                 case MsgType.DeepFreeze:
                     var df = env.Data<DeepFreezePayload>();
                     try
@@ -540,6 +551,7 @@ public partial class App : Application
                     _wifi.Update(_state.Restrictions);
                     PowerKeeper.Apply(_state.Restrictions.KeepAwake);
                     Keyboards.Apply(_state.Restrictions);
+                    _resolutionCheck.Start();
                     Log.Info($"Restrictions: Ctrl+Alt+Del {_state.Restrictions.BlockCtrlAltDel}, Task Manager {_state.Restrictions.DisableTaskManager}, " +
                              $"network icon hidden {_state.Restrictions.HideNetworkIcon}, allowed Wi-Fi: {string.Join(", ", _state.Restrictions.AllowedSsids ?? new List<string>())}");
                     break;
@@ -977,6 +989,53 @@ public partial class App : Application
         throw new InvalidOperationException(key is null
             ? "حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ: ثبّت برنامج التلميذ عليه مع ملف class.json الجديد، أو اكتب اسم وكلمة سر حساب مسؤول"
             : "مفتاح الأستاذ على هذا الحاسوب ليس مفتاح هذا الأستاذ: أعد تثبيت برنامج التلميذ عليه مع ملف class.json الجديد، أو اكتب اسم وكلمة سر حساب مسؤول");
+    }
+
+    // ---------------------------------------------------------------- screen resolution
+
+    DispatcherTimer _resolutionCheck = null!;
+    DateTime _resolutionFixed = DateTime.MinValue;
+
+    /// <summary>
+    /// A resolution the teacher asked to keep is put back a few seconds after the student changes it (or at logon),
+    /// while the teacher's "screen resolution" add-on is on. At most every 10 s: a mode Windows refuses is not hammered.
+    /// </summary>
+    void StartResolutionGuard()
+    {
+        _resolutionCheck = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _resolutionCheck.Tick += (_, _) =>
+        {
+            _resolutionCheck.Stop();
+            KeepResolution();
+        };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _resolutionCheck.Stop();
+            _resolutionCheck.Start();
+        }));
+        _resolutionCheck.Start();
+    }
+
+    void KeepResolution()
+    {
+        try
+        {
+            if (_state.KeptResolution is not { } kept || !_state.Restrictions.ResolutionAddon) return;
+            if (ScreenResolution.Resolve(kept.Width, kept.Height) is not { } wanted || ScreenResolution.Current == wanted) return;
+            if (DateTime.Now - _resolutionFixed < TimeSpan.FromSeconds(10))
+            {
+                _resolutionCheck.Start(); // look again later
+                return;
+            }
+            _resolutionFixed = DateTime.Now;
+            Log.Info("Screen resolution changed on the PC: putting back the teacher's");
+            ScreenResolution.Apply(kept.Width, kept.Height);
+            if (_link.IsConnected) _link.Send(MsgType.Status, CurrentState());
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Keeping the screen resolution failed", ex);
+        }
     }
 
     void Reply(string command, bool ok, string? message) =>

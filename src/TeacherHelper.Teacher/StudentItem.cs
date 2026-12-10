@@ -321,9 +321,17 @@ public sealed class StudentItem : ObservableObject
     string? _deepFreeze;
 
     /// <summary>"frozen", "thawed", or null (no Deep Freeze). Shown as a tile badge; only meaningful while online.</summary>
-    public string? DeepFreeze { get => _deepFreeze; set { if (Set(ref _deepFreeze, value)) Raise(nameof(ToolTipText), nameof(DeepFreezeText)); } }
+    public string? DeepFreeze { get => _deepFreeze; set { if (Set(ref _deepFreeze, value)) RefreshDeepFreeze(); } }
 
-    public string? DeepFreezeText => !Online ? null : DeepFreeze switch { "frozen" => "مجمّد", "thawed" => "غير مجمّد", _ => null };
+    /// <summary>The Deep Freeze add-on is on: its state is shown (badges, column).</summary>
+    public static bool ShowDeepFreeze { get; set; }
+
+    /// <summary><see cref="DeepFreeze"/> when the add-on is on, else null (what the tiles show).</summary>
+    public string? DeepFreezeShown => ShowDeepFreeze ? DeepFreeze : null;
+
+    public string? DeepFreezeText => !Online ? null : DeepFreezeShown switch { "frozen" => "مجمّد", "thawed" => "غير مجمّد", _ => null };
+
+    public void RefreshDeepFreeze() => Raise(nameof(ToolTipText), nameof(DeepFreezeText), nameof(DeepFreezeShown));
 
     string? _admin, _adminKeyId;
 
