@@ -26,6 +26,7 @@ sealed class ShareCursorOverlay : Window
 
     /// <summary>The teacher is clicking: a mouse with the pressed button in red, as in remote control.</summary>
     readonly Canvas _mouse;
+    const double ClickScale = 0.4; // the 60 x 90 remote-control mouse, 24 x 36 here
     readonly System.Windows.Shapes.Path _leftButton, _rightButton;
     string _button = PointerButton.None;
     int _teacherWidth = 1920, _teacherHeight = 1080;
@@ -75,6 +76,9 @@ sealed class ShareCursorOverlay : Window
         _canvas.Children.Add(_image);
         _mouse = PointerOverlay.MouseGlyph(out _leftButton, out _rightButton);
         _mouse.Visibility = Visibility.Collapsed;
+        // Small and see-through, beside the pointer: it tells which button, without hiding what is pointed at.
+        _mouse.RenderTransform = new ScaleTransform(ClickScale, ClickScale);
+        _mouse.Opacity = 0.85;
         _canvas.Children.Add(_mouse);
         Content = _canvas;
 
@@ -168,7 +172,7 @@ sealed class ShareCursorOverlay : Window
         }
 
         var target = new Point(Clamp(p.X), Clamp(p.Y));
-        bool wasHidden = _image.Visibility != Visibility.Visible && _mouse.Visibility != Visibility.Visible;
+        bool wasHidden = _image.Visibility != Visibility.Visible;
         if (wasHidden || Math.Abs(target.X - _now.X) > SnapDistance || Math.Abs(target.Y - _now.Y) > SnapDistance)
         {
             _now = _to = target;
@@ -191,7 +195,7 @@ sealed class ShareCursorOverlay : Window
             _rightButton.Fill = _button == PointerButton.Right ? PointerOverlay.Red : Brushes.White;
         }
         Place();
-        _image.Visibility = pressed ? Visibility.Collapsed : Visibility.Visible;
+        _image.Visibility = Visibility.Visible;
         _mouse.Visibility = pressed ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -225,9 +229,11 @@ sealed class ShareCursorOverlay : Window
         double x = left + _now.X * videoWidth, y = top + _now.Y * videoHeight;
         Canvas.SetLeft(_image, x - _shape.HotX * size);
         Canvas.SetTop(_image, y - _shape.HotY * size);
-        // Same place as in remote control: the mouse's top centre (between its buttons) on the clicked point.
-        Canvas.SetLeft(_mouse, x - 30);
-        Canvas.SetTop(_mouse, y - 10);
+        // To the right of the pointer picture (to its left near the right edge), a little below the tip.
+        double mouseWidth = 60 * ClickScale, gap = 4;
+        double right = x - _shape.HotX * size + _image.Width * 0.6 + gap; // pointer pictures are mostly empty on the right
+        Canvas.SetLeft(_mouse, right + mouseWidth <= ActualWidth ? right : x - _shape.HotX * size - gap - mouseWidth);
+        Canvas.SetTop(_mouse, y + 6);
     }
 
     /// <summary>WPF units per pixel of this screen (1 at 100 %).</summary>

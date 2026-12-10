@@ -36,6 +36,7 @@ public partial class SettingsWindow : Window
         Multicast.IsChecked = _s.Multicast;
         ShareRdp.IsChecked = _s.ShareMethod == TeacherSettings.ShareRdp;
         SeparateCursor.IsChecked = _s.SeparateCursor;
+        ShowClicks.IsChecked = _s.ShowClicks;
         CustomBitrate.IsChecked = _s.BitrateKbps is int b && b > 0;
         BitrateKbps.Value = _s.BitrateKbps is int kb && kb > 0 ? Math.Max(200, Math.Min(4000, kb)) : _s.Preset.BitrateKbps;
         Rdp8BitColor.IsChecked = _s.Rdp8BitColor;
@@ -217,6 +218,7 @@ public partial class SettingsWindow : Window
         _s.Multicast = Multicast.IsChecked == true;
         _s.ShareMethod = ShareRdp.IsChecked == true ? TeacherSettings.ShareRdp : TeacherSettings.ShareVideo;
         _s.SeparateCursor = SeparateCursor.IsChecked == true;
+        _s.ShowClicks = ShowClicks.IsChecked == true;
         bool thumbsChanged = _s.Thumbnails != (Thumbnails.IsChecked == true) || _s.ThumbnailSeconds != (int)ThumbSeconds.SelectedItem;
         _s.Thumbnails = Thumbnails.IsChecked == true;
         _s.ThumbnailSeconds = (int)ThumbSeconds.SelectedItem;

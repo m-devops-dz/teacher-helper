@@ -86,6 +86,7 @@ public sealed class TeacherController : ObservableObject
             ApplyThumbnails();
         };
         _caster.Crashed += error => _ui.BeginInvoke(new Action(() => OnCasterCrashed(error)));
+        _cursor.ShowClicks = () => Settings.ShowClicks;
         // 30 times a second at most: one pending call on the UI thread, which sends the latest position.
         _cursor.Changed += () =>
         {

@@ -95,8 +95,12 @@ sealed class CursorCaster
     static readonly TimeSpan MinPressed = TimeSpan.FromMilliseconds(350);
     DateTime _leftUntil, _rightUntil;
 
+    /// <summary>The teacher's choice (settings), read at each position: false = clicks are never sent.</summary>
+    public Func<bool> ShowClicks { get; set; } = () => true;
+
     string PressedButton()
     {
+        if (!ShowClicks()) return PointerButton.None;
         const int VK_LBUTTON = 0x01, VK_RBUTTON = 0x02;
         var now = DateTime.UtcNow;
         // GetAsyncKeyState reads the physical buttons: swap them back for a left-handed mouse.
