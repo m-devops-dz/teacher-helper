@@ -25,6 +25,8 @@ sealed class ScreenCaster
     Process? _ffmpeg;
     IPEndPoint _group = new(IPAddress.Parse(Defaults.MulticastGroup), Ports.Multicast);
     string _token = "";
+    /// <summary>Per-PC relay queue, in chunks: ~<see cref="QueueSeconds"/> of the current stream.</summary>
+    int _queueChunks = QueueChunksFor(1500);
     /// <summary>Relay mode: the video comes from <see cref="Push"/> (a student's screen), not from the teacher's FFmpeg.</summary>
     volatile bool _external;
     readonly object _pushGate = new();
@@ -54,6 +56,7 @@ sealed class ScreenCaster
     {
         Stop();
         _token = Crypto.NewNonce();
+        _queueChunks = QueueChunksFor(preset.BitrateKbps);
         EnsureRelayListener();
         if (multicast) OpenMulticastSockets();
 
@@ -86,10 +89,11 @@ sealed class ScreenCaster
     /// Relays a stream that is already compressed (a student's screen, see <see cref="StudentViewer.Tap"/>) to the
     /// students, exactly like the teacher's own screen: no FFmpeg runs here, so it costs the teacher PC nothing.
     /// </summary>
-    public void StartRelay(bool multicast)
+    public void StartRelay(bool multicast, int bitrateKbps)
     {
         Stop();
         _token = Crypto.NewNonce();
+        _queueChunks = QueueChunksFor(bitrateKbps);
         EnsureRelayListener();
         if (multicast) OpenMulticastSockets();
         lock (_pushGate)
@@ -177,10 +181,15 @@ sealed class ScreenCaster
         // that joins the multicast a moment late waits 0.5 s instead of a whole GOP, and those that fall back to
         // the TCP relay after 3 s are covered too. Hardware encoders must be told to make them real IDR frames.
         const string startKeys = "-force_key_frames expr:lt(t,10)*gte(t,if(lt(n_forced,3),0.5*n_forced,2*(n_forced-2)))";
-        var rate = $"-b:v {p.BitrateKbps}k -maxrate {p.BitrateKbps}k -bufsize {p.BitrateKbps}k";
+        // The preset is what goes on the network: MPEG-TS + TCP/IP add ~10 % (1.5 Mbps of video measured 1.65 Mbps
+        // on the wire), so the video gets 90 % of it. A half-second VBV: a 1 s one let each scroll burst a whole
+        // extra second of data onto a link that has no spare room, which then queued up as delay.
+        int kbps = p.BitrateKbps * 9 / 10;
+        int vbv = kbps / 2;
+        var rate = $"-b:v {kbps}k -maxrate {kbps}k -bufsize {vbv}k";
         var codec = encoder switch
         {
-            "h264_qsv" => $"-c:v h264_qsv -preset veryfast -look_ahead 0 -bf 0 -g {gop} {startKeys} -forced_idr 1 {rate}",
+            "h264_qsv" => $"-c:v h264_qsv -preset veryfast -async_depth 1 -look_ahead 0 -bf 0 -g {gop} {startKeys} -forced_idr 1 {rate}",
             "h264_amf" => $"-c:v h264_amf -usage lowlatency -rc cbr -bf 0 -g {gop} {startKeys} -forced_idr 1 {rate}",
             "h264_nvenc" => $"-c:v h264_nvenc -preset p1 -tune ll -zerolatency 1 -rc cbr -bf 0 -g {gop} {startKeys} -forced-idr 1 {rate}",
             // Software: constant quality capped at the preset bitrate, so a still screen (Word, Excel) costs
@@ -190,7 +199,7 @@ sealed class ScreenCaster
             // "superfast" (vs ultrafast): ~30 % less data on still text, recovers much faster after scrolling,
             // ~25 % of one i3 core at 1080p15.
             _ => $"-c:v libx264 -preset superfast -tune zerolatency -sc_threshold 0 -g {gop} -intra-refresh 1 {startKeys} " +
-                 $"-crf 23 -maxrate {p.BitrateKbps}k -bufsize {p.BitrateKbps}k",
+                 $"-crf 23 -maxrate {kbps}k -bufsize {vbv}k",
         };
 
         return $"-hide_banner -loglevel error {input} {filter} {codec} -an " +
@@ -306,7 +315,9 @@ sealed class ScreenCaster
         try
         {
             tcp.NoDelay = true;
-            tcp.SendBufferSize = 256 * 1024;
+            // Small: a PC whose link cannot keep up must fill its queue (and lose the backlog) quickly, not hide
+            // seconds of video in the socket. 256 KB here was ~1.4 s of delay at 1.5 Mbps.
+            tcp.SendBufferSize = 32 * 1024;
             var stream = tcp.GetStream();
             var line = new StringBuilder();
             var one = new byte[1];
@@ -321,7 +332,7 @@ sealed class ScreenCaster
             if (!IsRunning || !Crypto.SameText(line.ToString(), _token))
                 throw new IOException("Wrong token");
 
-            var client = new RelayClient(tcp);
+            var client = new RelayClient(tcp, _queueChunks);
             lock (_gate) _clients.Add(client);
             client.Closed += () => { lock (_gate) _clients.Remove(client); };
             Log.Info($"Relay client {tcp.Client.RemoteEndPoint} admitted");
@@ -333,21 +344,26 @@ sealed class ScreenCaster
         }
     }
 
+    const double QueueSeconds = 0.4;
+
+    static int QueueChunksFor(int bitrateKbps) =>
+        Math.Max(24, (int)(bitrateKbps * 1000 / 8.0 * QueueSeconds / ChunkSize));
+
     /// <summary>
-    /// A student fed over TCP. The queue holds ~2–3 s of video; when a slow PC falls further behind, its queue is
-    /// emptied (the picture freezes briefly and heals within one refresh period) so it never slows down the others.
+    /// A student fed over TCP. The queue holds ~0.4 s of video (it used to hold 2–3 s, which on a link only just as
+    /// fast as the stream became 2–3 s of lasting delay); when a slow PC falls further behind, its queue is emptied
+    /// (the picture freezes briefly and heals within one refresh period) so it never slows down the others.
     /// </summary>
     sealed class RelayClient
     {
-        const int MaxQueued = 300;
-
         readonly TcpClient _tcp;
-        readonly BlockingCollection<byte[]> _queue = new(new ConcurrentQueue<byte[]>(), MaxQueued);
+        readonly BlockingCollection<byte[]> _queue;
         int _closed;
 
-        public RelayClient(TcpClient tcp)
+        public RelayClient(TcpClient tcp, int maxQueued)
         {
             _tcp = tcp;
+            _queue = new(new ConcurrentQueue<byte[]>(), maxQueued);
             new Thread(SendLoop) { IsBackground = true, Name = "Relay" }.Start();
         }
 

@@ -147,3 +147,32 @@ Delay, by the clock drawn on the teacher screen:
 With larger relay buffers (64 KB+, 0.25 s burst) the Win7 student was 4.7–6.4 s behind. The scrolling delay does
 not come from the cap: it is the same at 3 Mbps and under the DIR-615 simulation (≈2 s).
 Worst case for 15 PCs all moving: 15 × 1.5 = 22.5 Mbps (fine on a 100 Mbps cable network); still screens ≈0.
+
+## 5. Video share delay on a link barely faster than the stream (December 2026, 1.3.58)
+
+Reported: video share 2 s+ behind on the classroom Wi-Fi (network test 3: a bit over 1.5 Mbps per PC), RDP fine.
+Two causes:
+
+- **Buffers hid congestion as delay.** Per PC the teacher kept a 300-chunk queue (395 KB) + 256 KB TCP send buffer,
+  the student a 512 KB receive buffer: 3–6 s of video at 1.5 Mbps. On a link only as fast as the stream (1.5 Mbps of
+  video is ~1.65 Mbps on the wire) a backlog never drains.
+- **ffplay never catches up.** From a pipe it paces frames by timestamps at exactly 1× (its catch-up only runs for
+  rtp/udp inputs), so whatever was buffered when the first picture appeared, or after a stall, stays as delay.
+
+Changes: teacher queue ~0.4 s of the preset, send buffer 32 KB, video at 90 % of the preset (so the preset is what
+goes on the wire), VBV 0.5 s instead of 1 s, `-async_depth 1` for QSV; student receive buffer 64 KB (UDP 256 KB),
+ffplay `-vf setpts=0` (shows each frame when decoded; `setpts` added to build-ffmpeg.sh — older ffplay builds reject
+the option, so the student checks `ffplay -filters` first).
+
+Local bench (RYZEN-PC, ddagrab 960×1080, text scrolling at 120 px/s, medium preset, libx264; the receiver reads
+through a token bucket with 8 %/60 ms stalls, "Wi-Fi" adds 1 %/100 ms chance of a 0.4 s stall; delay decoded from a
+binary clock in both pictures, 4 samples/s):
+
+| Link | Old | New teacher, old students | New (both) |
+|---|---|---|---|
+| 1.6 Mbps | 0.87 s (max 1.05) | — | **0.21 s** (max 0.25) |
+| 1.6 Mbps + Wi-Fi stalls, 60 s | 1.90 s median, rising to 3.3–3.6 s | 0.49 s (max 0.59) | **0.22 s** (max 0.59) |
+| 2.5 Mbps + Wi-Fi stalls | 0.43 s | — | **0.21 s** |
+
+No queue was dumped in any new run (video 1425 kbps on the wire). The new 32-bit ffplay was checked on
+W7-NOT-LITE-32 (Windows 7 SP1 x86): lists `setpts` and plays with `-vf setpts=0`.

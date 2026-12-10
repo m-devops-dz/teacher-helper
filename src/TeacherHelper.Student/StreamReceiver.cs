@@ -72,7 +72,8 @@ sealed class StreamReceiver
         var group = IPAddress.Parse(share.MulticastGroup);
         using var udp = new UdpClient(AddressFamily.InterNetwork) { ExclusiveAddressUse = false };
         udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        udp.Client.ReceiveBufferSize = 1024 * 1024;
+        // Room for a burst while ffplay is busy, not for seconds of backlog (1 MB was ~5 s at 1.5 Mbps).
+        udp.Client.ReceiveBufferSize = 256 * 1024;
         udp.Client.Bind(new IPEndPoint(IPAddress.Any, share.MulticastPort));
 
         // Join on every network card: the default one is not always the classroom network.
@@ -122,7 +123,7 @@ sealed class StreamReceiver
         {
             try
             {
-                using var tcp = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true, ReceiveBufferSize = 512 * 1024 };
+                using var tcp = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true, ReceiveBufferSize = 64 * 1024 };
                 using var reg = ct.Register(() => tcp.Close());
                 await NetUtil.ConnectAsync(tcp, teacher, share.RelayPort, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
                 var stream = tcp.GetStream();

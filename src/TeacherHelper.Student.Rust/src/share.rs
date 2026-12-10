@@ -175,6 +175,13 @@ impl ScreenShare {
             "-hide_banner", "-loglevel", "error",
             "-flags", "low_delay", "-framedrop", "-sync", "ext",
             "-probesize", "32", "-analyzeduration", "0",
+        ]);
+        // Show frames as soon as decoded (see ViewerController.cs). Only ffplay builds from 1.3.58 have setpts;
+        // an older one would refuse to start with it.
+        if supports_setpts(exe) {
+            cmd.args(["-vf", "setpts=0"]);
+        }
+        cmd.args([
             "-an", "-fs", "-noborder", "-alwaysontop", "-window_title", "TeacherScreen",
             "-f", "mpegts", "-i", "pipe:0",
         ]);
@@ -237,7 +244,7 @@ impl ScreenShare {
         let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, share.multicast_port)) else {
             return false;
         };
-        set_udp_recv_buf(&sock, 1024 * 1024);
+        set_udp_recv_buf(&sock, 256 * 1024);
 
         // Join multicast on every active IPv4 adapter (matching C# StreamReceiver.cs),
         // so PCs with multiple NICs (VirtualBox, Wi-Fi + Ethernet) receive the LAN stream.
@@ -308,6 +315,28 @@ impl ScreenShare {
             }
         }
     }
+}
+
+/// Asks the ffplay once (per path) whether it has the setpts filter.
+fn supports_setpts(exe: &PathBuf) -> bool {
+    static CACHE: Mutex<Option<(PathBuf, bool)>> = Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap();
+    if let Some((path, found)) = cache.as_ref() {
+        if path == exe {
+            return *found;
+        }
+    }
+    let found = Command::new(exe)
+        .args(["-hide_banner", "-filters"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.contains(" setpts ")))
+        .unwrap_or(false);
+    log_info(&format!("ffplay setpts filter: {}", if found { "yes" } else { "no" }));
+    *cache = Some((exe.clone(), found));
+    found
 }
 
 fn set_udp_recv_buf(sock: &UdpSocket, size: i32) {

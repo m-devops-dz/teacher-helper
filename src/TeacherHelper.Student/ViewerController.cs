@@ -118,9 +118,17 @@ sealed class ViewerController
             // frame, so the picture only appeared at the next one (2.3 s instead of 0.3 s after "share").
             "-flags", "low_delay", "-framedrop", "-sync", "ext",
             "-probesize", "32", "-analyzeduration", "0",
+        };
+        // Show each frame as soon as it is decoded. From a pipe ffplay paces frames by their timestamps at exactly
+        // 1x and never speeds up, so anything already buffered when the first picture appeared (or after a Wi-Fi
+        // stall) stayed as permanent delay. Only ffplay builds from 1.3.58 have the setpts filter; an older one
+        // (e.g. a custom FfplayPath) would refuse to start with it.
+        if (SupportsSetpts(ExePath!)) args.AddRange(new[] { "-vf", "setpts=0" });
+        args.AddRange(new[]
+        {
             "-an", "-fs", "-noborder", "-alwaysontop", "-window_title", "TeacherScreen",
             "-f", "mpegts", "-i", "pipe:0",
-        };
+        });
         args.AddRange(_config.FfplayExtraArgs);
 
         var psi = new ProcessStartInfo(ExePath!, ProcessArgs.Join(args))
@@ -180,6 +188,41 @@ sealed class ViewerController
         if (main != IntPtr.Zero && Native.GetForegroundWindow() != main)
             Native.ForceForeground(main);
         if (_separateCursor) _cursor?.Raise();
+    }
+
+    static string? _setptsExe;
+    static bool _setpts;
+
+    /// <summary>Asks the ffplay once (per path) whether it has the setpts filter.</summary>
+    static bool SupportsSetpts(string exe)
+    {
+        if (_setptsExe == exe) return _setpts;
+        bool found = false;
+        try
+        {
+            var psi = new ProcessStartInfo(exe, "-hide_banner -filters")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            using var p = Process.Start(psi)!;
+            _ = p.StandardError.ReadToEndAsync();
+            var read = p.StandardOutput.ReadToEndAsync();
+            if (p.WaitForExit(5000))
+                found = read.Result.Split('\n').Any(l => l.Contains(" setpts "));
+            else
+                p.Kill();
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"ffplay filter check failed: {ex.Message}");
+        }
+        Log.Info($"ffplay setpts filter: {(found ? "yes" : "no (frames paced by timestamps)")}");
+        _setptsExe = exe;
+        _setpts = found;
+        return found;
     }
 
     static void KillAll()

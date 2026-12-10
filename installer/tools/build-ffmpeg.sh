@@ -56,7 +56,7 @@ cd "$obj"
     --enable-libx264 $qsv --enable-amf --enable-ffnvcodec --enable-nvenc \
     --enable-d3d11va --enable-dxva2 --enable-mediafoundation \
     --enable-indev=gdigrab,lavfi \
-    --enable-filter=ddagrab,hwdownload,format,crop,scale,color,null,buffer,buffersink \
+    --enable-filter=ddagrab,hwdownload,format,crop,scale,color,null,buffer,buffersink,setpts `# setpts: ffplay -vf setpts=0 (no pacing delay)` \
     --enable-encoder=libx264,h264_qsv,h264_amf,h264_nvenc,h264_mf,wrapped_avframe,rawvideo \
     --enable-decoder=h264,rawvideo,wrapped_avframe \
     --enable-parser=h264 \

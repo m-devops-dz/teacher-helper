@@ -1166,7 +1166,7 @@ public sealed class TeacherController : ObservableObject
         _cursorPeers.Clear();
         try
         {
-            _caster.StartRelay(Settings.Multicast);
+            _caster.StartRelay(Settings.Multicast, Settings.StreamSettings.BitrateKbps);
         }
         catch (Exception ex)
         {
