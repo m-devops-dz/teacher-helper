@@ -2,12 +2,11 @@
 #   .\build.ps1               -> publish\ + dist\
 #   .\build.ps1 -NoInstaller  -> publish\ only
 #   .\build.ps1 -NoBump       -> same version as the last build
-#   .\build.ps1 -ClassPassword x -> class password (not a zip password) written into the package's class.json files (default 999)
 # Every build first raises the last number of <Version> in Directory.Build.props: a student PC refuses an update
 # with the version it already has.
 # dist\ is what goes on the USB stick: both setups, and for Windows 7 PCs without .NET 4.5+ the "-Win7" setups
 # with the .NET installer next to them.
-param([switch]$NoInstaller, [switch]$NoBump, [string]$ClassPassword = '999')
+param([switch]$NoInstaller, [switch]$NoBump)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -80,28 +79,31 @@ foreach ($variant in @(), @('/DWin7')) {
 Copy-Item installer\tools\ndp48-x86-x64-allos-enu.exe dist\ -Force
 Get-ChildItem dist\*.exe | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
 
-# Ready-to-copy package: dist\MyClassRoom-<version>-<date>.zip with both setups, and windows7\ holding the "-Win7"
-# setups + the .NET installer. Each folder gets class.json with the class password, so no setup asks anything.
-$zipPath = "$PSScriptRoot\dist\MyClassRoom-$version-$(Get-Date -Format 'yyyy-MM-dd').zip"
-$classJson = [Text.Encoding]::UTF8.GetBytes("{ `"ClassPassword`": `"$ClassPassword`" }`r`n")
+# Ready-to-copy packages (no class.json: each setup asks for the class password):
+#   dist\MyClassRoom-<version>-<date>.zip       both normal setups (Windows 8 → 11)
+#   dist\MyClassRoom-<version>-<date>-Win7.zip  the "-Win7" setups + the .NET installer, for Windows 7 PCs
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-$zip = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
-try {
-    $entries = [ordered]@{
-        'MyClassRoom-Teacher-Setup.exe'               = 'dist\MyClassRoom-Teacher-Setup.exe'
-        'MyClassRoom-Student-Setup.exe'               = 'dist\MyClassRoom-Student-Setup.exe'
-        'windows7/MyClassRoom-Teacher-Setup-Win7.exe' = 'dist\MyClassRoom-Teacher-Setup-Win7.exe'
-        'windows7/MyClassRoom-Student-Setup-Win7.exe' = 'dist\MyClassRoom-Student-Setup-Win7.exe'
-        'windows7/ndp48-x86-x64-allos-enu.exe'        = 'installer\tools\ndp48-x86-x64-allos-enu.exe'
+$stamp = "$version-$(Get-Date -Format 'yyyy-MM-dd')"
+$packages = [ordered]@{
+    "MyClassRoom-$stamp.zip"      = [ordered]@{
+        'MyClassRoom-Teacher-Setup.exe' = 'dist\MyClassRoom-Teacher-Setup.exe'
+        'MyClassRoom-Student-Setup.exe' = 'dist\MyClassRoom-Student-Setup.exe'
     }
-    foreach ($e in $entries.GetEnumerator()) {
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$PSScriptRoot\$($e.Value)", $e.Key, 'Optimal')
-    }
-    foreach ($name in 'class.json', 'windows7/class.json') {
-        $s = $zip.CreateEntry($name).Open()
-        try { $s.Write($classJson, 0, $classJson.Length) } finally { $s.Dispose() }
+    "MyClassRoom-$stamp-Win7.zip" = [ordered]@{
+        'MyClassRoom-Teacher-Setup-Win7.exe' = 'dist\MyClassRoom-Teacher-Setup-Win7.exe'
+        'MyClassRoom-Student-Setup-Win7.exe' = 'dist\MyClassRoom-Student-Setup-Win7.exe'
+        'ndp48-x86-x64-allos-enu.exe'        = 'installer\tools\ndp48-x86-x64-allos-enu.exe'
     }
 }
-finally { $zip.Dispose() }
-Write-Host "Package: $zipPath ($([math]::Round((Get-Item $zipPath).Length / 1MB, 1)) MB, class password $ClassPassword)"
+foreach ($p in $packages.GetEnumerator()) {
+    $zipPath = "$PSScriptRoot\dist\$($p.Key)"
+    if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+    $zip = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
+    try {
+        foreach ($e in $p.Value.GetEnumerator()) {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$PSScriptRoot\$($e.Value)", $e.Key, 'Optimal')
+        }
+    }
+    finally { $zip.Dispose() }
+    Write-Host "Package: $zipPath ($([math]::Round((Get-Item $zipPath).Length / 1MB, 1)) MB)"
+}
