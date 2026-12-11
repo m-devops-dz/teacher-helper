@@ -160,7 +160,9 @@ public partial class App : Application
         if (e.Args.Length > 0 && e.Args[0] == "--deep-freeze")
         {
             Log.Init(Path.Combine(AppPaths.MachineDir, "deepfreeze.log"));
-            Shutdown(DeepFreeze.Apply());
+            // Deep Freeze (dfctl) and "تجميد قاعتي" (freez.exe) share the task; each looks for its own request.
+            int deepFreeze = DeepFreeze.Apply();
+            Shutdown(Math.Max(deepFreeze, Freez.Apply()));
             return;
         }
 
@@ -345,7 +347,20 @@ public partial class App : Application
 
     static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?";
 
-    StudentState CurrentState() => new()
+    StudentState CurrentState()
+    {
+        var freez = Freez.Read();
+        var state = BaseState();
+        state.DeepFreeze = Freez.Badge(freez) ?? state.DeepFreeze;
+        state.Freez = freez is null ? null : freez.State ?? "none";
+        state.FreezNext = freez?.Next;
+        state.FreezSetup = freez?.Setup;
+        state.FreezSetupMessage = freez?.SetupMessage;
+        state.FreezNote = freez?.Note;
+        return state;
+    }
+
+    StudentState BaseState() => new()
     {
         Locked = _locked,
         Viewing = ViewingAny,
@@ -471,6 +486,26 @@ public partial class App : Application
                     }
                     return;
 
+                case MsgType.Freez:
+                    try
+                    {
+                        if (Freez.Read() is null) throw new InvalidOperationException("تجميد قاعتي غير مثبّت على هذا الحاسوب");
+                        Freez.Send(env.Data<FreezPayload>(), _classKey);
+                        Reply(MsgType.Freez, true, null);
+                        WatchFreez(TimeSpan.FromMinutes(2));
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Freez request failed", ex);
+                        Reply(MsgType.Freez, false, ex is InvalidOperationException ? ex.Message : "تعذّر تنفيذ أمر تجميد قاعتي");
+                    }
+                    return;
+
+                case MsgType.FreezInstall:
+                    StartUpgrade(env.Data<UpgradePayload>(), MsgType.FreezInstall);
+                    WatchFreez(TimeSpan.FromMinutes(10));
+                    return;
+
                 case MsgType.FileOffer:
                     _files.Receive(env.Data<FileOfferPayload>(), _link.TeacherAddress);
                     return;
@@ -484,7 +519,7 @@ public partial class App : Application
                     return;
 
                 case MsgType.Upgrade:
-                    StartUpgrade(env.Data<UpgradePayload>());
+                    StartUpgrade(env.Data<UpgradePayload>(), MsgType.Upgrade);
                     return;
 
                 case MsgType.AdminRun:
@@ -911,11 +946,15 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Downloads the new setup and runs it silently. It closes this program, replaces it and starts it again; the
-    /// teacher sees the new version when it reconnects. Needs the agent to run as administrator.
+    /// Downloads a setup and runs it silently: a new version of this program (<see cref="MsgType.Upgrade"/>: it closes
+    /// this program, replaces it and starts it again; the teacher sees the new version when it reconnects), or
+    /// FreezSetup.exe (<see cref="MsgType.FreezInstall"/>: installs "تجميد قاعتي", which then restarts the PC by itself
+    /// and reports its steps in the state). Needs the agent to run as administrator, or the teacher's key.
     /// </summary>
-    void StartUpgrade(UpgradePayload p)
+    void StartUpgrade(UpgradePayload p, string command)
     {
+        bool freez = command == MsgType.FreezInstall;
+        string what = freez ? "تثبيت تجميد قاعتي" : "التحديث";
         // A standard account: through the SYSTEM task, which only takes what the teacher's key signed.
         bool byTask = !ShellLauncher.IsElevated;
         if (byTask)
@@ -923,18 +962,18 @@ public partial class App : Application
             var key = AdminTask.InstalledKey();
             if (key is null)
             {
-                Reply(MsgType.Upgrade, false, "لا يمكن التحديث عن بعد: حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ " +
-                                              "(ثبّت برنامج التلميذ عليه مرة واحدة مع ملف class.json الجديد)");
+                Reply(command, false, $"لا يمكن {what} عن بعد: حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ " +
+                                      "(ثبّت برنامج التلميذ عليه مرة واحدة مع ملف class.json الجديد)");
                 return;
             }
             if (p.Request is null || !Crypto.Verify(key, p.Request.SignedText(), p.Request.Signature))
             {
-                Reply(MsgType.Upgrade, false, "لا يمكن التحديث عن بعد: مفتاح الأستاذ على هذا الحاسوب ليس مفتاح هذا الأستاذ");
+                Reply(command, false, $"لا يمكن {what} عن بعد: مفتاح الأستاذ على هذا الحاسوب ليس مفتاح هذا الأستاذ");
                 return;
             }
         }
         // Never where the teacher says: the setup goes to this user's own folder.
-        p.Offer.Destination = Path.Combine(AppPaths.LocalDir, "upgrade");
+        p.Offer.Destination = Path.Combine(AppPaths.LocalDir, freez ? "freez" : "upgrade");
         p.Offer.Overwrite = true;
         _files.Receive(p.Offer, _link.TeacherAddress, saved =>
         {
@@ -946,19 +985,19 @@ public partial class App : Application
                 if (byTask)
                 {
                     AdminTask.Send(p.Request!, setup);
-                    Log.Info($"Upgrade to {p.Version ?? "?"}: handed to the SYSTEM task");
-                    Reply(MsgType.Upgrade, true, null);
+                    Log.Info($"{(freez ? "Freez setup" : "Upgrade to " + (p.Version ?? "?"))}: handed to the SYSTEM task");
+                    Reply(command, true, null);
                     return;
                 }
-                var log = Path.Combine(AppPaths.LocalDir, "upgrade-setup.log");
+                var log = Path.Combine(AppPaths.LocalDir, freez ? "freez-setup.log" : "upgrade-setup.log");
                 Process.Start(new ProcessStartInfo(setup, $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=\"{log}\"") { UseShellExecute = false })?.Dispose();
-                Log.Info($"Upgrade to {p.Version ?? "?"}: started {setup}");
-                Reply(MsgType.Upgrade, true, null);
+                Log.Info($"{(freez ? "Freez setup" : "Upgrade to " + (p.Version ?? "?"))}: started {setup}");
+                Reply(command, true, null);
             }
             catch (Exception ex)
             {
-                Log.Error("Starting the upgrade failed", ex);
-                Reply(MsgType.Upgrade, false, "تعذر بدء التحديث: " + ex.Message);
+                Log.Error($"Starting {(freez ? "the Freez setup" : "the upgrade")} failed", ex);
+                Reply(command, false, $"تعذر بدء {what}: " + ex.Message);
             }
         });
     }
@@ -1037,6 +1076,39 @@ public partial class App : Application
             Log.Error("Keeping the screen resolution failed", ex);
         }
     }
+
+    // ---------------------------------------------------------------- "تجميد قاعتي": changes made by the SYSTEM task
+
+    DispatcherTimer? _freezWatch;
+    DateTime _freezWatchUntil;
+    string? _freezSeen;
+
+    /// <summary>
+    /// The state is sent on events only, and freez.exe / its setup change HKLM\SOFTWARE\Freez from another process: for a
+    /// while after a request, look every 2 s and send the state when it changed (the answer, the setup steps, the next mode).
+    /// </summary>
+    void WatchFreez(TimeSpan duration)
+    {
+        _freezWatchUntil = DateTime.UtcNow + duration;
+        _freezSeen = FreezSignature();
+        if (_freezWatch is null)
+        {
+            _freezWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _freezWatch.Tick += (_, _) =>
+            {
+                if (DateTime.UtcNow > _freezWatchUntil) _freezWatch!.Stop();
+                var now = FreezSignature();
+                if (now == _freezSeen) return;
+                _freezSeen = now;
+                if (_link.IsConnected) _link.Send(MsgType.Status, CurrentState());
+            };
+        }
+        _freezWatch.Start();
+    }
+
+    static string? FreezSignature() => Freez.Read() is { } f
+        ? string.Join("|", f.State, f.Next, f.Setup, f.SetupMessage, f.Note)
+        : null;
 
     void Reply(string command, bool ok, string? message) =>
         _link.Send(MsgType.Result, new ResultPayload { Command = command, Ok = ok, Message = message });

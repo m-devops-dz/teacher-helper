@@ -43,6 +43,8 @@ Source: "..\publish\teacher\TeacherHelper.Teacher.exe.config"; DestDir: "{app}";
 Source: "tools\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: Is64BitInstallMode
 Source: "tools\x86\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
+; "تجميد قاعتي": sent to the student PCs from the power menu (add-on), never run on this PC
+Source: "tools\FreezSetup.exe"; DestDir: "{app}"; Flags: ignoreversion
 #ifdef Win7
 ; Only used before installing .NET on Windows 7 (common.iss AddMicrosoftRoots)
 Source: "certs\*.cer"; Flags: dontcopy

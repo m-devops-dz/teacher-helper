@@ -344,7 +344,86 @@ public partial class MainWindow : Window
             menu.Items.Add(DeepFreezeItem("إعادة التشغيل بدون تجميد (Deep Freeze)", frozen: false));
             menu.Items.Add(DeepFreezeItem("إعادة التشغيل مع التجميد (Deep Freeze)", frozen: true));
         }
+        if (_ctl.Settings.AddonFreez)
+        {
+            menu.Items.Add(new Separator());
+            var freez = new MenuItem { Header = "تجميد قاعتي" };
+            freez.Items.Add(FreezItem("إعادة التشغيل مع التجميد", FreezAction.Freeze));
+            freez.Items.Add(FreezItem("إعادة التشغيل بدون تجميد", FreezAction.Thaw));
+            freez.Items.Add(FreezItem("إعادة تشغيل واحدة بدون تجميد (لتثبيت برنامج أو تحديثات)", FreezAction.ThawOnce));
+            freez.Items.Add(new Separator());
+            var install = new MenuItem { Header = "تثبيت تجميد قاعتي على الحواسيب..." };
+            install.Click += async (_, _) => await FreezInstallAsync();
+            freez.Items.Add(install);
+            var password = new MenuItem { Header = "كلمة سر لوحة التجميد..." };
+            password.Click += async (_, _) => await FreezPasswordAsync();
+            freez.Items.Add(password);
+            var uninstall = new MenuItem { Header = "إزالة تجميد قاعتي..." };
+            uninstall.Click += async (_, _) => await FreezUninstallAsync();
+            freez.Items.Add(uninstall);
+            menu.Items.Add(freez);
+        }
         menu.IsOpen = true;
+    }
+
+    // ---- "تجميد قاعتي" (Freez)
+
+    MenuItem FreezItem(string header, string action)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += async (_, _) =>
+        {
+            var targets = Targets();
+            int online = targets.Count(t => t.Online);
+            if (online == 0) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
+            if (!Dialogs.Confirm($"{header} (تجميد قاعتي): {TargetDescription()} ({online} متصل).\nالعمل غير المحفوظ عند التلاميذ سيضيع.\n\nهل تريد المتابعة؟"))
+                return;
+            await _ctl.FreezAsync(targets, action, boots: action == FreezAction.ThawOnce ? 1 : 0, restart: true);
+        };
+        return item;
+    }
+
+    async Task FreezInstallAsync()
+    {
+        var targets = Targets();
+        int online = targets.Count(t => t.Online);
+        if (online == 0) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
+        var setup = TeacherController.FreezSetupPath;
+        if (!File.Exists(setup))
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = "اختر FreezSetup.exe", Filter = "FreezSetup.exe|FreezSetup*.exe" };
+            if (dlg.ShowDialog(this) != true) return;
+            setup = dlg.FileName;
+        }
+        if (!Dialogs.Confirm($"تثبيت تجميد قاعتي على {TargetDescription()} ({online} متصل)؟\n\n" +
+                             "يُعاد تشغيل كل حاسوب تلقائياً (مرتين في Windows 64 بت)، ثم يصبح القرص C: مجمّداً. " +
+                             "الأقراص الأخرى (D: ...) لا تُجمَّد.\n" +
+                             "في Windows 64 بت يجب تعطيل Secure Boot في BIOS الحاسوب مسبقاً.\n" +
+                             "الحواسيب التي عليها Deep Freeze لا يُثبَّت عليها.\n\nهل تريد المتابعة؟"))
+            return;
+        await _ctl.FreezInstallAsync(targets, setup);
+    }
+
+    async Task FreezPasswordAsync()
+    {
+        var targets = Targets();
+        if (!targets.Any(t => t.Online)) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
+        var password = Dialogs.AskPassword(this, "تجميد قاعتي",
+            "كلمة سر لوحة التجميد على الحواسيب (اتركها فارغة لحذفها). تُحفظ على الحواسيب غير المجمّدة فقط:");
+        if (password is null) return;
+        await _ctl.FreezAsync(targets, FreezAction.Password, password: password);
+    }
+
+    async Task FreezUninstallAsync()
+    {
+        var targets = Targets();
+        int online = targets.Count(t => t.Online);
+        if (online == 0) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
+        if (!Dialogs.Confirm($"إزالة تجميد قاعتي من {TargetDescription()} ({online} متصل)؟\n\n" +
+                             "الحواسيب المجمّدة يُعاد تشغيلها أولاً بدون تجميد، ثم يُزال البرنامج وتُعاد مرة أخرى " +
+                             "(اترك برنامج قاعتي مفتوحاً حتى تنتهي).\n\nهل تريد المتابعة؟"))
+            return;
+        await _ctl.FreezAsync(targets, FreezAction.Uninstall);
     }
 
     MenuItem PowerItem(string header, string action)
@@ -1022,7 +1101,7 @@ public partial class MainWindow : Window
     /// <summary>Shows or hides what belongs to the add-ons (Settings > Add-ons) in this window.</summary>
     void ApplyAddons()
     {
-        bool deepFreeze = _ctl.Settings.AddonDeepFreeze;
+        bool deepFreeze = _ctl.Settings.AddonDeepFreeze || _ctl.Settings.AddonFreez;
         StudentItem.ShowDeepFreeze = deepFreeze;
         foreach (var s in _ctl.Students) s.RefreshDeepFreeze();
 

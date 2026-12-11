@@ -84,6 +84,15 @@ public static class MsgType
     /// <summary>Thaw / freeze Deep Freeze (the teacher knows its password) and restart. Driven as SYSTEM, see DeepFreeze.</summary>
     public const string DeepFreeze = "deepFreeze";
 
+    /// <summary>
+    /// "تجميد قاعتي" (Freez, our own freeze driver, 1.3.66+): freeze / thaw / thaw once / panel password / uninstall
+    /// (<see cref="FreezPayload"/>). Run as SYSTEM by the "TeacherHelper DeepFreeze" task, see Student/Freez.cs.
+    /// </summary>
+    public const string Freez = "freez";
+
+    /// <summary>Installs "تجميد قاعتي": FreezSetup.exe sent and run like a program update (<see cref="UpgradePayload"/>).</summary>
+    public const string FreezInstall = "freezInstall";
+
     /// <summary>Screen resolution of the PC (<see cref="ResolutionPayload"/>, 1.3.64+, "screen resolution" add-on).</summary>
     public const string Resolution = "resolution";
     public const string FileOffer = "fileOffer";
@@ -231,8 +240,29 @@ public sealed class StudentState
     /// <summary>The student asked for help and the teacher has not answered yet.</summary>
     public bool HelpRaised { get; set; }
 
-    /// <summary>Deep Freeze state of this PC: "frozen", "thawed", or null when Deep Freeze is not installed.</summary>
+    /// <summary>
+    /// Freeze state of this PC: "frozen", "thawed", or null when neither Deep Freeze nor "تجميد قاعتي" is installed
+    /// (for "تجميد قاعتي" only once its driver runs; see <see cref="Freez"/>).
+    /// </summary>
     public string? DeepFreeze { get; set; }
+
+    /// <summary>
+    /// "تجميد قاعتي" on this PC (1.3.66+), null when not installed: frozen | thawed | safe-mode | not-attached |
+    /// not-running | none (HKLM\SOFTWARE\Freez "Status").
+    /// </summary>
+    public string? Freez { get; set; }
+
+    /// <summary>What the next restart does: frozen | thawed | thaw-once | unknown.</summary>
+    public string? FreezNext { get; set; }
+
+    /// <summary>Last step of its setup (copying, test-mode, installing, updates, done, secure-boot, deep-freeze, error).</summary>
+    public string? FreezSetup { get; set; }
+
+    /// <summary>Text of that step, for the teacher.</summary>
+    public string? FreezSetupMessage { get; set; }
+
+    /// <summary>Answer to the last <see cref="MsgType.Freez"/> request: "seq|ok|text" (ok = 1 or 0).</summary>
+    public string? FreezNote { get; set; }
 
     /// <summary>Primary screen in pixels (the teacher's viewer sizes its picture with it).</summary>
     public int ScreenWidth { get; set; }
@@ -289,6 +319,9 @@ public static class AdminKind
 {
     public const string Command = "command";
     public const string Setup = "setup";
+
+    /// <summary>A "تجميد قاعتي" request (<see cref="FreezPayload"/>), checked by the SYSTEM task that runs it.</summary>
+    public const string Freez = "freez";
 }
 
 /// <summary>
@@ -461,6 +494,44 @@ public sealed class ResolutionPayload
 
     /// <summary>Put it back when the student changes it (kept by the PC while the add-on is on).</summary>
     public bool Keep { get; set; }
+}
+
+public static class FreezAction
+{
+    public const string Freeze = "freeze";
+    public const string Thaw = "thaw";
+
+    /// <summary>Thawed for <see cref="FreezPayload.Boots"/> restarts, then frozen again.</summary>
+    public const string ThawOnce = "thaw-once";
+
+    /// <summary>Sets the password of the control panel on the PC (<see cref="FreezPayload.Password"/>; empty removes it).</summary>
+    public const string Password = "password";
+    public const string Uninstall = "uninstall";
+}
+
+public sealed class FreezPayload
+{
+    public string Action { get; set; } = FreezAction.Freeze;
+    public int Boots { get; set; }
+
+    /// <summary>Restart the PC when it worked (freeze and thaw apply at the next start).</summary>
+    public bool Restart { get; set; }
+
+    /// <summary>The new panel password (<see cref="FreezAction.Password"/>). Over the encrypted channel only.</summary>
+    public string Password { get; set; } = "";
+
+    /// <summary>
+    /// Signed by the teacher key (<see cref="AdminKind.Freez"/>, <see cref="AdminRequest.Command"/> =
+    /// <see cref="SignedCommand"/>). A PC without that key takes the request only from an administrator account.
+    /// </summary>
+    public AdminRequest? Request { get; set; }
+
+    /// <summary>What the signature covers; the password only as a tag made with the class key.</summary>
+    public static string SignedCommand(string action, int boots, bool restart, string passwordTag) =>
+        $"freez|{action}|{boots}|{(restart ? 1 : 0)}|{passwordTag}";
+
+    public static string PasswordTag(byte[] classKey, string action, string password) =>
+        action == FreezAction.Password ? Crypto.HmacBase64(classKey, "freez-password|" + password) : "";
 }
 
 public sealed class DeepFreezePayload

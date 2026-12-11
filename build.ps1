@@ -56,6 +56,16 @@ foreach ($tool in 'ffmpeg.exe', 'ffplay.exe') {
 if (-not (Test-Path "installer\tools\dfctl.exe")) {
     throw "installer\tools\dfctl.exe missing: run tools\dfctl\build.sh from an MSYS2 MINGW32 shell first."
 }
+# "تجميد قاعتي" (sent to the student PCs from the teacher app): H:\ai-projects\freez, tools\build-dist.ps1 builds
+# FreezSetup.exe; copy it here. Taken from there when it is newer.
+$freezSetup = 'H:\ai-projects\freez\FreezSetup.exe'
+if ((Test-Path $freezSetup) -and (-not (Test-Path 'installer\tools\FreezSetup.exe') -or
+        (Get-Item $freezSetup).LastWriteTime -gt (Get-Item 'installer\tools\FreezSetup.exe').LastWriteTime)) {
+    Copy-Item $freezSetup 'installer\tools\FreezSetup.exe' -Force
+}
+if (-not (Test-Path 'installer\tools\FreezSetup.exe')) {
+    throw "installer\tools\FreezSetup.exe missing: build it with tools\build-dist.ps1 in the freez project and copy it here."
+}
 # One version for both programs and both setups: <Version> in Directory.Build.props (raise it for every new feature).
 $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 if (-not $version) { throw 'No <Version> in Directory.Build.props' }

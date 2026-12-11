@@ -115,6 +115,7 @@ public sealed class StudentItem : ObservableObject
         // Invariant: Arabic Windows may use the Hijri calendar (1448/05/20) for the current culture.
         LastSeen is { } seen ? "آخر اتصال: " + seen.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null,
         Online && !string.IsNullOrEmpty(Ssid) ? "الواي فاي: " + Ssid : null,
+        FreezText,
         Online && !string.IsNullOrEmpty(ForegroundApp) ? "البرنامج المفتوح: " + ForegroundApp : null,
         Online && IdleSeconds >= 60 ? $"دون استعمال منذ {IdleSeconds / 60} دقيقة" : null,
         Online ? "نقرتان: مشاهدة الشاشة" : null,
@@ -331,7 +332,47 @@ public sealed class StudentItem : ObservableObject
 
     public string? DeepFreezeText => !Online ? null : DeepFreezeShown switch { "frozen" => "مجمّد", "thawed" => "غير مجمّد", _ => null };
 
-    public void RefreshDeepFreeze() => Raise(nameof(ToolTipText), nameof(DeepFreezeText), nameof(DeepFreezeShown));
+    public void RefreshDeepFreeze() => Raise(nameof(ToolTipText), nameof(DeepFreezeText), nameof(DeepFreezeShown), nameof(FreezText));
+
+    // ---- "تجميد قاعتي" (Freez, 1.3.66+)
+
+    string? _freez, _freezNext;
+
+    /// <summary>
+    /// Its state on this PC (<see cref="StudentState.Freez"/>), null when it is not installed. The tile badge comes from
+    /// <see cref="DeepFreeze"/>, which the PC fills from it.
+    /// </summary>
+    public string? Freez { get => _freez; set { if (Set(ref _freez, value)) RefreshDeepFreeze(); } }
+
+    public string? FreezNext { get => _freezNext; set { if (Set(ref _freezNext, value)) RefreshDeepFreeze(); } }
+
+    /// <summary>For the tooltip.</summary>
+    public string? FreezText => !Online || Freez is null ? null : "تجميد قاعتي: " + (Freez switch
+    {
+        "frozen" => "مجمّد",
+        "thawed" => "غير مجمّد",
+        "safe-mode" => "الوضع الآمن (غير مجمّد)",
+        "not-running" => "مثبّت، يعمل بعد إعادة التشغيل",
+        "not-attached" => "غير مرتبط بالقرص (أعد التشغيل)",
+        _ => "غير مكتمل التثبيت",
+    }) + (FreezNext switch
+    {
+        "frozen" when Freez != "frozen" => "، مجمّد بعد إعادة التشغيل",
+        "thawed" when Freez != "thawed" => "، غير مجمّد بعد إعادة التشغيل",
+        "thaw-once" => "، بدون تجميد في إعادة التشغيل القادمة ثم يعود",
+        _ => "",
+    });
+
+    /// <summary>FreezSetup.exe was sent (Sent) and started (Started, UTC); the PC's setup steps show as progress.</summary>
+    internal bool FreezInstallSent { get; set; }
+    internal DateTime? FreezInstallStarted { get; set; }
+
+    /// <summary>Setup step the PC reported when the install was sent (an old failure must not end the new install).</summary>
+    internal string? FreezInstallBaseline { get; set; }
+
+    /// <summary>A request was sent: its answer (<see cref="StudentState.FreezNote"/>) becomes the note.</summary>
+    internal bool FreezRequested { get; set; }
+    internal string? FreezNoteSeen { get; set; }
 
     string? _admin, _adminKeyId;
 
@@ -409,6 +450,8 @@ public sealed class StudentItem : ObservableObject
         Ssid = s.Ssid;
         HelpRaised = s.HelpRaised;
         DeepFreeze = s.DeepFreeze;
+        Freez = s.Freez;
+        FreezNext = s.FreezNext;
         InQuiz = s.QuizId is not null;
         Reported = s;
         ReportedAt = DateTime.UtcNow;

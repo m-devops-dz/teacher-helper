@@ -77,6 +77,7 @@ public partial class SettingsWindow : Window
         StartWithWindows.IsChecked = Autostart.IsEnabled;
 
         AddonDeepFreeze.IsChecked = _s.AddonDeepFreeze;
+        AddonFreez.IsChecked = _s.AddonFreez;
         AddonKeyboards.IsChecked = _s.AddonKeyboards;
         AddonResolution.IsChecked = _s.AddonResolution;
         AddonWake.IsChecked = _s.AddonWake;
@@ -270,6 +271,7 @@ public partial class SettingsWindow : Window
         _s.KeyboardsAddFrAr = KeyboardsAddFrAr.IsChecked == true;
         _s.AddonKeyboards = AddonKeyboards.IsChecked == true;
         _s.AddonDeepFreeze = AddonDeepFreeze.IsChecked == true;
+        _s.AddonFreez = AddonFreez.IsChecked == true;
         _s.AddonResolution = AddonResolution.IsChecked == true;
         _s.AddonWake = AddonWake.IsChecked == true;
         _s.ShowViewNotice = ShowViewNotice.IsChecked == true;

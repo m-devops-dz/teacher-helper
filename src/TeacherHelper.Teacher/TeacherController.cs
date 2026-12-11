@@ -360,6 +360,7 @@ public sealed class TeacherController : ObservableObject
         item.LastSeen = DateTime.Now;
         item.ApplyState(hello.State);
         item.Online = true;
+        CheckFreez(item, hello.State);
         Remember(item);
         Reposition(item);
         RefreshStatus();
@@ -718,6 +719,7 @@ public sealed class TeacherController : ObservableObject
                 case MsgType.Status:
                     var reported = env.Data<StudentState>();
                     item.ApplyState(reported);
+                    CheckFreez(item, reported);
                     if (Quiz is { } syncQuiz && QuizRowFor(syncQuiz, item) is { } syncRow)
                     {
                         TakeReportedName(syncQuiz, syncRow, reported);
@@ -760,6 +762,7 @@ public sealed class TeacherController : ObservableObject
                         _viewWindow.OnEnded(r.Message ?? "تعذر عرض شاشة التلميذ");
                     }
                     if (r.Command == MsgType.Upgrade) OnUpgradeResult(item, r);
+                    if (r.Command == MsgType.FreezInstall) OnFreezInstallResult(item, r);
                     if (!r.Ok) item.Note = r.Message;
                     else if (r.Command is MsgType.ShareStart or MsgType.AdminRun or MsgType.Resolution) item.Note = r.Message;
                     break;
@@ -1605,6 +1608,231 @@ public sealed class TeacherController : ObservableObject
         }
         await Task.WhenAll(online.Select(t => Send(t, MsgType.DeepFreeze, new DeepFreezePayload { Frozen = frozen, Password = password })));
         Activity = $"{(frozen ? "إعادة التشغيل مع التجميد" : "إعادة التشغيل بدون تجميد")} {online.Count} حاسوب";
+    }
+
+    // ---------------------------------------------------------------- "تجميد قاعتي" (Freez, 1.3.66+)
+
+    /// <summary>FreezSetup.exe, put next to this program by the teacher installer.</summary>
+    public static string FreezSetupPath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FreezSetup.exe");
+
+    /// <summary>How the PC starts FreezSetup.exe (the SYSTEM task fills in %ProgramData%).</summary>
+    const string FreezSetupArguments = @"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=""%ProgramData%\TeacherHelper\freez-setup.log""";
+
+    /// <summary>First student agent that knows the "تجميد قاعتي" messages.</summary>
+    const string FreezMinVersion = "1.3.66";
+
+    /// <summary>PCs to uninstall from once they come back thawed (they were frozen when asked).</summary>
+    readonly HashSet<string> _freezUninstall = new(StringComparer.OrdinalIgnoreCase);
+
+    static bool AgentAtLeast(StudentItem item, string version) =>
+        System.Version.TryParse(ShortVersion(item.Version), out var v) && v >= System.Version.Parse(version);
+
+    sealed class FreezPc
+    {
+        public StudentItem Seat = null!;
+        public List<StudentItem> All = null!;
+    }
+
+    /// <summary>One seat per PC: an administrator's first, then one holding this teacher's key.</summary>
+    static IEnumerable<FreezPc> FreezSeats(IEnumerable<StudentItem> targets) =>
+        targets.Where(t => t.Online).GroupBy(t => t.Mac ?? t.PcName + "|" + t.Ip).Select(pc =>
+        {
+            var all = pc.ToList();
+            var seat = all.OrderBy(t => t.Admin == AdminMode.Elevated ? 0 : t.AdminKeyId == TeacherKey.Id ? 1 : 2).First();
+            return new FreezPc { Seat = seat, All = all };
+        });
+
+    static string? SetupKey(StudentState? s) => s is null ? null : s.FreezSetup + "|" + s.FreezSetupMessage;
+
+    /// <summary>
+    /// Sends FreezSetup.exe to the online PCs and starts it, like a program update. Each PC then installs, reserves space
+    /// on C:, freezes it and restarts by itself (twice on 64-bit Windows); its steps show on the tile until C: is frozen.
+    /// </summary>
+    public async Task<int> FreezInstallAsync(IReadOnlyList<StudentItem> targets, string setupPath)
+    {
+        var offer = _files.Offer(new[] { setupPath }, FileDestination.Desktop, overwrite: true); // the PC picks its own folder
+        var sha = await Task.Run(() => Crypto.FileSha256(setupPath));
+        var sends = new List<Task<bool>>();
+        int pcs = 0;
+        foreach (var pc in FreezSeats(targets))
+        {
+            var seat = pc.Seat;
+            if (!AgentAtLeast(seat, FreezMinVersion))
+            {
+                seat.Note = $"برنامج التلميذ على هذا الحاسوب قديم: حدّثه أولاً ({FreezMinVersion} أو أحدث)";
+                continue;
+            }
+            if (seat.Freez == "frozen")
+            {
+                seat.Note = "✓ تجميد قاعتي مثبّت والحاسوب مجمّد";
+                continue;
+            }
+            if (seat.Freez is null && seat.DeepFreeze is not null)
+            {
+                seat.Note = "Deep Freeze مثبّت على هذا الحاسوب، فلا يُثبَّت عليه تجميد قاعتي";
+                continue;
+            }
+            if (seat.Admin != AdminMode.Elevated && seat.AdminKeyId != TeacherKey.Id)
+            {
+                seat.Note = "لا يمكن التثبيت عن بعد: حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ";
+                continue;
+            }
+            pcs++;
+            seat.Note = null;
+            seat.FreezInstallSent = true;
+            seat.FreezInstallStarted = null;
+            seat.FreezInstallBaseline = SetupKey(seat.Reported);
+            seat.Progress = "إرسال تجميد قاعتي...";
+            var request = seat.Admin == AdminMode.Elevated ? null : SignFor(seat, AdminKind.Setup, FreezSetupArguments, sha);
+            sends.Add(Send(seat, MsgType.FreezInstall, new UpgradePayload
+            {
+                Offer = OfferFor(seat.Session!, offer),
+                Sha256 = sha,
+                Request = request,
+            }));
+        }
+        Settings.Save();
+        await Task.WhenAll(sends);
+        Activity = $"تثبيت تجميد قاعتي على {pcs} حاسوب";
+        return pcs;
+    }
+
+    void OnFreezInstallResult(StudentItem item, ResultPayload r)
+    {
+        if (!item.FreezInstallSent) return;
+        if (!r.Ok)
+        {
+            EndFreezInstall(item, r.Message ?? "تعذّر تثبيت تجميد قاعتي");
+            return;
+        }
+        item.FreezInstallStarted = DateTime.UtcNow;
+        item.Progress = "تثبيت تجميد قاعتي...";
+    }
+
+    static void EndFreezInstall(StudentItem item, string? note)
+    {
+        item.FreezInstallSent = false;
+        item.FreezInstallStarted = null;
+        item.FreezInstallBaseline = null;
+        item.Progress = null;
+        if (note is not null) item.Note = note;
+    }
+
+    /// <summary>
+    /// Freeze / thaw / thaw once (each followed by a restart), the panel password, or uninstall. A PC that is frozen is
+    /// first restarted thawed and uninstalled when it comes back (<see cref="_freezUninstall"/>).
+    /// </summary>
+    public async Task FreezAsync(IReadOnlyList<StudentItem> targets, string action, int boots = 0, bool restart = false, string password = "")
+    {
+        var classKey = Crypto.DeriveClassKey(Settings.ClassPassword ?? Defaults.ClassPassword);
+        var sends = new List<Task<bool>>();
+        int pcs = 0;
+        foreach (var pc in FreezSeats(targets))
+        {
+            var seat = pc.Seat;
+            var all = pc.All;
+            if (seat.Freez is null)
+            {
+                seat.Note = seat.DeepFreeze is not null ? "هذا الحاسوب يستعمل Deep Freeze" : "تجميد قاعتي غير مثبّت على هذا الحاسوب";
+                continue;
+            }
+            if (!AgentAtLeast(seat, FreezMinVersion))
+            {
+                seat.Note = $"برنامج التلميذ على هذا الحاسوب قديم: حدّثه أولاً ({FreezMinVersion} أو أحدث)";
+                continue;
+            }
+            string a = action;
+            bool r = restart;
+            if (action == FreezAction.Uninstall)
+            {
+                r = true;
+                if (seat.Freez == "frozen")
+                {
+                    _freezUninstall.Add(seat.PcName);
+                    a = FreezAction.Thaw;
+                }
+                else _freezUninstall.Remove(seat.PcName);
+            }
+            if (r)
+            {
+                foreach (var t in all)
+                {
+                    t.DesiredLocked = false; // nothing to re-apply when the PC comes back
+                    t.DesiredViewing = false;
+                }
+            }
+            pcs++;
+            sends.Add(SendFreez(seat, a, boots, r, password, classKey));
+        }
+        Settings.Save();
+        await Task.WhenAll(sends);
+        Activity = action switch
+        {
+            FreezAction.Freeze => "إعادة التشغيل مع التجميد",
+            FreezAction.Thaw => "إعادة التشغيل بدون تجميد",
+            FreezAction.ThawOnce => "إعادة تشغيل واحدة بدون تجميد",
+            FreezAction.Password => "كلمة سر لوحة التجميد",
+            _ => "إزالة تجميد قاعتي",
+        } + $" (تجميد قاعتي): {pcs} حاسوب";
+    }
+
+    Task<bool> SendFreez(StudentItem seat, string action, int boots, bool restart, string password, byte[] classKey)
+    {
+        var tag = FreezPayload.PasswordTag(classKey, action, password);
+        seat.FreezRequested = true;
+        seat.Note = null;
+        return Send(seat, MsgType.Freez, new FreezPayload
+        {
+            Action = action,
+            Boots = boots,
+            Restart = restart,
+            Password = password,
+            Request = SignFor(seat, AdminKind.Freez, FreezPayload.SignedCommand(action, boots, restart, tag)),
+        });
+    }
+
+    /// <summary>On every hello and state: answers to requests, install progress, pending uninstalls.</summary>
+    void CheckFreez(StudentItem item, StudentState? s)
+    {
+        if (s is null) return;
+
+        if (s.FreezNote != item.FreezNoteSeen)
+        {
+            item.FreezNoteSeen = s.FreezNote;
+            if (item.FreezRequested && s.FreezNote is { } answer)
+            {
+                item.FreezRequested = false;
+                var parts = answer.Split(new[] { '|' }, 3);
+                if (parts.Length == 3) item.Note = (parts[1] == "1" ? "✓ " : "") + "تجميد قاعتي: " + parts[2];
+            }
+        }
+
+        if (s.Freez == "thawed" && item.Online && _freezUninstall.Remove(item.PcName))
+        {
+            _ = SendFreez(item, FreezAction.Uninstall, 0, true, "", Crypto.DeriveClassKey(Settings.ClassPassword ?? Defaults.ClassPassword));
+            Settings.Save();
+        }
+
+        if (!item.FreezInstallSent) return;
+        bool changed = SetupKey(s) != item.FreezInstallBaseline;
+        bool waitedLong = item.FreezInstallStarted is { } started && DateTime.UtcNow - started > TimeSpan.FromMinutes(2);
+        if (!changed && !waitedLong) return;
+        switch (s.FreezSetup)
+        {
+            case "done" when s.Freez == "frozen":
+                EndFreezInstall(item, "✓ تجميد قاعتي مثبّت، والحاسوب مجمّد");
+                break;
+            case "secure-boot":
+                EndFreezInstall(item, "تجميد قاعتي: عطّل Secure Boot في BIOS هذا الحاسوب ثم أعد التثبيت");
+                break;
+            case "deep-freeze":
+            case "error":
+                EndFreezInstall(item, "تجميد قاعتي: " + (s.FreezSetupMessage ?? "تعذّر التثبيت"));
+                break;
+            default:
+                item.Progress = "تجميد قاعتي: " + (string.IsNullOrEmpty(s.FreezSetupMessage) ? "جارٍ التثبيت..." : s.FreezSetupMessage);
+                break;
+        }
     }
 
     // ---------------------------------------------------------------- files

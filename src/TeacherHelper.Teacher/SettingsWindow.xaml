@@ -335,6 +335,14 @@
 
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
+                            <CheckBox x:Name="AddonFreez" Style="{StaticResource Addon}" Content="تجميد قاعتي" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="24,0,0,4"
+                                       Text="بديل مجاني لـ Deep Freeze: يعيد القرص C: إلى حالته عند كل إعادة تشغيل (الأقراص الأخرى تبقى عادية). في زر «إيقاف التشغيل»: تثبيته على الحواسيب المحددة دون التنقل إليها، وإعادة التشغيل مع التجميد / بدونه / مرة واحدة بدونه، وكلمة سر لوحته، وإزالته. في Windows 64 بت يجب تعطيل Secure Boot في BIOS كل حاسوب مرة واحدة. لا يُثبَّت على حاسوب عليه Deep Freeze." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
                             <CheckBox x:Name="AddonKeyboards" Style="{StaticResource Addon}" Content="لغات لوحة المفاتيح" Checked="Addon_Changed" Unchecked="Addon_Changed" />
                             <StackPanel x:Name="KeyboardsOptions" Style="{StaticResource AddonOptions}">
                                 <CheckBox x:Name="KeyboardsFrArOnly" Margin="0,2,0,2" Content="حذف كل لغات لوحة المفاتيح ما عدا الفرنسية والعربية" />

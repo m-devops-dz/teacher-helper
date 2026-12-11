@@ -225,6 +225,12 @@ public sealed class TeacherSettings
     /// <summary>Restart with / without Deep Freeze, the "frozen" column, filter and badges.</summary>
     public bool AddonDeepFreeze { get; set; }
 
+    /// <summary>
+    /// "تجميد قاعتي" (1.3.66+): install it on the PCs, restart with / without freezing, panel password, uninstall
+    /// (power menu); the "frozen" column, filter and badges like <see cref="AddonDeepFreeze"/>.
+    /// </summary>
+    public bool AddonFreez { get; set; }
+
     /// <summary>Keyboard languages: only French and Arabic (<see cref="KeyboardsFrArOnly"/>, <see cref="KeyboardsAddFrAr"/>).</summary>
     public bool AddonKeyboards { get; set; }
 
