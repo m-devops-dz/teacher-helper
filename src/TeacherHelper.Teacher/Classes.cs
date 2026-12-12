@@ -26,13 +26,13 @@ public sealed class ClassSlot
 
     public static string DayName(int day) => day switch
     {
-        0 => "الأحد",
-        1 => "الاثنين",
-        2 => "الثلاثاء",
-        3 => "الأربعاء",
-        4 => "الخميس",
-        5 => "الجمعة",
-        _ => "السبت",
+        0 => L.T("الأحد"),
+        1 => L.T("الاثنين"),
+        2 => L.T("الثلاثاء"),
+        3 => L.T("الأربعاء"),
+        4 => L.T("الخميس"),
+        5 => L.T("الجمعة"),
+        _ => L.T("السبت"),
     };
 
     [ScriptIgnore] public string Label => $"{DayName(Day)} ‎{From} - {To}‎";
@@ -78,7 +78,7 @@ public sealed class SchoolClass
     public List<ClassStudent> Students { get; set; } = new();
     public List<AttendanceRecord> Attendance { get; set; } = new();
 
-    [ScriptIgnore] public string Label => Slots.Count == 0 ? Name : Name + "   (" + string.Join("، ", Slots.Select(s => s.Label)) + ")";
+    [ScriptIgnore] public string Label => Slots.Count == 0 ? Name : L.Iso(Name) + "   (" + string.Join(L.T("، "), Slots.Select(s => s.Label)) + ")";
 
     public override string ToString() => Name;
 
@@ -137,17 +137,19 @@ public sealed class SchoolClass
     {
         var sb = new StringBuilder();
         sb.Append(Clean(Name)).Append("\r\n");
-        sb.Append("الاسم\tالحاسوب");
+        sb.Append(L.T("الاسم\tالحاسوب"));
         foreach (var r in Attendance) sb.Append('\t').Append(r.At.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
-        sb.Append("\tالغيابات\r\n");
+        sb.Append(L.T("\tالغيابات\r\n"));
         foreach (var s in Students.OrderBy(s => s.Name, StringComparer.CurrentCulture))
         {
             sb.Append(Clean(s.Name)).Append('\t').Append(Clean(seatName(s.Seat)));
             int absences = 0;
             foreach (var r in Attendance)
             {
-                var mark = r.Present.Contains(s.Id) ? "ح" : r.Absent.Contains(s.Id) ? "غ" : "";
-                if (mark == "غ") absences++;
+                // Arabic: the usual one-letter marks; other languages: the words (one letter would clash with other texts).
+                bool present = r.Present.Contains(s.Id), absent = !present && r.Absent.Contains(s.Id);
+                var mark = present ? (L.Rtl ? "ح" : L.T("حاضر")) : absent ? (L.Rtl ? "غ" : L.T("غائب")) : ""; // no-l10n
+                if (absent) absences++;
                 sb.Append('\t').Append(mark);
             }
             sb.Append('\t').Append(absences).Append("\r\n");
@@ -157,11 +159,11 @@ public sealed class SchoolClass
 
     static string Clean(string s) => s.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
 
-    public static string AttendanceFolder => Path.Combine(AppInfo.DocumentsDir, "الحضور");
+    public static string AttendanceFolder => Path.Combine(AppInfo.DocumentsDir, "الحضور"); // no-l10n
 
     public static string SafeFileName(string name)
     {
         foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '-');
-        return name.Trim().Length == 0 ? "فوج" : name.Trim();
+        return name.Trim().Length == 0 ? L.T("فوج") : name.Trim();
     }
 }

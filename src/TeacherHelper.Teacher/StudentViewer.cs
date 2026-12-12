@@ -244,7 +244,7 @@ sealed class StudentViewer
         if (!mine) return; // stopped on purpose
         Log.Info("Student screen stream ended");
         Stop();
-        _ui.BeginInvoke(new Action(() => Ended?.Invoke("انقطع الاتصال بحاسوب التلميذ")));
+        _ui.BeginInvoke(new Action(() => Ended?.Invoke(L.T("انقطع الاتصال بحاسوب التلميذ"))));
     }
 
     byte[] TakeSpare(int size)

@@ -43,7 +43,7 @@ public sealed class GradeBook
                 targets[(string?)r.Attribute("Id") ?? ""] = target;
             }
 
-        var workbook = zip.GetEntry("xl/workbook.xml") ?? throw new InvalidDataException("ليس ملف Excel (xlsx).");
+        var workbook = zip.GetEntry("xl/workbook.xml") ?? throw new InvalidDataException(L.T("ليس ملف Excel (xlsx)."));
         foreach (var s in Xml(workbook).Root!.Element(main + "sheets")?.Elements(main + "sheet") ?? Enumerable.Empty<XElement>())
         {
             if (!targets.TryGetValue((string?)s.Attribute(rel + "id") ?? "", out var part)) continue;
@@ -66,7 +66,7 @@ public sealed class GradeBook
     /// </summary>
     public static string Write(string path, GradeSheet sheet, GradeColumn column, IDictionary<int, double> marks)
     {
-        var backupDir = System.IO.Path.Combine(AppInfo.DocumentsDir, "نسخ ملفات النقاط");
+        var backupDir = System.IO.Path.Combine(AppInfo.DocumentsDir, "نسخ ملفات النقاط"); // no-l10n
         Directory.CreateDirectory(backupDir);
         var backup = System.IO.Path.Combine(backupDir,
             System.IO.Path.GetFileNameWithoutExtension(path) + " " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture) + System.IO.Path.GetExtension(path));
@@ -77,7 +77,7 @@ public sealed class GradeBook
         file.Position = 0;
 
         using var zip = new ZipArchive(file, ZipArchiveMode.Update);
-        var entry = zip.GetEntry(sheet.Part) ?? throw new InvalidDataException("الورقة غير موجودة في الملف.");
+        var entry = zip.GetEntry(sheet.Part) ?? throw new InvalidDataException(L.T("الورقة غير موجودة في الملف."));
         string xml;
         Encoding encoding;
         using (var reader = new StreamReader(entry.Open(), new UTF8Encoding(false), true))
@@ -106,7 +106,7 @@ public sealed class GradeBook
             var value = Math.Round(m.Value, 2).ToString("0.##", CultureInfo.InvariantCulture);
             var reference = column + m.Key.ToString(CultureInfo.InvariantCulture);
             var row = new Regex("<row\\b[^>]*?\\br=\"" + m.Key + "\"[^>]*?>(?<cells>.*?)</row>", RegexOptions.Singleline).Match(xml);
-            if (!row.Success) throw new InvalidDataException($"السطر {m.Key} غير موجود في الورقة.");
+            if (!row.Success) throw new InvalidDataException(L.T("السطر {0} غير موجود في الورقة.", m.Key));
             var cells = row.Groups["cells"];
             var cell = new Regex("<c\\b(?<attrs>[^>]*?\\br=\"" + reference + "\"[^>]*?)(?:/>|>(?<body>.*?)</c>)", RegexOptions.Singleline).Match(cells.Value);
             string updated;
@@ -153,7 +153,7 @@ public sealed class GradeSheet
     /// <summary>The فرض and اختبار columns found in the header.</summary>
     public List<GradeColumn> Columns { get; } = new();
 
-    public override string ToString() => $"{Title} — {Students.Count} تلميذ";
+    public override string ToString() => L.T("{0} — {1} تلميذ", Title, Students.Count);
 
     /// <summary>"اللقب الاسم" of each student, as the students see them (with the birth date when two have the same name).</summary>
     public List<string> RosterNames() => Students.Select(s => s.Display).ToList();
@@ -183,21 +183,21 @@ public sealed class GradeSheet
         }
 
         // Header: the row with "رقم التعريف" / "اللقب" (the hidden row of codes above it says matricule / nom).
-        int header = rows.FirstOrDefault(r => r.Value.Values.Any(v => QuizNames.Normalize(v) == "اللقب")).Key;
+        int header = rows.FirstOrDefault(r => r.Value.Values.Any(v => QuizNames.Normalize(v) == "اللقب")).Key; // no-l10n
         if (header == 0) return null;
         var head = rows[header];
         string? Col(Func<string, bool> test) => head.Where(h => test(QuizNames.Normalize(h.Value))).Select(h => h.Key).FirstOrDefault();
-        var last = Col(v => v == "اللقب") ?? "B";
-        var first = Col(v => v == "الاسم") ?? "C";
-        var id = Col(v => v.Contains("رقم التعريف")) ?? "A";
-        var birth = Col(v => v.Contains("تاريخ الميلاد"));
+        var last = Col(v => v == "اللقب") ?? "B"; // no-l10n
+        var first = Col(v => v == "الاسم") ?? "C"; // no-l10n
+        var id = Col(v => v.Contains("رقم التعريف")) ?? "A"; // no-l10n
+        var birth = Col(v => v.Contains("تاريخ الميلاد")); // no-l10n
 
         var sheet = new GradeSheet { Name = name, Part = part };
         foreach (var h in head.OrderBy(h => GradeBook.ColumnIndex(h.Key)))
         {
             var n = QuizNames.Normalize(h.Value);
-            bool exam = n.Contains("اختبار") || n.Contains("امتحان");
-            bool test = !exam && (n.Contains("فرض") || n.Contains("فروض"));
+            bool exam = n.Contains("اختبار") || n.Contains("امتحان"); // no-l10n
+            bool test = !exam && (n.Contains("فرض") || n.Contains("فروض")); // no-l10n
             if (exam || test) sheet.Columns.Add(new GradeColumn { Letter = h.Key, Header = h.Value, IsExam = exam });
         }
 
@@ -222,8 +222,8 @@ public sealed class GradeSheet
         foreach (var s in sheet.Students.Where(s => s.Display.Length == 0)) s.Display = s.FullName;
 
         // "... الفوج التربوي : ثانية  متوسط    1 مادة : ..." → "ثانية متوسط 1"
-        var titleLine = rows.Where(r => r.Key < header).SelectMany(r => r.Value.Values).FirstOrDefault(v => v.Contains("الفوج"));
-        var m = titleLine is null ? Match.Empty : Regex.Match(titleLine, "الفوج التربوي\\s*:\\s*(?<g>.*?)\\s*(?:مادة\\s*:|$)");
+        var titleLine = rows.Where(r => r.Key < header).SelectMany(r => r.Value.Values).FirstOrDefault(v => v.Contains("الفوج")); // no-l10n
+        var m = titleLine is null ? Match.Empty : Regex.Match(titleLine, "الفوج التربوي\\s*:\\s*(?<g>.*?)\\s*(?:مادة\\s*:|$)"); // no-l10n
         sheet.Title = m.Success && m.Groups["g"].Value.Trim().Length > 0 ? Clean(m.Groups["g"].Value) : name;
         return sheet;
     }

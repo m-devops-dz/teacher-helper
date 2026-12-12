@@ -63,7 +63,7 @@ static class SendToIntegration
                 link.SetPath(exePath);
                 link.SetArguments("--send-to");
                 link.SetWorkingDirectory(Path.GetDirectoryName(exePath) ?? "");
-                link.SetDescription("إرسال ملفات إلى الأستاذ (قاعتي)");
+                link.SetDescription(L.T("إرسال ملفات إلى الأستاذ (قاعتي)"));
                 link.SetIconLocation(exePath, 0);
                 ((IPersistFile)link).Save(Path.Combine(sendToDir, ShortcutFileName), true);
             }
@@ -162,7 +162,7 @@ static class SendToIntegration
                 var token = reader.ReadLine();
                 if (!Crypto.SameText(token, expectedToken))
                 {
-                    writer.WriteLine("ERR:غير مصرح");
+                    writer.WriteLine("ERR:" + L.T("غير مصرح"));
                     return;
                 }
                 var paths = new List<string>();
@@ -189,13 +189,13 @@ static class SendToIntegration
             var path = IpcFilePath;
             if (!File.Exists(path))
             {
-                ShowError("برنامج التلميذ (قاعتي) غير شغّال حالياً.\nتأكد من تشغيل البرنامج واتصاله بالأستاذ ثم أعد المحاولة.");
+                ShowError(L.T("برنامج التلميذ (قاعتي) غير شغّال حالياً.\nتأكد من تشغيل البرنامج واتصاله بالأستاذ ثم أعد المحاولة."));
                 return;
             }
             var lines = File.ReadAllLines(path, Encoding.UTF8);
             if (lines.Length < 2 || !int.TryParse(lines[0].Trim(), out int port) || port <= 0)
             {
-                ShowError("تعذر التواصل مع برنامج التلميذ.");
+                ShowError(L.T("تعذر التواصل مع برنامج التلميذ."));
                 return;
             }
             var token = lines[1].Trim();
@@ -203,7 +203,7 @@ static class SendToIntegration
             using var tcp = new TcpClient(AddressFamily.InterNetwork);
             if (!tcp.ConnectAsync(IPAddress.Loopback, port).Wait(3000))
             {
-                ShowError("برنامج التلميذ (قاعتي) غير شغّال حالياً.");
+                ShowError(L.T("برنامج التلميذ (قاعتي) غير شغّال حالياً."));
                 return;
             }
             tcp.ReceiveTimeout = 5000;
@@ -221,13 +221,13 @@ static class SendToIntegration
         catch (Exception ex)
         {
             Log.Error("Forwarding SendTo files failed", ex);
-            ShowError("برنامج التلميذ (قاعتي) غير شغّال أو تعذر الاتصال به.");
+            ShowError(L.T("برنامج التلميذ (قاعتي) غير شغّال أو تعذر الاتصال به."));
         }
     }
 
     public static void ShowError(string message) =>
-        WinForms.MessageBox.Show(message, AppInfo.Name, WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning,
-            WinForms.MessageBoxDefaultButton.Button1, WinForms.MessageBoxOptions.RightAlign | WinForms.MessageBoxOptions.RtlReading);
+        WinForms.MessageBox.Show(message, L.AppName, WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning,
+            WinForms.MessageBoxDefaultButton.Button1, L.WinFormsMsgRtl);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     static extern int SHGetFolderPathW(IntPtr hwndOwner, int nFolder, IntPtr hToken, uint dwFlags, StringBuilder pszPath);

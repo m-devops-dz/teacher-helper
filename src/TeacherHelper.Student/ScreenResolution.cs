@@ -34,7 +34,7 @@ static class ScreenResolution
     public static string? Apply(int width, int height)
     {
         var mode = Pick(width, height);
-        if (mode is not { } dm) return "لا توجد دقة مناسبة لهذه الشاشة";
+        if (mode is not { } dm) return L.T("لا توجد دقة مناسبة لهذه الشاشة");
         var current = NewMode();
         if (EnumDisplaySettings(null, ENUM_CURRENT_SETTINGS, ref current) &&
             current.dmPelsWidth == dm.dmPelsWidth && current.dmPelsHeight == dm.dmPelsHeight)
@@ -45,8 +45,8 @@ static class ScreenResolution
         return r switch
         {
             DISP_CHANGE_SUCCESSFUL => null,
-            DISP_CHANGE_RESTART => "تُطبَّق الدقة بعد إعادة تشغيل الحاسوب",
-            _ => $"رفض ويندوز تغيير الدقة (الخطأ {r})",
+            DISP_CHANGE_RESTART => L.T("تُطبَّق الدقة بعد إعادة تشغيل الحاسوب"),
+            _ => L.T("رفض ويندوز تغيير الدقة (الخطأ {0})", r),
         };
     }
 

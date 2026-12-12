@@ -43,10 +43,10 @@ public static class QuizCards
 
     public static string Verdict(string mark) => mark switch
     {
-        "correct" => "صحيح",
-        "partial" => "علامة جزئية",
-        "wrong" => "خطأ",
-        _ => "بدون إجابة",
+        "correct" => L.T("صحيح"),
+        "partial" => L.T("علامة جزئية"),
+        "wrong" => L.T("خطأ"),
+        _ => L.T("بدون إجابة"),
     };
 
     static Brush MarkInk(string mark) => mark.Length == 0 ? Muted : Brushes.White;
@@ -69,17 +69,17 @@ public static class QuizCards
         DockPanel.SetDock(result, Dock.Left);
         top.Children.Add(result);
         var title = new StackPanel { Orientation = Orientation.Horizontal };
-        title.Children.Add(new TextBlock { Text = $"السؤال {q.Number}", FontSize = 17, FontWeight = FontWeights.Bold, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center });
-        title.Children.Add(Pill(Number(q.Points) + " ن", AccentLight, Accent));
-        if (q.Multiple && q.Kind.Length == 0) title.Children.Add(Pill("عدة إجابات صحيحة", OrangeLight, Orange));
-        if (q.Kind == QuizKinds.Order) title.Children.Add(Pill("ترتيب", OrangeLight, Orange));
-        if (q.Kind == QuizKinds.Gaps) title.Children.Add(Pill("ملء الفراغات", OrangeLight, Orange));
+        title.Children.Add(new TextBlock { Text = L.T("السؤال {0}", q.Number), FontSize = 17, FontWeight = FontWeights.Bold, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center });
+        title.Children.Add(Pill(Number(q.Points) + L.T(" ن"), AccentLight, Accent));
+        if (q.Multiple && q.Kind.Length == 0) title.Children.Add(Pill(L.T("عدة إجابات صحيحة"), OrangeLight, Orange));
+        if (q.Kind == QuizKinds.Order) title.Children.Add(Pill(L.T("ترتيب"), OrangeLight, Orange));
+        if (q.Kind == QuizKinds.Gaps) title.Children.Add(Pill(L.T("ملء الفراغات"), OrangeLight, Orange));
         top.Children.Add(title);
 
         var body = new StackPanel();
         body.Children.Add(top);
         if (!string.IsNullOrWhiteSpace(q.Text))
-            body.Children.Add(new TextBlock { Text = q.Text, FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+            body.Children.Add(new TextBlock { Text = q.Text, FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6), FlowDirection = L.FlowOf(q.Text) });
         if (q.Kind == QuizKinds.Order)
         {
             if (Picture(images(q.Image), 140) is { } orderPicture) body.Children.Add(orderPicture);
@@ -99,9 +99,9 @@ public static class QuizCards
             Brush back = chosen ? (a.Correct ? GreenLight : RedLight) : Brushes.White;
             Brush border = a.Correct ? Green : chosen ? Red : Line;
             string sign = a.Correct ? "✔" : "✘";
-            string note = chosen && a.Correct ? "اختارها — صحيحة"
-                : chosen ? "اختارها — خاطئة"
-                : a.Correct ? "إجابة صحيحة لم يخترها" : "";
+            string note = chosen && a.Correct ? L.T("اختارها — صحيحة")
+                : chosen ? L.T("اختارها — خاطئة")
+                : a.Correct ? L.T("إجابة صحيحة لم يخترها") : "";
             var line = new DockPanel();
             var box = new Border
             {
@@ -117,7 +117,7 @@ public static class QuizCards
             line.Children.Add(noteText);
             var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             if (Picture(images(a.Image), 70) is { } img) content.Children.Add(img);
-            if (!string.IsNullOrWhiteSpace(a.Text)) content.Children.Add(new TextBlock { Text = a.Text, FontSize = 15, TextWrapping = TextWrapping.Wrap });
+            if (!string.IsNullOrWhiteSpace(a.Text)) content.Children.Add(new TextBlock { Text = a.Text, FontSize = 15, TextWrapping = TextWrapping.Wrap, FlowDirection = L.FlowOf(a.Text) });
             line.Children.Add(content);
             body.Children.Add(new Border
             {
@@ -148,7 +148,7 @@ public static class QuizCards
             img.Margin = new Thickness(0, 0, 6, 0);
             panel.Children.Add(img);
         }
-        if (!string.IsNullOrWhiteSpace(card.Text)) panel.Children.Add(new TextBlock { Text = card.Text, FontSize = 15, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+        if (!string.IsNullOrWhiteSpace(card.Text)) panel.Children.Add(new TextBlock { Text = card.Text, FontSize = 15, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FlowDirection = L.FlowOf(card.Text) });
         return panel;
     }
 
@@ -162,11 +162,11 @@ public static class QuizCards
         var links = q.OrderLinks();
         if (q.Given.Count == 0)
         {
-            body.Children.Add(new TextBlock { Text = "لم يرتب العناصر.", Foreground = Muted, FontSize = 14, Margin = new Thickness(0, 2, 0, 6) });
+            body.Children.Add(new TextBlock { Text = L.T("لم يرتب العناصر."), Foreground = Muted, FontSize = 14, Margin = new Thickness(0, 2, 0, 6) });
         }
         else
         {
-            body.Children.Add(new TextBlock { Text = "ترتيب التلميذ:", FontWeight = FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0, 2, 0, 4) });
+            body.Children.Add(new TextBlock { Text = L.T("ترتيب التلميذ:"), FontWeight = FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0, 2, 0, 4) });
             var order = q.Given.Select(id => items.FirstOrDefault(a => a.Id == id)).Where(a => a is not null).Select(a => a!).ToList();
             for (int i = 0; i < order.Count; i++)
             {
@@ -185,10 +185,10 @@ public static class QuizCards
                 line.Children.Add(badge);
                 var note = new TextBlock
                 {
-                    Text = good ? (right == i ? "في مكانه" : "صحيح مع ما قبله وما بعده")
-                        : before ? $"صحيح مع ما قبله فقط — مكانه الصحيح: {right + 1}"
-                        : after ? $"صحيح مع ما بعده فقط — مكانه الصحيح: {right + 1}"
-                        : $"في غير مكانه — مكانه الصحيح: {right + 1}",
+                    Text = good ? (right == i ? L.T("في مكانه") : L.T("صحيح مع ما قبله وما بعده"))
+                        : before ? L.T("صحيح مع ما قبله فقط — مكانه الصحيح: {0}", right + 1)
+                        : after ? L.T("صحيح مع ما بعده فقط — مكانه الصحيح: {0}", right + 1)
+                        : L.T("في غير مكانه — مكانه الصحيح: {0}", right + 1),
                     FontSize = 12.5, FontWeight = FontWeights.SemiBold,
                     Foreground = ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0),
                 };
@@ -205,14 +205,14 @@ public static class QuizCards
             int linked = links.Count(l => l), total = items.Count + 1;
             body.Children.Add(new TextBlock
             {
-                Text = linked == total ? "الترتيب صحيح."
-                    : $"الروابط الصحيحة: {linked} من {total} (بين كل عنصرين، ومع بداية القائمة ونهايتها)؛ كل رابط صحيح جزءٌ من العلامة.",
+                Text = linked == total ? L.T("الترتيب صحيح.")
+                    : L.T("الروابط الصحيحة: {0} من {1} (بين كل عنصرين، ومع بداية القائمة ونهايتها)؛ كل رابط صحيح جزءٌ من العلامة.", linked, total),
                 Foreground = Muted, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
             });
         }
         body.Children.Add(new TextBlock
         {
-            Text = "الترتيب الصحيح: " + string.Join("  ←  ", items.Select((a, i) => $"{i + 1}. " + (string.IsNullOrWhiteSpace(a.Text) ? "(صورة)" : a.Text.Trim()))),
+            Text = L.T("الترتيب الصحيح: ") + string.Join("  ←  ", items.Select((a, i) => $"{i + 1}. " + (string.IsNullOrWhiteSpace(a.Text) ? L.T("(صورة)") : a.Text.Trim()))),
             Foreground = Muted, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0),
         });
     }
@@ -250,7 +250,7 @@ public static class QuizCards
                         }
                         : has
                             ? new Viewbox { Margin = new Thickness(2), Child = CardContent(card, images, 64) }
-                            : Label("؟", Grey, bold: true, center: true),
+                            : Label(L.T("؟"), Grey, bold: true, center: true),
                 };
                 Canvas.SetLeft(box, g.X * w + (g.W * w - bw) / 2);
                 Canvas.SetTop(box, g.Y * h + (g.H * h - bh) / 2);
@@ -269,19 +269,19 @@ public static class QuizCards
             {
                 CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 1, 8, 2), Margin = new Thickness(0, 0, 10, 0),
                 Background = !has ? GreyLight : right ? Green : Red, VerticalAlignment = VerticalAlignment.Center,
-                Child = Label("الفراغ " + gap, has ? Brushes.White : Muted, bold: true, size: 12.5),
+                Child = Label(L.T("الفراغ ") + gap, has ? Brushes.White : Muted, bold: true, size: 12.5),
             };
             DockPanel.SetDock(number, Dock.Left);
             line.Children.Add(number);
             if (!right)
             {
                 var correct = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                correct.Children.Add(Label("الصحيح: ", Green, bold: true, size: 12.5));
+                correct.Children.Add(Label(L.T("الصحيح: "), Green, bold: true, size: 12.5));
                 correct.Children.Add(CardContent(q.Answers.FirstOrDefault(a => a.Gap == gap), images, 30));
                 DockPanel.SetDock(correct, Dock.Right);
                 line.Children.Add(correct);
             }
-            line.Children.Add(has ? CardContent(card, images, 34) : Label("لم يملأه", Muted));
+            line.Children.Add(has ? CardContent(card, images, 34) : Label(L.T("لم يملأه"), Muted));
             body.Children.Add(new Border
             {
                 Background = !has ? Brushes.White : right ? GreenLight : RedLight, BorderBrush = !has ? Line : right ? Green : Red,

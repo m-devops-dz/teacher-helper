@@ -53,12 +53,11 @@ public partial class MainWindow : Window
         _ctl.Students.CollectionChanged += (_, _) => RoomPanel?.InvalidateVisual();
         _ctl.MultiseatRestartSuggested += pcs => Dispatcher.BeginInvoke(new Action(async () =>
         {
-            var names = string.Join("، ", pcs.Select(p => p.PcName));
-            if (Dialogs.Confirm($"انتهى تحديث برنامج التلميذ على حواسيب متعددة المقاعد: {names}.\n\n" +
-                                "البرنامج يعمل الآن في مقعد واحد فقط من كل حاسوب، ويعود إلى المقاعد الأخرى بعد إعادة تشغيل الحاسوب " +
-                                "أو عندما يسجّل تلاميذها الخروج ثم الدخول من جديد (إيقاف المقاعد وتشغيلها في MultiSeat لا يكفي).\n\n" +
-                                (_ctl.Quiz is null ? "" : "تنبيه: اختبار جارٍ الآن. يتوقف عند إعادة التشغيل ثم يعود إلى كل مقعد بالإجابات التي وصلتك.\n\n") +
-                                "هل تريد إعادة تشغيل هذه الحواسيب الآن؟ (سيُغلق كل ما هو مفتوح عليها في كل المقاعد)"))
+            var names = string.Join(L.T("، "), pcs.Select(p => p.PcName));
+            if (Dialogs.Confirm(L.T("انتهى تحديث برنامج التلميذ على حواسيب متعددة المقاعد: {0}.\n\n", names) +
+                                L.T("البرنامج يعمل الآن في مقعد واحد فقط من كل حاسوب، ويعود إلى المقاعد الأخرى بعد إعادة تشغيل الحاسوب أو عندما يسجّل تلاميذها الخروج ثم الدخول من جديد (إيقاف المقاعد وتشغيلها في MultiSeat لا يكفي).\n\n") +
+                                (_ctl.Quiz is null ? "" : L.T("تنبيه: اختبار جارٍ الآن. يتوقف عند إعادة التشغيل ثم يعود إلى كل مقعد بالإجابات التي وصلتك.\n\n")) +
+                                L.T("هل تريد إعادة تشغيل هذه الحواسيب الآن؟ (سيُغلق كل ما هو مفتوح عليها في كل المقاعد)")))
                 await _ctl.PowerAsync(pcs, PowerAction.Restart);
         }));
         _ctl.SeatQuestionAsked += q => { _seatQuestions.Enqueue(q); Dispatcher.BeginInvoke(new Action(AskSeats)); };
@@ -118,7 +117,7 @@ public partial class MainWindow : Window
     string TargetDescription()
     {
         int n = StudentList.SelectedItems.Count;
-        return n > 0 ? $"{n} حاسوب محدد" : "جميع الحواسيب";
+        return n > 0 ? L.T("{0} حاسوب محدد", n) : L.T("جميع الحواسيب");
     }
 
     void UpdateHints()
@@ -128,7 +127,7 @@ public partial class MainWindow : Window
     }
 
     void UpdateSelectionText() =>
-        SelectionText.Text = $"الأوامر ستُطبَّق على: {TargetDescription()}";
+        SelectionText.Text = L.T("الأوامر ستُطبَّق على: {0}", TargetDescription());
 
     void UpdateButtons()
     {
@@ -155,7 +154,7 @@ public partial class MainWindow : Window
         var targets = Targets();
         if (!targets.Any(t => t.Online))
         {
-            Dialogs.Warn("لا يوجد أي حاسوب متصل.");
+            Dialogs.Warn(L.T("لا يوجد أي حاسوب متصل."));
             return;
         }
         var error = await _ctl.StartShareAsync(targets);
@@ -227,7 +226,7 @@ public partial class MainWindow : Window
 
     async void Clean_Click(object sender, RoutedEventArgs e)
     {
-        var text = $"سيتم إغلاق كل البرامج المفتوحة (Word، المتصفحات، نوافذ المستكشف...) على {TargetDescription()} دون حفظ.\n\nهل تريد المتابعة؟";
+        var text = L.T("سيتم إغلاق كل البرامج المفتوحة (Word، المتصفحات، نوافذ المستكشف...) على {0} دون حفظ.\n\nهل تريد المتابعة؟", TargetDescription());
         if (!Dialogs.Confirm(text)) return;
         await _ctl.CleanAsync(Targets());
     }
@@ -245,11 +244,11 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (!await _ctl.ResendFailedFilesAsync()) Dialogs.Warn("لا توجد حواسيب فشل وصول الملفات إليها.");
+            if (!await _ctl.ResendFailedFilesAsync()) Dialogs.Warn(L.T("لا توجد حواسيب فشل وصول الملفات إليها."));
         }
         catch (Exception ex)
         {
-            Dialogs.Warn("تعذر إرسال الملفات: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر إرسال الملفات: ") + ex.Message);
         }
     }
 
@@ -258,9 +257,9 @@ public partial class MainWindow : Window
     void OnStudentFilesReceived(StudentItem item, string dir, List<string> saved)
     {
         _lastReceivedDir = dir;
-        var names = string.Join("، ", saved.Take(3).Select(System.IO.Path.GetFileName));
+        var names = string.Join(L.T("، "), saved.Take(3).Select(System.IO.Path.GetFileName));
         if (saved.Count > 3) names += $" (+{saved.Count - 3})";
-        FilesBannerText.Text = $"استُلم {saved.Count} ملف من {item.DisplayName}: {names}";
+        FilesBannerText.Text = L.T("استُلم {0} ملف من {1}: {2}", saved.Count, item.DisplayName, names);
         FilesBanner.Visibility = Visibility.Visible;
         try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
     }
@@ -278,20 +277,20 @@ public partial class MainWindow : Window
 
     void StudentFiles_Click(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, PlacementTarget = (UIElement)sender };
+        var menu = new ContextMenu { FlowDirection = L.Flow, PlacementTarget = (UIElement)sender };
         var toggle = new MenuItem
         {
-            Header = "السماح للتلاميذ بإرسال الملفات",
+            Header = L.T("السماح للتلاميذ بإرسال الملفات"),
             IsCheckable = true,
             IsChecked = _ctl.AllowStudentFiles,
         };
         toggle.Click += (_, _) => _ctl.AllowStudentFiles = toggle.IsChecked;
         menu.Items.Add(toggle);
         menu.Items.Add(new Separator());
-        var open = new MenuItem { Header = "فتح مجلد ملفات التلاميذ" };
+        var open = new MenuItem { Header = L.T("فتح مجلد ملفات التلاميذ") };
         open.Click += (_, _) => _ctl.OpenStudentFilesFolder();
         menu.Items.Add(open);
-        var clear = new MenuItem { Header = "مسح علامات الإرسال (حصة جديدة)", IsEnabled = _ctl.AnyStudentSentFiles };
+        var clear = new MenuItem { Header = L.T("مسح علامات الإرسال (حصة جديدة)"), IsEnabled = _ctl.AnyStudentSentFiles };
         clear.Click += (_, _) =>
         {
             _ctl.ClearAllSentFiles();
@@ -321,44 +320,44 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Dialogs.Warn("تعذر إرسال الملفات: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر إرسال الملفات: ") + ex.Message);
         }
     }
 
     void Power_Click(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, PlacementTarget = (UIElement)sender };
+        var menu = new ContextMenu { FlowDirection = L.Flow, PlacementTarget = (UIElement)sender };
         if (_ctl.Settings.AddonWake)
         {
-            var wake = new MenuItem { Header = "تشغيل الحواسيب المطفأة (Wake-on-LAN)" };
+            var wake = new MenuItem { Header = L.T("تشغيل الحواسيب المطفأة (Wake-on-LAN)") };
             wake.Click += async (_, _) => await _ctl.WakeAsync(Targets());
             menu.Items.Add(wake);
             menu.Items.Add(new Separator());
         }
-        menu.Items.Add(PowerItem("إيقاف التشغيل", PowerAction.Shutdown));
-        menu.Items.Add(PowerItem("إعادة التشغيل", PowerAction.Restart));
-        menu.Items.Add(PowerItem("تسجيل الخروج", PowerAction.Logoff));
+        menu.Items.Add(PowerItem(L.T("إيقاف التشغيل"), PowerAction.Shutdown));
+        menu.Items.Add(PowerItem(L.T("إعادة التشغيل"), PowerAction.Restart));
+        menu.Items.Add(PowerItem(L.T("تسجيل الخروج"), PowerAction.Logoff));
         if (_ctl.Settings.AddonDeepFreeze)
         {
             menu.Items.Add(new Separator());
-            menu.Items.Add(DeepFreezeItem("إعادة التشغيل بدون تجميد (Deep Freeze)", frozen: false));
-            menu.Items.Add(DeepFreezeItem("إعادة التشغيل مع التجميد (Deep Freeze)", frozen: true));
+            menu.Items.Add(DeepFreezeItem(L.T("إعادة التشغيل بدون تجميد (Deep Freeze)"), frozen: false));
+            menu.Items.Add(DeepFreezeItem(L.T("إعادة التشغيل مع التجميد (Deep Freeze)"), frozen: true));
         }
         if (_ctl.Settings.AddonFreez)
         {
             menu.Items.Add(new Separator());
-            var freez = new MenuItem { Header = "تجميد قاعتي" };
-            freez.Items.Add(FreezItem("إعادة التشغيل مع التجميد", FreezAction.Freeze));
-            freez.Items.Add(FreezItem("إعادة التشغيل بدون تجميد", FreezAction.Thaw));
-            freez.Items.Add(FreezItem("إعادة تشغيل واحدة بدون تجميد (لتثبيت برنامج أو تحديثات)", FreezAction.ThawOnce));
+            var freez = new MenuItem { Header = L.T("تجميد قاعتي") };
+            freez.Items.Add(FreezItem(L.T("إعادة التشغيل مع التجميد"), FreezAction.Freeze));
+            freez.Items.Add(FreezItem(L.T("إعادة التشغيل بدون تجميد"), FreezAction.Thaw));
+            freez.Items.Add(FreezItem(L.T("إعادة تشغيل واحدة بدون تجميد (لتثبيت برنامج أو تحديثات)"), FreezAction.ThawOnce));
             freez.Items.Add(new Separator());
-            var install = new MenuItem { Header = "تثبيت تجميد قاعتي على الحواسيب..." };
+            var install = new MenuItem { Header = L.T("تثبيت تجميد قاعتي على الحواسيب...") };
             install.Click += async (_, _) => await FreezInstallAsync();
             freez.Items.Add(install);
-            var password = new MenuItem { Header = "كلمة سر لوحة التجميد..." };
+            var password = new MenuItem { Header = L.T("كلمة سر لوحة التجميد...") };
             password.Click += async (_, _) => await FreezPasswordAsync();
             freez.Items.Add(password);
-            var uninstall = new MenuItem { Header = "إزالة تجميد قاعتي..." };
+            var uninstall = new MenuItem { Header = L.T("إزالة تجميد قاعتي...") };
             uninstall.Click += async (_, _) => await FreezUninstallAsync();
             freez.Items.Add(uninstall);
             menu.Items.Add(freez);
@@ -375,8 +374,8 @@ public partial class MainWindow : Window
         {
             var targets = Targets();
             int online = targets.Count(t => t.Online);
-            if (online == 0) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
-            if (!Dialogs.Confirm($"{header} (تجميد قاعتي): {TargetDescription()} ({online} متصل).\nالعمل غير المحفوظ عند التلاميذ سيضيع.\n\nهل تريد المتابعة؟"))
+            if (online == 0) { Dialogs.Warn(L.T("لا يوجد حاسوب متصل.")); return; }
+            if (!Dialogs.Confirm(L.T("{0} (تجميد قاعتي): {1} ({2} متصل).\nالعمل غير المحفوظ عند التلاميذ سيضيع.\n\nهل تريد المتابعة؟", header, TargetDescription(), online)))
                 return;
             await _ctl.FreezAsync(targets, action, boots: action == FreezAction.ThawOnce ? 1 : 0, restart: true);
         };
@@ -387,19 +386,16 @@ public partial class MainWindow : Window
     {
         var targets = Targets();
         int online = targets.Count(t => t.Online);
-        if (online == 0) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
+        if (online == 0) { Dialogs.Warn(L.T("لا يوجد حاسوب متصل.")); return; }
         var setup = TeacherController.FreezSetupPath;
         if (!File.Exists(setup))
         {
-            var dlg = new Microsoft.Win32.OpenFileDialog { Title = "اختر FreezSetup.exe", Filter = "FreezSetup.exe|FreezSetup*.exe" };
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = L.T("اختر FreezSetup.exe"), Filter = "FreezSetup.exe|FreezSetup*.exe" };
             if (dlg.ShowDialog(this) != true) return;
             setup = dlg.FileName;
         }
-        if (!Dialogs.Confirm($"تثبيت تجميد قاعتي على {TargetDescription()} ({online} متصل)؟\n\n" +
-                             "يُعاد تشغيل كل حاسوب تلقائياً (مرتين في Windows 64 بت)، ثم يصبح القرص C: مجمّداً. " +
-                             "الأقراص الأخرى (D: ...) لا تُجمَّد.\n" +
-                             "في Windows 64 بت يجب تعطيل Secure Boot في BIOS الحاسوب مسبقاً.\n" +
-                             "الحواسيب التي عليها Deep Freeze لا يُثبَّت عليها.\n\nهل تريد المتابعة؟"))
+        if (!Dialogs.Confirm(L.T("تثبيت تجميد قاعتي على {0} ({1} متصل)؟\n\n", TargetDescription(), online) +
+                             L.T("يُعاد تشغيل كل حاسوب تلقائياً (مرتين في Windows 64 بت)، ثم يصبح القرص C: مجمّداً. الأقراص الأخرى (D: ...) لا تُجمَّد.\nفي Windows 64 بت يجب تعطيل Secure Boot في BIOS الحاسوب مسبقاً.\nالحواسيب التي عليها Deep Freeze لا يُثبَّت عليها.\n\nهل تريد المتابعة؟")))
             return;
         await _ctl.FreezInstallAsync(targets, setup);
     }
@@ -407,9 +403,9 @@ public partial class MainWindow : Window
     async Task FreezPasswordAsync()
     {
         var targets = Targets();
-        if (!targets.Any(t => t.Online)) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
-        var password = Dialogs.AskPassword(this, "تجميد قاعتي",
-            "كلمة سر لوحة التجميد على الحواسيب (اتركها فارغة لحذفها). تُحفظ على الحواسيب غير المجمّدة فقط:");
+        if (!targets.Any(t => t.Online)) { Dialogs.Warn(L.T("لا يوجد حاسوب متصل.")); return; }
+        var password = Dialogs.AskPassword(this, L.T("تجميد قاعتي"),
+            L.T("كلمة سر لوحة التجميد على الحواسيب (اتركها فارغة لحذفها). تُحفظ على الحواسيب غير المجمّدة فقط:"));
         if (password is null) return;
         await _ctl.FreezAsync(targets, FreezAction.Password, password: password);
     }
@@ -418,10 +414,9 @@ public partial class MainWindow : Window
     {
         var targets = Targets();
         int online = targets.Count(t => t.Online);
-        if (online == 0) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
-        if (!Dialogs.Confirm($"إزالة تجميد قاعتي من {TargetDescription()} ({online} متصل)؟\n\n" +
-                             "الحواسيب المجمّدة يُعاد تشغيلها أولاً بدون تجميد، ثم يُزال البرنامج وتُعاد مرة أخرى " +
-                             "(اترك برنامج قاعتي مفتوحاً حتى تنتهي).\n\nهل تريد المتابعة؟"))
+        if (online == 0) { Dialogs.Warn(L.T("لا يوجد حاسوب متصل.")); return; }
+        if (!Dialogs.Confirm(L.T("إزالة تجميد قاعتي من {0} ({1} متصل)؟\n\n", TargetDescription(), online) +
+                             L.T("الحواسيب المجمّدة يُعاد تشغيلها أولاً بدون تجميد، ثم يُزال البرنامج وتُعاد مرة أخرى (اترك برنامج قاعتي مفتوحاً حتى تنتهي).\n\nهل تريد المتابعة؟")))
             return;
         await _ctl.FreezAsync(targets, FreezAction.Uninstall);
     }
@@ -447,25 +442,25 @@ public partial class MainWindow : Window
     {
         var targets = Targets();
         int online = targets.Count(t => t.Online);
-        if (online == 0) { Dialogs.Warn("لا يوجد حاسوب متصل."); return; }
+        if (online == 0) { Dialogs.Warn(L.T("لا يوجد حاسوب متصل.")); return; }
         if (string.IsNullOrEmpty(_dfPassword))
         {
-            _dfPassword = Dialogs.AskPassword(this, "Deep Freeze", "كلمة سر Deep Freeze (تُحفظ في الذاكرة لهذه الجلسة فقط):");
+            _dfPassword = Dialogs.AskPassword(this, "Deep Freeze", L.T("كلمة سر Deep Freeze (تُحفظ في الذاكرة لهذه الجلسة فقط):"));
             if (string.IsNullOrEmpty(_dfPassword)) return;
         }
-        if (!Dialogs.Confirm($"{verb}: {TargetDescription()} ({online} متصل).\nالعمل غير المحفوظ عند التلاميذ سيضيع.\n\nهل تريد المتابعة؟"))
+        if (!Dialogs.Confirm(L.T("{0}: {1} ({2} متصل).\nالعمل غير المحفوظ عند التلاميذ سيضيع.\n\nهل تريد المتابعة؟", verb, TargetDescription(), online)))
             return;
         await _ctl.DeepFreezeAsync(targets, frozen, _dfPassword!);
     }
 
-    async void Shutdown_Click(object sender, RoutedEventArgs e) => await PowerAsync("إيقاف التشغيل", PowerAction.Shutdown);
+    async void Shutdown_Click(object sender, RoutedEventArgs e) => await PowerAsync(L.T("إيقاف التشغيل"), PowerAction.Shutdown);
 
-    async void Restart_Click(object sender, RoutedEventArgs e) => await PowerAsync("إعادة التشغيل", PowerAction.Restart);
+    async void Restart_Click(object sender, RoutedEventArgs e) => await PowerAsync(L.T("إعادة التشغيل"), PowerAction.Restart);
 
     async Task PowerAsync(string verb, string action)
     {
         var targets = Targets();
-        if (!Dialogs.Confirm($"{verb}: {TargetDescription()} ({targets.Count(t => t.Online)} متصل).\nالعمل غير المحفوظ عند التلاميذ سيضيع.\n\nهل تريد المتابعة؟"))
+        if (!Dialogs.Confirm(L.T("{0}: {1} ({2} متصل).\nالعمل غير المحفوظ عند التلاميذ سيضيع.\n\nهل تريد المتابعة؟", verb, TargetDescription(), targets.Count(t => t.Online))))
             return;
         await _ctl.PowerAsync(targets, action);
     }
@@ -474,25 +469,25 @@ public partial class MainWindow : Window
     void Protect_Click(object sender, RoutedEventArgs e)
     {
         var s = _ctl.Settings;
-        var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, PlacementTarget = (UIElement)sender };
-        menu.Items.Add(ProtectItem("تعطيل مدير المهام (Task Manager)", s.DisableTaskManager, on => s.DisableTaskManager = on));
-        menu.Items.Add(ProtectItem("تعطيل خيارات Ctrl+Alt+Del (تغيير كلمة السر، تسجيل الخروج)", s.BlockCtrlAltDel, on => s.BlockCtrlAltDel = on));
-        menu.Items.Add(ProtectItem("إخفاء رمز الشبكة من شريط المهام (Windows 7–10)", s.HideNetworkIcon, on => s.HideNetworkIcon = on));
-        menu.Items.Add(ProtectItem("منع السكون وشاشة التوقف وتوفير طاقة بطاقة الشبكة", s.KeepAwake, on => s.KeepAwake = on));
+        var menu = new ContextMenu { FlowDirection = L.Flow, PlacementTarget = (UIElement)sender };
+        menu.Items.Add(ProtectItem(L.T("تعطيل مدير المهام (Task Manager)"), s.DisableTaskManager, on => s.DisableTaskManager = on));
+        menu.Items.Add(ProtectItem(L.T("تعطيل خيارات Ctrl+Alt+Del (تغيير كلمة السر، تسجيل الخروج)"), s.BlockCtrlAltDel, on => s.BlockCtrlAltDel = on));
+        menu.Items.Add(ProtectItem(L.T("إخفاء رمز الشبكة من شريط المهام (Windows 7–10)"), s.HideNetworkIcon, on => s.HideNetworkIcon = on));
+        menu.Items.Add(ProtectItem(L.T("منع السكون وشاشة التوقف وتوفير طاقة بطاقة الشبكة"), s.KeepAwake, on => s.KeepAwake = on));
         menu.Items.Add(new Separator());
-        var wifi = new MenuItem { Header = s.AllowedSsids.Count == 0 ? "شبكات الواي فاي المسموحة..." : $"شبكات الواي فاي المسموحة ({s.AllowedSsids.Count})..." };
+        var wifi = new MenuItem { Header = s.AllowedSsids.Count == 0 ? L.T("شبكات الواي فاي المسموحة...") : L.T("شبكات الواي فاي المسموحة ({0})...", s.AllowedSsids.Count) };
         wifi.Click += (_, _) => WifiDialog.Open(this, _ctl);
         menu.Items.Add(wifi);
-        var airplane = ProtectItem("منع وضع الطائرة (مع الشبكات المسموحة، Windows 8–11)", s.BlockAirplaneMode, on => s.BlockAirplaneMode = on);
+        var airplane = ProtectItem(L.T("منع وضع الطائرة (مع الشبكات المسموحة، Windows 8–11)"), s.BlockAirplaneMode, on => s.BlockAirplaneMode = on);
         airplane.IsEnabled = s.AllowedSsids.Count > 0;
-        if (!airplane.IsEnabled) airplane.ToolTip = "حدّد أولاً شبكات الواي فاي المسموحة";
+        if (!airplane.IsEnabled) airplane.ToolTip = L.T("حدّد أولاً شبكات الواي فاي المسموحة");
         ToolTipService.SetShowOnDisabled(airplane, true);
         menu.Items.Add(airplane);
         if (s.AddonKeyboards)
         {
             menu.Items.Add(new Separator());
-            menu.Items.Add(ProtectItem("حذف كل لغات لوحة المفاتيح ما عدا الفرنسية والعربية", s.KeyboardsFrArOnly, on => s.KeyboardsFrArOnly = on));
-            menu.Items.Add(ProtectItem("إضافة الفرنسية (AZERTY) والعربية إن لم تكونا موجودتين", s.KeyboardsAddFrAr, on => s.KeyboardsAddFrAr = on));
+            menu.Items.Add(ProtectItem(L.T("حذف كل لغات لوحة المفاتيح ما عدا الفرنسية والعربية"), s.KeyboardsFrArOnly, on => s.KeyboardsFrArOnly = on));
+            menu.Items.Add(ProtectItem(L.T("إضافة الفرنسية (AZERTY) والعربية إن لم تكونا موجودتين"), s.KeyboardsAddFrAr, on => s.KeyboardsAddFrAr = on));
         }
         menu.IsOpen = true;
     }
@@ -505,7 +500,7 @@ public partial class MainWindow : Window
             set(item.IsChecked);
             _ctl.Settings.Save();
             _ctl.ApplyRestrictions();
-            _ctl.Activity = (item.IsChecked ? "تم تفعيل: " : "تم إلغاء: ") + header;
+            _ctl.Activity = (item.IsChecked ? L.T("تم تفعيل: ") : L.T("تم إلغاء: ")) + header;
         };
         return item;
     }
@@ -565,7 +560,7 @@ public partial class MainWindow : Window
         if (StudentList.SelectedItem is not StudentItem item) return;
         if (_ctl.IsSharing && _ctl.Exhibited is null)
         {
-            if (!Dialogs.Confirm("شاشتك معروضة الآن على التلاميذ. هل تريد إيقافها وعرض شاشة هذا التلميذ بدلاً منها؟")) return;
+            if (!Dialogs.Confirm(L.T("شاشتك معروضة الآن على التلاميذ. هل تريد إيقافها وعرض شاشة هذا التلميذ بدلاً منها؟"))) return;
             await StopShareAsync();
         }
         var error = await _ctl.ExhibitAsync(item);
@@ -634,7 +629,7 @@ public partial class MainWindow : Window
     void Rename_Click(object sender, RoutedEventArgs e)
     {
         if (StudentList.SelectedItem is not StudentItem item) return;
-        var name = Dialogs.Ask(this, "إعادة تسمية", $"اسم يظهر بدل «{item.PcName}» (مثلاً: طاولة 3):", item.Alias);
+        var name = Dialogs.Ask(this, L.T("إعادة تسمية"), L.T("اسم يظهر بدل «{0}» (مثلاً: طاولة 3):", item.PcName), item.Alias);
         if (name is not null) _ctl.Rename(item, name);
     }
 
@@ -646,10 +641,10 @@ public partial class MainWindow : Window
         var offline = StudentList.SelectedItems.Cast<StudentItem>().Where(i => !i.Online).ToList();
         if (offline.Count == 0)
         {
-            Dialogs.Info("حدد حاسوباً غير متصل لحذفه من القائمة.");
+            Dialogs.Info(L.T("حدد حاسوباً غير متصل لحذفه من القائمة."));
             return;
         }
-        if (!Dialogs.Confirm($"حذف {offline.Count} حاسوب غير متصل من القائمة؟\n(يعود تلقائياً إذا اتصل مرة أخرى)")) return;
+        if (!Dialogs.Confirm(L.T("حذف {0} حاسوب غير متصل من القائمة؟\n(يعود تلقائياً إذا اتصل مرة أخرى)", offline.Count))) return;
         foreach (var item in offline) _ctl.Forget(item);
     }
 
@@ -672,11 +667,11 @@ public partial class MainWindow : Window
         {
             if (_ctl.Settings.Classes.Count == 0)
             {
-                Dialogs.Info("لا يوجد أي فوج بعد.\n\nأنشئ الفوج (مثلاً 1ع5 فوج2) وسجّل تلاميذه: زر الأفواج في الشريط الجانبي ← فوج جديد ← تسجيل التلاميذ من حواسيبهم.");
+                Dialogs.Info(L.T("لا يوجد أي فوج بعد.\n\nأنشئ الفوج (مثلاً 1ع5 فوج2) وسجّل تلاميذه: زر الأفواج في الشريط الجانبي ← فوج جديد ← تسجيل التلاميذ من حواسيبهم."));
                 ClassesWindow.Open(this, _ctl, Targets(), TargetDescription());
                 return;
             }
-            Dialogs.Info("لا يوجد فوج في هذا التوقيت: اختر الفوج من القائمة «الفوج» فوق الحواسيب ثم اضغط «الحضور».");
+            Dialogs.Info(L.T("لا يوجد فوج في هذا التوقيت: اختر الفوج من القائمة «الفوج» فوق الحواسيب ثم اضغط «الحضور»."));
             ClassBox.IsDropDownOpen = true;
             return;
         }
@@ -710,10 +705,10 @@ public partial class MainWindow : Window
                 if (q.Session.Closed || q.Provisional.Session != q.Session) continue;
                 var seats = q.Candidates.Where(c => c == q.Provisional || (!c.Online && _ctl.Students.Contains(c))).ToList();
                 var options = seats.Select(s => SeatLabel(s, s == q.Provisional ? q.PreviousUser : s.User))
-                                   .Concat(new[] { "شاشة أخرى (مقعد جديد)" }).ToList();
+                                   .Concat(new[] { L.T("شاشة أخرى (مقعد جديد)") }).ToList();
                 var owner = IsVisible && WindowState != WindowState.Minimized ? this : null;
-                int i = Dialogs.Choose(owner, "حاسوب متعدد المقاعد",
-                    $"سجّل المستخدم \"{q.User}\" الدخول على الحاسوب {q.Provisional.PcName}.\nعلى أي شاشة يجلس؟", options);
+                int i = Dialogs.Choose(owner, L.T("حاسوب متعدد المقاعد"),
+                    L.T("سجّل المستخدم \"{0}\" الدخول على الحاسوب {1}.\nعلى أي شاشة يجلس؟", q.User, q.Provisional.PcName), options);
                 if (i < 0) continue;
                 _ctl.AnswerSeat(q, i < seats.Count ? seats[i] : null);
             }
@@ -726,17 +721,17 @@ public partial class MainWindow : Window
         // "أحمد / محمد — PC · seat1   (آخر مستخدم: seat1)": the group students there, the seat, who signed out of it.
         static string SeatLabel(StudentItem seat, string? lastUser) =>
             (seat.StudentNames is null ? seat.PcLabel : seat.StudentNames + "  —  " + seat.PcLabel) +
-            (string.IsNullOrWhiteSpace(lastUser) ? "" : "   (آخر مستخدم: " + lastUser!.Trim() + ")");
+            (string.IsNullOrWhiteSpace(lastUser) ? "" : L.T("   (آخر مستخدم: ") + lastUser!.Trim() + ")");
     }
 
     void RefreshClassBox()
     {
         _fillingClassBox = true;
         ClassBox.Items.Clear();
-        var auto = _ctl.ClassChoice is null && _ctl.CurrentClass is { } now ? "حسب التوقيت: " + now.Name : "حسب التوقيت";
+        var auto = _ctl.ClassChoice is null && _ctl.CurrentClass is { } now ? L.T("حسب التوقيت: ") + now.Name : L.T("حسب التوقيت");
         ClassBox.Items.Add(new ComboBoxItem { Content = auto, Tag = null });
         foreach (var c in _ctl.Settings.Classes) ClassBox.Items.Add(new ComboBoxItem { Content = c.Name, Tag = c.Id, ToolTip = c.Label });
-        ClassBox.Items.Add(new ComboBoxItem { Content = "بدون فوج (أسماء الحواسيب)", Tag = "" });
+        ClassBox.Items.Add(new ComboBoxItem { Content = L.T("بدون فوج (أسماء الحواسيب)"), Tag = "" });
         var choice = _ctl.ClassChoice;
         ClassBox.SelectedItem = ClassBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == choice) ?? ClassBox.Items[0];
         _fillingClassBox = false;
@@ -789,7 +784,7 @@ public partial class MainWindow : Window
         ViewBox.SelectedValue = room ? "room" : details ? "details" : "tiles";
         _applyingView = false;
         if (!room) _ctl.RoomEditing = false;
-        EditRoomButton.Content = _ctl.RoomEditing ? "✓ إنهاء التحريك" : "تحريك الحواسيب";
+        EditRoomButton.Content = _ctl.RoomEditing ? L.T("✓ إنهاء التحريك") : L.T("تحريك الحواسيب");
         EditRoomButton.FontWeight = _ctl.RoomEditing ? FontWeights.Bold : FontWeights.Normal;
         UpdateSortArrows();
     }
@@ -1057,33 +1052,30 @@ public partial class MainWindow : Window
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "اختر مثبّت التلميذ الجديد",
-            Filter = "مثبّت التلميذ|MyClassRoom-Student-Setup*.exe;TeacherHelper-Student-Setup*.exe|برامج|*.exe",
+            Title = L.T("اختر مثبّت التلميذ الجديد"),
+            Filter = L.T("مثبّت التلميذ|MyClassRoom-Student-Setup*.exe;TeacherHelper-Student-Setup*.exe|برامج|*.exe"),
         };
         if (dlg.ShowDialog(this) != true) return;
         var path = dlg.FileName;
         if (!TeacherController.IsStudentSetup(path))
         {
-            Dialogs.Warn("هذا الملف ليس مثبّت برنامج التلميذ.\n\n" +
-                         "اختر الملف MyClassRoom-Student-Setup.exe (الموجود بجانب مثبّت الأستاذ، في مجلد dist)، " +
-                         "وليس البرنامج نفسه TeacherHelper.Student.exe.");
+            Dialogs.Warn(L.T("هذا الملف ليس مثبّت برنامج التلميذ.\n\nاختر الملف MyClassRoom-Student-Setup.exe (الموجود بجانب مثبّت الأستاذ، في مجلد dist)، وليس البرنامج نفسه TeacherHelper.Student.exe."));
             return;
         }
 
         var targets = Targets();
         var version = TeacherController.SetupVersion(path);
-        if (!Dialogs.Confirm($"تحديث برنامج التلميذ{(version is null ? "" : " إلى الإصدار " + version)}: {TargetDescription()}.\n" +
-                             "يُغلق البرنامج عند التلاميذ بضع ثوانٍ ثم يعود وحده (يعود القفل أيضاً).\n" +
-                             "الحواسيب غير المتصلة تُحدَّث عند اتصالها.\n\nهل تريد المتابعة؟"))
+        if (!Dialogs.Confirm(L.T("تحديث برنامج التلميذ{0}: {1}.\n", (version is null ? "" : L.T(" إلى الإصدار ") + version), TargetDescription()) +
+                             L.T("يُغلق البرنامج عند التلاميذ بضع ثوانٍ ثم يعود وحده (يعود القفل أيضاً).\nالحواسيب غير المتصلة تُحدَّث عند اتصالها.\n\nهل تريد المتابعة؟")))
             return;
         try
         {
             if (await _ctl.UpgradeAsync(targets, path) == 0)
-                Dialogs.Info("كل الحواسيب المحددة على هذا الإصدار بالفعل.");
+                Dialogs.Info(L.T("كل الحواسيب المحددة على هذا الإصدار بالفعل."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Dialogs.Warn("تعذر التحديث: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر التحديث: ") + ex.Message);
         }
     }
 
@@ -1143,8 +1135,8 @@ public partial class MainWindow : Window
         _ctl.Settings.ShareMethod = method;
         _ctl.Settings.Save();
         _ctl.Activity = method == TeacherSettings.ShareRdp
-            ? "طريقة العرض: RDP (يُطبَّق عند العرض التالي)"
-            : "طريقة العرض: فيديو (يُطبَّق عند العرض التالي)";
+            ? L.T("طريقة العرض: RDP (يُطبَّق عند العرض التالي)")
+            : L.T("طريقة العرض: فيديو (يُطبَّق عند العرض التالي)");
     }
 
     /// <summary>Entries of add-ons that are off are hidden.</summary>
@@ -1244,7 +1236,7 @@ public partial class MainWindow : Window
         }
 
         e.Cancel = true;
-        var answer = Dialogs.YesNoCancel("بعض الحواسيب مقفلة أو تعرض شاشتك أو فيها اختبار.\n\nنعم: فتح كل الحواسيب (وإنهاء الاختبار) ثم الخروج\nلا: الخروج دون فتحها (تُفتح تلقائياً بعد بضع دقائق)");
+        var answer = Dialogs.YesNoCancel(L.T("بعض الحواسيب مقفلة أو تعرض شاشتك أو فيها اختبار.\n\nنعم: فتح كل الحواسيب (وإنهاء الاختبار) ثم الخروج\nلا: الخروج دون فتحها (تُفتح تلقائياً بعد بضع دقائق)"));
         if (answer == MessageBoxResult.Cancel)
         {
             _exitRequested = false;

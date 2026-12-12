@@ -1,3 +1,4 @@
+using TeacherHelper.Shared;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -28,8 +29,8 @@ sealed class TodoListWindow : Window
     readonly TextBlock _sendTo = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock _state = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
     readonly Button _send = new() { Padding = new Thickness(14, 5, 14, 5), FontWeight = FontWeights.SemiBold };
-    readonly Button _update = new() { Content = "تحديث القائمة عند التلاميذ", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 0, 0, 0) };
-    readonly Button _stop = new() { Content = "إنهاء القائمة", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 0, 0, 0) };
+    readonly Button _update = new() { Content = L.T("تحديث القائمة عند التلاميذ"), Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 0, 0, 0) };
+    readonly Button _stop = new() { Content = L.T("إنهاء القائمة"), Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 0, 0, 0) };
     readonly ListView _progress = new() { MinHeight = 160 };
     readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromSeconds(2) };
     bool _busy;
@@ -50,27 +51,27 @@ sealed class TodoListWindow : Window
         _ctl = ctl;
         _targets = targets;
         _targetText = targetText;
-        Title = "قائمة المهام (To-do)";
+        Title = L.T("قائمة المهام (To-do)");
         Owner = owner;
         Width = Math.Min(980, SystemParameters.WorkArea.Width - 20);
         Height = Math.Min(660, SystemParameters.WorkArea.Height - 20);
         MinWidth = 640;
         MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         ShowInTaskbar = false;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
 
         // ---- saved lists: a click puts the list in the editor
-        var save = new Button { Content = "حفظ في القائمة...", Padding = new Thickness(10, 2, 10, 2) };
-        var delete = new Button { Content = "حذف", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0) };
-        var up = new Button { Content = "▲", Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(6, 0, 0, 0), ToolTip = "إلى الأعلى" };
-        var clear = new Button { Content = "قائمة جديدة", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0) };
+        var save = new Button { Content = L.T("حفظ في القائمة..."), Padding = new Thickness(10, 2, 10, 2) };
+        var delete = new Button { Content = L.T("حذف"), Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0) };
+        var up = new Button { Content = "▲", Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T("إلى الأعلى") };
+        var clear = new Button { Content = L.T("قائمة جديدة"), Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0) };
         save.Click += (_, _) => SaveCurrent();
         delete.Click += (_, _) =>
         {
-            if (_saved.SelectedItem is not SavedTodo t || !Dialogs.Confirm($"حذف القائمة «{t.Name}» من القوائم المحفوظة؟")) return;
+            if (_saved.SelectedItem is not SavedTodo t || !Dialogs.Confirm(L.T("حذف القائمة «{0}» من القوائم المحفوظة؟", t.Name))) return;
             _ctl.Settings.SavedTodos.Remove(t);
             _ctl.Settings.Save();
             RefreshSaved();
@@ -115,26 +116,26 @@ sealed class TodoListWindow : Window
         {
             Children =
             {
-                new TextBlock { Text = "القوائم المحفوظة (نقرة: وضعها في المحرر لتعديلها):" },
+                new TextBlock { Text = L.T("القوائم المحفوظة (نقرة: وضعها في المحرر لتعديلها):") },
                 _saved,
-                new StackPanel { Orientation = Orientation.Horizontal, Children = { save, delete, up, clear } },
-                new TextBlock { Text = "عنوان القائمة:", Margin = new Thickness(0, 12, 0, 0) },
+                new WrapPanel { Children = { save, delete, up, clear } }, // wraps when the captions are long (French, Russian)
+                new TextBlock { Text = L.T("عنوان القائمة:"), Margin = new Thickness(0, 12, 0, 0) },
                 _title,
-                new TextBlock { Text = "المهام (مهمة في كل سطر):" },
+                new TextBlock { Text = L.T("المهام (مهمة في كل سطر):") },
                 _tasks,
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0),
                     Children =
                     {
-                        new TextBlock { Text = "تمييز من لم يتقدم منذ", VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = L.T("تمييز من لم يتقدم منذ"), VerticalAlignment = VerticalAlignment.Center },
                         _stall,
-                        new TextBlock { Text = "دقائق", VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = L.T("دقائق"), VerticalAlignment = VerticalAlignment.Center },
                     },
                 },
                 new TextBlock
                 {
-                    Text = "يُميَّز أيضاً من تأخر بمهمتين أو أكثر عن أغلب القسم.", Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap,
+                    Text = L.T("يُميَّز أيضاً من تأخر بمهمتين أو أكثر عن أغلب القسم."), Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 4, 0, 0),
                 },
             },
@@ -142,11 +143,11 @@ sealed class TodoListWindow : Window
 
         // ---- progress of each PC
         var grid = new GridView();
-        grid.Columns.Add(Column("الحاسوب / التلاميذ", nameof(StudentItem.DisplayName), 135));
-        grid.Columns.Add(Column("المنجز", nameof(StudentItem.TodoShort), 55));
-        grid.Columns.Add(Column("آخر تقدم", nameof(StudentItem.TodoLastText), 62));
-        grid.Columns.Add(Column("الحالة", nameof(StudentItem.StateText), 72));
-        grid.Columns.Add(Column("ملاحظة", nameof(StudentItem.TodoHint), 190));
+        grid.Columns.Add(Column(L.T("الحاسوب / التلاميذ"), nameof(StudentItem.DisplayName), 150));
+        grid.Columns.Add(Column(L.T("المنجز"), nameof(StudentItem.TodoShort), 55));
+        grid.Columns.Add(Column(L.T("آخر تقدم"), nameof(StudentItem.TodoLastText), 100));
+        grid.Columns.Add(Column(L.T("الحالة"), nameof(StudentItem.StateText), 72));
+        grid.Columns.Add(Column(L.T("ملاحظة"), nameof(StudentItem.TodoHint), 190));
         _progress.View = grid;
         var rowStyle = new Style(typeof(ListViewItem));
         var behind = new DataTrigger { Binding = new Binding(nameof(StudentItem.TodoBehind)), Value = true };
@@ -159,19 +160,19 @@ sealed class TodoListWindow : Window
         _progress.ItemContainerStyle = rowStyle;
 
         var progressPanel = new DockPanel { Margin = new Thickness(16, 0, 0, 0) };
-        var progressTop = new StackPanel { Children = { new TextBlock { Text = "تقدم التلاميذ", FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) }, _state } };
+        var progressTop = new StackPanel { Children = { new TextBlock { Text = L.T("تقدم التلاميذ"), FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) }, _state } };
         DockPanel.SetDock(progressTop, Dock.Top);
         progressPanel.Children.Add(progressTop);
         progressPanel.Children.Add(_progress);
 
         // ---- buttons
-        var close = new Button { Content = "إغلاق", IsCancel = true, Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 0, 0, 0) };
+        var close = new Button { Content = L.T("إغلاق"), IsCancel = true, Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 0, 0, 0) };
         close.Click += (_, _) => Close();
         _send.Click += async (_, _) => await SendAsync();
         _update.Click += async (_, _) => await UpdateAsync();
         _stop.Click += async (_, _) =>
         {
-            if (!Dialogs.Confirm("إغلاق قائمة المهام على حواسيب التلاميذ؟")) return;
+            if (!Dialogs.Confirm(L.T("إغلاق قائمة المهام على حواسيب التلاميذ؟"))) return;
             await Run(() => _ctl.StopTodoAsync());
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { _send, _update, _stop, close } };
@@ -228,11 +229,11 @@ sealed class TodoListWindow : Window
     {
         var todo = _ctl.Todo;
         _update.Visibility = _stop.Visibility = todo is null ? Visibility.Collapsed : Visibility.Visible;
-        _send.Content = todo is null ? "إرسال" : "إرسال كقائمة جديدة";
+        _send.Content = todo is null ? L.T("إرسال") : L.T("إرسال كقائمة جديدة");
         if (todo is null)
         {
             _progress.ItemsSource = null;
-            _state.Text = "لا توجد قائمة عند التلاميذ الآن. اختر قائمة أو اكتبها ثم «إرسال».";
+            _state.Text = L.T("لا توجد قائمة عند التلاميذ الآن. اختر قائمة أو اكتبها ثم «إرسال».");
         }
         else
         {
@@ -240,22 +241,22 @@ sealed class TodoListWindow : Window
             if (_progress.ItemsSource is not List<StudentItem> shown || !shown.SequenceEqual(rows)) _progress.ItemsSource = rows;
             int finished = rows.Count(r => r.TodoFinished), behind = rows.Count(r => r.TodoBehind), offline = rows.Count(r => !r.Online);
             // The title on its own line: a Latin word at its end would jump around the Arabic text after it.
-            _state.Text = "القائمة: " + todo.Title + "\n" +
-                          $"{todo.Tasks.Count} مهام، أُرسلت الساعة {todo.StartedAt.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}\n" +
-                          $"أنهى: {finished}   •   متأخر: {behind}   •   غير متصل: {offline}   (من {rows.Count})";
+            _state.Text = L.T("القائمة: ") + todo.Title + "\n" +
+                          L.T("{0} مهام، أُرسلت الساعة {1}\n", todo.Tasks.Count, todo.StartedAt.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)) +
+                          L.T("أنهى: {0}   •   متأخر: {1}   •   غير متصل: {2}   (من {3})", finished, behind, offline, rows.Count);
         }
         RefreshTargets();
     }
 
     void RefreshTargets() =>
-        _sendTo.Text = (_ctl.Todo is null ? "سيُرسل إلى: " : "«إرسال كقائمة جديدة» تُرسل إلى: ") + _targetText();
+        _sendTo.Text = (_ctl.Todo is null ? L.T("سيُرسل إلى: ") : L.T("«إرسال كقائمة جديدة» تُرسل إلى: ")) + _targetText();
 
     bool Read(out string title, out List<string> lines)
     {
         title = _title.Text.Trim();
         lines = TodoSession.Lines(_tasks.Text);
         if (lines.Count > 0) return true;
-        Dialogs.Info("اكتب مهمة واحدة على الأقل (مهمة في كل سطر).");
+        Dialogs.Info(L.T("اكتب مهمة واحدة على الأقل (مهمة في كل سطر)."));
         _tasks.Focus();
         return false;
     }
@@ -263,7 +264,7 @@ sealed class TodoListWindow : Window
     async Task SendAsync()
     {
         if (!Read(out var title, out var lines)) return;
-        if (_ctl.Todo is not null && !Dialogs.Confirm("القائمة الحالية ستُغلق عند التلاميذ وتُرسل هذه بدلها (تبدأ علامات الإنجاز من جديد).\n\nللتعديل مع إبقاء العلامات استعمل «تحديث القائمة عند التلاميذ».\n\nهل تريد المتابعة؟"))
+        if (_ctl.Todo is not null && !Dialogs.Confirm(L.T("القائمة الحالية ستُغلق عند التلاميذ وتُرسل هذه بدلها (تبدأ علامات الإنجاز من جديد).\n\nللتعديل مع إبقاء العلامات استعمل «تحديث القائمة عند التلاميذ».\n\nهل تريد المتابعة؟")))
             return;
         var targets = _targets();
         await Run(() => _ctl.StartTodoAsync(title, lines, targets));
@@ -279,7 +280,7 @@ sealed class TodoListWindow : Window
         // "All PCs" (nothing selected) only means the ones already given the list.
         bool selection = targets.Count < _ctl.Students.Count;
         var extra = selection ? targets.Where(t => !todo.Targets.Contains(t)).ToList() : new List<StudentItem>();
-        if (extra.Count > 0 && !Dialogs.Confirm($"ستُضاف القائمة أيضاً إلى {extra.Count} حاسوب محدد لم يستلمها بعد. هل تريد المتابعة؟")) return;
+        if (extra.Count > 0 && !Dialogs.Confirm(L.T("ستُضاف القائمة أيضاً إلى {0} حاسوب محدد لم يستلمها بعد. هل تريد المتابعة؟", extra.Count))) return;
         await Run(() => _ctl.UpdateTodoAsync(title, lines, extra));
     }
 
@@ -289,7 +290,7 @@ sealed class TodoListWindow : Window
         _busy = true;
         IsEnabled = false;
         try { await action(); }
-        catch (Exception ex) { Dialogs.Warn("تعذر الإرسال: " + ex.Message); }
+        catch (Exception ex) { Dialogs.Warn(L.T("تعذر الإرسال: ") + ex.Message); }
         finally
         {
             _busy = false;
@@ -303,13 +304,13 @@ sealed class TodoListWindow : Window
         var lines = TodoSession.Lines(_tasks.Text);
         if (lines.Count == 0)
         {
-            Dialogs.Info("اكتب المهام أولاً (مهمة في كل سطر)، ثم احفظها.");
+            Dialogs.Info(L.T("اكتب المهام أولاً (مهمة في كل سطر)، ثم احفظها."));
             _tasks.Focus();
             return;
         }
         var title = _title.Text.Trim();
         var selected = _saved.SelectedItem as SavedTodo;
-        var name = Dialogs.Ask(this, "حفظ القائمة", "اسم يظهر في القوائم المحفوظة:", selected?.Name ?? (title.Length > 0 ? title : ""));
+        var name = Dialogs.Ask(this, L.T("حفظ القائمة"), L.T("اسم يظهر في القوائم المحفوظة:"), selected?.Name ?? (title.Length > 0 ? title : ""));
         if (string.IsNullOrWhiteSpace(name)) return;
         name = name!.Trim();
         var existing = _ctl.Settings.SavedTodos.FirstOrDefault(t => t.Name == name);

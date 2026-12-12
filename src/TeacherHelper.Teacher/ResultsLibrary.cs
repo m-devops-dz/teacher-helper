@@ -10,7 +10,7 @@ namespace TeacherHelper.Teacher;
 static class ResultsLibrary
 {
     /// <summary>Class of a report saved without one.</summary>
-    public const string NoClass = "بدون قسم";
+    public static string NoClass => L.T("بدون قسم");
 
     /// <summary>Every quiz that has student reports, the latest first.</summary>
     public static List<ResultsQuiz> Scan()
@@ -59,12 +59,12 @@ static class ResultsLibrary
         var json = Path.Combine(session.Folder, "report.json");
         var report = JsonFile.Load<ReportFile>(json);
         var student = report.Students.FirstOrDefault(s => s.Name == entry.Student.Name && s.Pc == entry.Student.Pc)
-            ?? throw new InvalidOperationException("لم يُعثر على التلميذ في التقرير");
+            ?? throw new InvalidOperationException(L.T("لم يُعثر على التلميذ في التقرير"));
         var newFile = QuizStore.SafeName($"{newName} ({student.Pc})", "student") + ".pdf";
         var newPath = Path.Combine(Path.GetDirectoryName(entry.Pdf)!, newFile);
         if (!string.Equals(newPath, entry.Pdf, StringComparison.OrdinalIgnoreCase))
         {
-            if (File.Exists(newPath)) throw new IOException($"يوجد تقرير آخر باسم «{newName}» على نفس الحاسوب");
+            if (File.Exists(newPath)) throw new IOException(L.T("يوجد تقرير آخر باسم «{0}» على نفس الحاسوب", newName));
             File.Move(entry.Pdf, newPath);
         }
         Log.Info($"Report renamed: '{student.Name}' -> '{newName}' ({session.Folder})");
@@ -131,7 +131,7 @@ public sealed class ResultsQuiz
         var all = new List<ResultsEntry>();
         foreach (var s in sessions)
         {
-            var folder = Path.Combine(s.Folder, "التلاميذ");
+            var folder = Path.Combine(s.Folder, "التلاميذ"); // no-l10n
             foreach (var st in s.Report.Students.Where(st => !string.IsNullOrWhiteSpace(st.Name)))
             {
                 var file = st.File ?? QuizStore.SafeName($"{st.Name} ({st.Pc})", "student") + ".pdf";
@@ -171,7 +171,7 @@ public sealed class ResultsQuiz
 
     /// <summary>"الفصل الثالث — 268 تقرير من 14 قسم (آخر جلسة 2026/11/22)"</summary>
     public string Label =>
-        $"{Title} — {Entries.Count} تقرير من {Classes.Count} قسم (آخر جلسة {Latest.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)})";
+        L.T("{0} — {1} تقرير من {2} قسم (آخر جلسة {3})", L.Iso(Title), Entries.Count, Classes.Count, Latest.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture));
 
     /// <summary>The class list of the school's marks file for that class, from the sessions that used it.</summary>
     public List<string> Roster(string className) =>
@@ -195,9 +195,9 @@ public sealed class ResultsQuiz
 /// <summary>Reports being handed out to some PCs now.</summary>
 public sealed class ResultsRun
 {
-    public const string WaitingText = "توزيع النتائج...";
-    public const string ReceivedPrefix = "✓ استلم: ";
-    public const string MissingPrefix = "⚠ لا يوجد تقرير: ";
+    public static string WaitingText => L.T("توزيع النتائج...");
+    public static string ReceivedPrefix => L.T("✓ استلم: ");
+    public static string MissingPrefix => L.T("⚠ لا يوجد تقرير: ");
 
     public ResultsRun(ResultsQuiz quiz, IEnumerable<StudentItem> targets)
     {

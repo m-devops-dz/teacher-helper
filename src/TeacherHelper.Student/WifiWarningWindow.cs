@@ -21,13 +21,13 @@ sealed class WifiWarningWindow : Window
 
     public WifiWarningWindow()
     {
-        Title = AppInfo.Name;
+        Title = L.AppName;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         Topmost = true;
         ShowInTaskbar = false;
         ShowActivated = false;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI, Tahoma");
         Width = 380;
         SizeToContent = SizeToContent.Height;
@@ -60,6 +60,7 @@ sealed class WifiWarningWindow : Window
     public void SetText(string warning, string status)
     {
         _warning.Text = warning;
+        _warning.FlowDirection = L.FlowOf(warning); // the teacher's own words
         _status.Text = status;
     }
 

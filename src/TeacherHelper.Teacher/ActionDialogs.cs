@@ -32,10 +32,10 @@ sealed class RunDialog : Window
 
     static readonly KindInfo[] Kinds =
     {
-        new(RunKind.Website, "موقع ويب", "مثال: www.google.com أو عنوان موقع على خادم المدرسة 192.168.1.10/tp"),
-        new(RunKind.Program, "برنامج", "مسار البرنامج على حاسوب التلميذ، مثال: C:\\Program Files\\Scratch 3\\Scratch 3.exe أو اسم مثل winword / notepad / calc"),
-        new(RunKind.Folder, "مجلد", "مسار المجلد على حاسوب التلميذ، مثال: D:\\TP أو %USERPROFILE%\\Desktop"),
-        new(RunKind.Command, "أمر", "يُنفَّذ بـ cmd /c، بصلاحيات التلميذ ما لم تختر «بصلاحيات المسؤول». مثال: start winword \"%USERPROFILE%\\Desktop\\tp.docx\""),
+        new(RunKind.Website, L.T("موقع ويب"), L.T("مثال: www.google.com أو عنوان موقع على خادم المدرسة 192.168.1.10/tp")),
+        new(RunKind.Program, L.T("برنامج"), L.T("مسار البرنامج على حاسوب التلميذ، مثال: C:\\Program Files\\Scratch 3\\Scratch 3.exe أو اسم مثل winword / notepad / calc")),
+        new(RunKind.Folder, L.T("مجلد"), L.T("مسار المجلد على حاسوب التلميذ، مثال: D:\\TP أو %USERPROFILE%\\Desktop")),
+        new(RunKind.Command, L.T("أمر"), L.T("يُنفَّذ بـ cmd /c، بصلاحيات التلميذ ما لم تختر «بصلاحيات المسؤول». مثال: start winword \"%USERPROFILE%\\Desktop\\tp.docx\"")),
     };
 
     readonly TeacherSettings _settings;
@@ -47,26 +47,26 @@ sealed class RunDialog : Window
     readonly TextBox _args = new() { FontSize = 14, Margin = new Thickness(0, 4, 0, 4), FlowDirection = FlowDirection.LeftToRight };
     readonly StackPanel _argsPanel = new();
     readonly TextBlock _hint = new() { Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
-    readonly CheckBox _admin = new() { Content = "بصلاحيات المسؤول (تثبيت برنامج أو حذفه بصمت...)", Margin = new Thickness(0, 0, 0, 6) };
+    readonly CheckBox _admin = new() { Content = L.T("بصلاحيات المسؤول (تثبيت برنامج أو حذفه بصمت...)"), Margin = new Thickness(0, 0, 0, 6) };
     readonly StackPanel _adminPanel = new() { Margin = new Thickness(20, 0, 0, 8) };
     readonly TextBox _adminUser = new() { Width = 170, FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(6, 0, 14, 0) };
     readonly PasswordBox _adminPassword = new() { Width = 170, FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(6, 0, 0, 0) };
 
     /// <summary>Typed once per session, in memory only (like the Deep Freeze password).</summary>
     static string? s_adminUser, s_adminPassword;
-    readonly Button _browse = new() { Content = "استعراض...", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 4, 8, 4) };
+    readonly Button _browse = new() { Content = L.T("استعراض..."), Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 4, 8, 4) };
 
     RunDialog(Window owner, TeacherSettings settings, string targets)
     {
         _settings = settings;
         _recent = settings.RecentRuns;
-        Title = "تشغيل على حواسيب التلاميذ";
+        Title = L.T("تشغيل على حواسيب التلاميذ");
         Owner = owner;
         Width = 600;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         ShowInTaskbar = false;
         FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
         FontSize = 13;
@@ -86,11 +86,11 @@ sealed class RunDialog : Window
         targetRow.Children.Add(_target);
         _browse.Click += (_, _) => Browse();
 
-        _argsPanel.Children.Add(new TextBlock { Text = "وسائط البرنامج (اختياري):" });
+        _argsPanel.Children.Add(new TextBlock { Text = L.T("وسائط البرنامج (اختياري):") });
         _argsPanel.Children.Add(_args);
 
-        var run = new Button { Content = "تشغيل", IsDefault = true, Width = 100, Padding = new Thickness(0, 5, 0, 5) };
-        var cancel = new Button { Content = "إلغاء", IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
+        var run = new Button { Content = L.T("تشغيل"), IsDefault = true, Width = 100, Padding = new Thickness(0, 5, 0, 5) };
+        var cancel = new Button { Content = L.T("إلغاء"), IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
         run.Click += (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(_target.Text)) { _target.Focus(); return; }
@@ -98,9 +98,9 @@ sealed class RunDialog : Window
         };
 
         // Saved commands: a click fills the fields, a double click runs it at once.
-        var save = new Button { Content = "حفظ الأمر الحالي في القائمة...", Padding = new Thickness(10, 2, 10, 2) };
-        var delete = new Button { Content = "حذف من القائمة", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(8, 0, 0, 0) };
-        var up = new Button { Content = "▲", Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(8, 0, 0, 0), ToolTip = "إلى الأعلى" };
+        var save = new Button { Content = L.T("حفظ الأمر الحالي في القائمة..."), Padding = new Thickness(10, 2, 10, 2) };
+        var delete = new Button { Content = L.T("حذف من القائمة"), Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(8, 0, 0, 0) };
+        var up = new Button { Content = "▲", Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(8, 0, 0, 0), ToolTip = L.T("إلى الأعلى") };
         save.Click += (_, _) => SaveCurrent();
         delete.Click += (_, _) =>
         {
@@ -137,17 +137,15 @@ sealed class RunDialog : Window
             Foreground = System.Windows.Media.Brushes.Gray,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 6),
-            Text = "يُنفَّذ مباشرة على الحواسيب ذات حساب مسؤول، وعبر مفتاح الأستاذ على الحواسيب ذات الحساب المحدود (عمود «الحساب» في قائمة التفاصيل). " +
-                   "للحواسيب المحدودة التي لا تملك المفتاح فقط (اختياري): اسم وكلمة سر حساب مسؤول على حاسوب التلميذ. " +
-                   "ويندوز يعطي الصلاحيات الكاملة بهذه الطريقة للحساب المدمج Administrator فقط (أو عند تعطيل UAC). لا تُحفظ كلمة السر.",
+            Text = L.T("يُنفَّذ مباشرة على الحواسيب ذات حساب مسؤول، وعبر مفتاح الأستاذ على الحواسيب ذات الحساب المحدود (عمود «الحساب» في قائمة التفاصيل). للحواسيب المحدودة التي لا تملك المفتاح فقط (اختياري): اسم وكلمة سر حساب مسؤول على حاسوب التلميذ. ويندوز يعطي الصلاحيات الكاملة بهذه الطريقة للحساب المدمج Administrator فقط (أو عند تعطيل UAC). لا تُحفظ كلمة السر."),
         });
         _adminPanel.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Children =
             {
-                new TextBlock { Text = "الحساب:", VerticalAlignment = VerticalAlignment.Center }, _adminUser,
-                new TextBlock { Text = "كلمة السر:", VerticalAlignment = VerticalAlignment.Center }, _adminPassword,
+                new TextBlock { Text = L.T("الحساب:"), VerticalAlignment = VerticalAlignment.Center }, _adminUser,
+                new TextBlock { Text = L.T("كلمة السر:"), VerticalAlignment = VerticalAlignment.Center }, _adminPassword,
             },
         });
         _adminUser.Text = s_adminUser ?? "";
@@ -160,12 +158,12 @@ sealed class RunDialog : Window
             Margin = new Thickness(16),
             Children =
             {
-                new TextBlock { Text = "سيُشغَّل على: " + targets, FontWeight = FontWeights.SemiBold },
-                new TextBlock { Text = "الأوامر المحفوظة (نقرة: اختيار، نقرتان: تشغيل):", Margin = new Thickness(0, 10, 0, 0) },
+                new TextBlock { Text = L.T("سيُشغَّل على: ") + targets, FontWeight = FontWeights.SemiBold },
+                new TextBlock { Text = L.T("الأوامر المحفوظة (نقرة: اختيار، نقرتان: تشغيل):"), Margin = new Thickness(0, 10, 0, 0) },
                 _saved,
                 new StackPanel { Orientation = Orientation.Horizontal, Children = { save, delete, up } },
                 kinds,
-                new TextBlock { Text = "العنوان / المسار / الأمر:" },
+                new TextBlock { Text = L.T("العنوان / المسار / الأمر:") },
                 targetRow,
                 _hint,
                 _admin,
@@ -224,7 +222,7 @@ sealed class RunDialog : Window
         var target = _target.Text.Trim();
         if (target.Length == 0)
         {
-            Dialogs.Info("اكتب أولاً العنوان أو المسار أو الأمر، ثم احفظه.");
+            Dialogs.Info(L.T("اكتب أولاً العنوان أو المسار أو الأمر، ثم احفظه."));
             _target.Focus();
             return;
         }
@@ -232,7 +230,7 @@ sealed class RunDialog : Window
         var args = kind == RunKind.Program && _args.Text.Trim().Length > 0 ? _args.Text.Trim() : null;
         var existing = _settings.SavedRuns.FirstOrDefault(r => r.Kind == kind && r.Target == target && r.Arguments == args && r.Admin == Admin);
         var suggested = existing?.Name ?? (kind is RunKind.Program or RunKind.Folder ? System.IO.Path.GetFileNameWithoutExtension(target.TrimEnd('\\', '/')) : "");
-        var name = Dialogs.Ask(this, "حفظ الأمر", "اسم يظهر في القائمة (مثلاً: درس Word، موقع التمارين):", suggested);
+        var name = Dialogs.Ask(this, L.T("حفظ الأمر"), L.T("اسم يظهر في القائمة (مثلاً: درس Word، موقع التمارين):"), suggested);
         if (string.IsNullOrWhiteSpace(name)) return;
         if (existing is null)
         {
@@ -249,7 +247,7 @@ sealed class RunDialog : Window
     {
         if (Kind == RunKind.Program)
         {
-            var dlg = new OpenFileDialog { Filter = "برامج|*.exe;*.bat;*.cmd;*.lnk|كل الملفات|*.*" };
+            var dlg = new OpenFileDialog { Filter = L.T("برامج|*.exe;*.bat;*.cmd;*.lnk|كل الملفات|*.*") };
             if (dlg.ShowDialog(this) == true) _target.Text = dlg.FileName;
         }
         else
@@ -298,26 +296,26 @@ sealed class SendFilesDialog : Window
 {
     readonly ListBox _files = new() { Height = 150, Margin = new Thickness(0, 4, 0, 4), FlowDirection = FlowDirection.LeftToRight };
     readonly TextBlock _total = new() { Foreground = System.Windows.Media.Brushes.Gray };
-    readonly RadioButton _desktop = new() { Content = "سطح المكتب", GroupName = "dest", Margin = new Thickness(0, 4, 0, 4) };
-    readonly RadioButton _folder = new() { Content = "المجلد:", GroupName = "dest", VerticalAlignment = VerticalAlignment.Center };
+    readonly RadioButton _desktop = new() { Content = L.T("سطح المكتب"), GroupName = "dest", Margin = new Thickness(0, 4, 0, 4) };
+    readonly RadioButton _folder = new() { Content = L.T("المجلد:"), GroupName = "dest", VerticalAlignment = VerticalAlignment.Center };
     readonly TextBox _folderPath = new() { Margin = new Thickness(8, 4, 0, 4), FlowDirection = FlowDirection.LeftToRight };
-    readonly CheckBox _overwrite = new() { Content = "استبدال الملفات الموجودة بنفس الاسم (وإلا تُحفظ باسم «ملف (2)»)", Margin = new Thickness(0, 8, 0, 0) };
+    readonly CheckBox _overwrite = new() { Content = L.T("استبدال الملفات الموجودة بنفس الاسم (وإلا تُحفظ باسم «ملف (2)»)"), Margin = new Thickness(0, 8, 0, 0) };
     readonly CheckBox _closeUsers = new()
     {
-        Content = "إغلاق البرنامج الذي يستعمل الملف القديم (Excel مثلاً) دون حفظ، ليُستبدل",
+        Content = L.T("إغلاق البرنامج الذي يستعمل الملف القديم (Excel مثلاً) دون حفظ، ليُستبدل"),
         Margin = new Thickness(20, 6, 0, 0),
-        ToolTip = "بدونه: الملف المفتوح في برنامج عند التلميذ لا يُستبدل ويظهر «مفتوح في EXCEL.EXE»",
+        ToolTip = L.T("بدونه: الملف المفتوح في برنامج عند التلميذ لا يُستبدل ويظهر «مفتوح في EXCEL.EXE»"),
     };
 
     SendFilesDialog(Window owner, TeacherSettings settings, string targets, IEnumerable<string> initial)
     {
-        Title = "إرسال ملفات إلى التلاميذ";
+        Title = L.T("إرسال ملفات إلى التلاميذ");
         Owner = owner;
         Width = 600;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         ShowInTaskbar = false;
         FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
         FontSize = 13;
@@ -327,11 +325,11 @@ sealed class SendFilesDialog : Window
             if (e.Data.GetData(DataFormats.FileDrop) is string[] dropped) Add(dropped);
         };
 
-        var add = new Button { Content = "إضافة ملفات...", Padding = new Thickness(10, 3, 10, 3) };
-        var remove = new Button { Content = "إزالة", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
+        var add = new Button { Content = L.T("إضافة ملفات..."), Padding = new Thickness(10, 3, 10, 3) };
+        var remove = new Button { Content = L.T("إزالة"), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
         add.Click += (_, _) =>
         {
-            var dlg = new OpenFileDialog { Multiselect = true, Filter = "كل الملفات|*.*" };
+            var dlg = new OpenFileDialog { Multiselect = true, Filter = L.T("كل الملفات|*.*") };
             if (dlg.ShowDialog(this) == true) Add(dlg.FileNames);
         };
         remove.Click += (_, _) =>
@@ -353,14 +351,14 @@ sealed class SendFilesDialog : Window
         folderRow.Children.Add(_folder);
         folderRow.Children.Add(_folderPath);
 
-        var send = new Button { Content = "إرسال", IsDefault = true, Width = 100, Padding = new Thickness(0, 5, 0, 5) };
-        var cancel = new Button { Content = "إلغاء", IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
+        var send = new Button { Content = L.T("إرسال"), IsDefault = true, Width = 100, Padding = new Thickness(0, 5, 0, 5) };
+        var cancel = new Button { Content = L.T("إلغاء"), IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
         send.Click += (_, _) =>
         {
             if (_files.Items.Count == 0) return;
             if (_folder.IsChecked == true && !System.IO.Path.IsPathRooted(Environment.ExpandEnvironmentVariables(_folderPath.Text.Trim())))
             {
-                Dialogs.Warn("اكتب مساراً كاملاً للمجلد، مثل D:\\TP");
+                Dialogs.Warn(L.T("اكتب مساراً كاملاً للمجلد، مثل D:\\TP"));
                 return;
             }
             DialogResult = true;
@@ -371,16 +369,16 @@ sealed class SendFilesDialog : Window
             Margin = new Thickness(16),
             Children =
             {
-                new TextBlock { Text = "إلى: " + targets, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) },
-                new TextBlock { Text = "الملفات (يمكنك سحبها وإفلاتها هنا):" },
+                new TextBlock { Text = L.T("إلى: ") + targets, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) },
+                new TextBlock { Text = L.T("الملفات (يمكنك سحبها وإفلاتها هنا):") },
                 _files,
                 new DockPanel { Children = { Docked(new StackPanel { Orientation = Orientation.Horizontal, Children = { add, remove } }, Dock.Right), _total } },
-                new TextBlock { Text = "مكان الحفظ عند التلميذ:", Margin = new Thickness(0, 12, 0, 0) },
+                new TextBlock { Text = L.T("مكان الحفظ عند التلميذ:"), Margin = new Thickness(0, 12, 0, 0) },
                 _desktop,
                 folderRow,
                 new TextBlock
                 {
-                    Text = "يُنشأ المجلد إن لم يكن موجوداً. الحواسيب غير المتصلة تستلم الملفات عند اتصالها، والإرسال المنقطع يُستأنف تلقائياً.",
+                    Text = L.T("يُنشأ المجلد إن لم يكن موجوداً. الحواسيب غير المتصلة تستلم الملفات عند اتصالها، والإرسال المنقطع يُستأنف تلقائياً."),
                     Foreground = System.Windows.Media.Brushes.Gray, TextWrapping = TextWrapping.Wrap, FontSize = 12,
                 },
                 _overwrite,
@@ -402,7 +400,7 @@ sealed class SendFilesDialog : Window
         foreach (var p in paths)
         {
             if (File.Exists(p) && !_files.Items.Contains(p)) _files.Items.Add(p);
-            else if (Directory.Exists(p)) Dialogs.Warn($"«{System.IO.Path.GetFileName(p)}» مجلد: اضغطه أولاً في ملف ZIP ثم أرسل الملف.");
+            else if (Directory.Exists(p)) Dialogs.Warn(L.T("«{0}» مجلد: اضغطه أولاً في ملف ZIP ثم أرسل الملف.", System.IO.Path.GetFileName(p)));
         }
         UpdateTotal();
     }
@@ -410,7 +408,7 @@ sealed class SendFilesDialog : Window
     void UpdateTotal()
     {
         long size = _files.Items.Cast<string>().Sum(f => new FileInfo(f).Length);
-        _total.Text = $"{_files.Items.Count} ملف — {size / 1048576.0:0.##} م.ب";
+        _total.Text = L.T("{0} ملف — {1:0.##} م.ب", _files.Items.Count, size / 1048576.0);
     }
 
     public static FileSendRequest? Ask(Window owner, TeacherSettings settings, string targets, IEnumerable<string>? initial = null)

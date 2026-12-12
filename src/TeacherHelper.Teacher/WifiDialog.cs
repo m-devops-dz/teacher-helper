@@ -29,8 +29,8 @@ sealed class WifiDialog : Window
     readonly TextBox _manual = new() { FlowDirection = FlowDirection.LeftToRight, Width = 220, Margin = new Thickness(0, 0, 8, 0) };
     readonly TextBox _warning = new() { TextWrapping = TextWrapping.Wrap, AcceptsReturn = false, Height = 50, Margin = new Thickness(0, 4, 0, 8) };
     readonly ComboBox _delay = new() { Width = 70, Margin = new Thickness(8, 0, 8, 0) };
-    readonly CheckBox _blockAirplane = new() { Content = "منع وضع الطائرة (Windows 8–11): زر وضع الطائرة لا يعمل ما دامت الشبكات محددة، وإن كان مفعّلاً يُلغى", Margin = new Thickness(0, 8, 0, 0) };
-    readonly CheckBox _hideIcon = new() { Content = "إخفاء رمز الشبكة من شريط المهام (Windows 7–10؛ على Windows 11 يبقى الرمز، لكن الحاسوب يعود وحده إلى الشبكة المسموحة)", Margin = new Thickness(0, 8, 0, 0) };
+    readonly CheckBox _blockAirplane = new() { Content = L.T("منع وضع الطائرة (Windows 8–11): زر وضع الطائرة لا يعمل ما دامت الشبكات محددة، وإن كان مفعّلاً يُلغى"), Margin = new Thickness(0, 8, 0, 0) };
+    readonly CheckBox _hideIcon = new() { Content = L.T("إخفاء رمز الشبكة من شريط المهام (Windows 7–10؛ على Windows 11 يبقى الرمز، لكن الحاسوب يعود وحده إلى الشبكة المسموحة)"), Margin = new Thickness(0, 8, 0, 0) };
     readonly TextBlock _scanStatus = new() { Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
     bool _firstScan = true;
 
@@ -38,12 +38,12 @@ sealed class WifiDialog : Window
     {
         _ctl = ctl;
         _s = ctl.Settings;
-        Title = "شبكات الواي فاي المسموحة";
+        Title = L.T("شبكات الواي فاي المسموحة");
         Owner = owner;
         Width = 560;
         Height = Math.Min(620, SystemParameters.WorkArea.Height - 40);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         ShowInTaskbar = false;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
@@ -52,9 +52,9 @@ sealed class WifiDialog : Window
         foreach (var s in ctl.Students.Where(x => x.Online && !string.IsNullOrEmpty(x.Ssid)))
             Seen(s, new WifiNetwork { Ssid = s.Ssid!, Connected = true });
 
-        var scan = new Button { Content = "بحث عن الشبكات", Padding = new Thickness(12, 3, 12, 3) };
+        var scan = new Button { Content = L.T("بحث عن الشبكات"), Padding = new Thickness(12, 3, 12, 3) };
         scan.Click += (_, _) => Scan();
-        var add = new Button { Content = "إضافة", Padding = new Thickness(12, 3, 12, 3) };
+        var add = new Button { Content = L.T("إضافة"), Padding = new Thickness(12, 3, 12, 3) };
         add.Click += (_, _) =>
         {
             var name = _manual.Text.Trim();
@@ -65,21 +65,21 @@ sealed class WifiDialog : Window
         };
 
         _warning.Text = string.IsNullOrWhiteSpace(_s.WifiWarning) ? TeacherSettings.DefaultWifiWarning : _s.WifiWarning;
+        L.FollowText(_warning);
         _delay.ItemsSource = TeacherSettings.WifiReturnChoices;
         _delay.SelectedItem = TeacherSettings.WifiReturnChoices.Contains(_s.WifiReturnSeconds) ? _s.WifiReturnSeconds : 3;
         _hideIcon.IsChecked = _s.HideNetworkIcon;
         _blockAirplane.IsChecked = _s.BlockAirplaneMode;
 
-        var save = new Button { Content = "حفظ وتطبيق", IsDefault = true, Width = 110, Padding = new Thickness(0, 5, 0, 5) };
-        var cancel = new Button { Content = "إلغاء", IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
+        var save = new Button { Content = L.T("حفظ وتطبيق"), IsDefault = true, Width = 110, Padding = new Thickness(0, 5, 0, 5) };
+        var cancel = new Button { Content = L.T("إلغاء"), IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
         save.Click += (_, _) => Save();
 
         var top = new StackPanel
         {
             Children =
             {
-                Hint("حدد الشبكات التي يُسمح لحواسيب التلاميذ باستعمالها. إذا اتصل التلميذ بشبكة أخرى تظهر له رسالة صغيرة ويُعاد " +
-                     "تلقائياً إلى إحدى هذه الشبكات (عدد محاولات محدود حتى لا يُرهَق كرت الواي فاي). لا شيء محدد = بدون مراقبة."),
+                Hint(L.T("حدد الشبكات التي يُسمح لحواسيب التلاميذ باستعمالها. إذا اتصل التلميذ بشبكة أخرى تظهر له رسالة صغيرة ويُعاد تلقائياً إلى إحدى هذه الشبكات (عدد محاولات محدود حتى لا يُرهَق كرت الواي فاي). لا شيء محدد = بدون مراقبة.")),
                 new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6), Children = { scan, _scanStatus } },
             },
         };
@@ -88,18 +88,18 @@ sealed class WifiDialog : Window
             Children =
             {
                 new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 8),
-                    Children = { new TextBlock { Text = "شبكة أخرى:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _manual, add } },
-                new TextBlock { Text = "الرسالة التي تظهر للتلميذ:" },
+                    Children = { new TextBlock { Text = L.T("شبكة أخرى:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _manual, add } },
+                new TextBlock { Text = L.T("الرسالة التي تظهر للتلميذ:") },
                 _warning,
                 new StackPanel { Orientation = Orientation.Horizontal, Children =
                 {
-                    new TextBlock { Text = "إرجاعه إلى شبكة القسم بعد", VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = L.T("إرجاعه إلى شبكة القسم بعد"), VerticalAlignment = VerticalAlignment.Center },
                     _delay,
-                    new TextBlock { Text = "ثوانٍ", VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = L.T("ثوانٍ"), VerticalAlignment = VerticalAlignment.Center },
                 } },
                 _blockAirplane,
                 _hideIcon,
-                Hint("يحتاج كل حاسوب أن يكون قد اتصل بشبكة القسم مرة واحدة على الأقل (كلمة سر الشبكة محفوظة في ويندوز)."),
+                Hint(L.T("يحتاج كل حاسوب أن يكون قد اتصل بشبكة القسم مرة واحدة على الأقل (كلمة سر الشبكة محفوظة في ويندوز).")),
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0),
                     Children = { save, cancel } },
             },
@@ -129,7 +129,7 @@ sealed class WifiDialog : Window
     {
         _answered.Clear();
         int asked = _ctl.ScanWifi();
-        _scanStatus.Text = asked == 0 ? "لا يوجد حاسوب تلميذ متصل" : $"جارٍ البحث في {asked} حاسوب...";
+        _scanStatus.Text = asked == 0 ? L.T("لا يوجد حاسوب تلميذ متصل") : L.T("جارٍ البحث في {0} حاسوب...", asked);
         // This PC too (the teacher is usually wired, but a laptop may have Wi-Fi).
         Task.Run(() =>
         {
@@ -146,8 +146,8 @@ sealed class WifiDialog : Window
         foreach (var n in networks) Seen(item, n);
         _answered.Add(item);
         _scanStatus.Text = _rows.Count == 0
-            ? $"أجاب {_answered.Count} حاسوب — لم تُعثر على أي شبكة (حواسيب بدون واي فاي؟)"
-            : $"أجاب {_answered.Count} حاسوب";
+            ? L.T("أجاب {0} حاسوب — لم تُعثر على أي شبكة (حواسيب بدون واي فاي؟)", _answered.Count)
+            : L.T("أجاب {0} حاسوب", _answered.Count);
     }
 
     void Seen(StudentItem? item, WifiNetwork n)
@@ -186,10 +186,10 @@ sealed class WifiDialog : Window
     static void UpdateInfo(Row row)
     {
         var parts = new List<string>();
-        if (row.SeenBy.Count > 0) parts.Add($"يراها {row.SeenBy.Count} حاسوب");
-        if (row.ConnectedFrom.Count > 0) parts.Add($"متصل بها الآن: {row.ConnectedFrom.Count}");
-        if (row.BestSignal > 0) parts.Add($"قوة الإشارة حتى {row.BestSignal}%");
-        row.Info.Text = parts.Count == 0 ? "لم تُشاهَد في آخر بحث" : string.Join("  •  ", parts);
+        if (row.SeenBy.Count > 0) parts.Add(L.T("يراها {0} حاسوب", row.SeenBy.Count));
+        if (row.ConnectedFrom.Count > 0) parts.Add(L.T("متصل بها الآن: {0}", row.ConnectedFrom.Count));
+        if (row.BestSignal > 0) parts.Add(L.T("قوة الإشارة حتى {0}%", row.BestSignal));
+        row.Info.Text = parts.Count == 0 ? L.T("لم تُشاهَد في آخر بحث") : string.Join("  •  ", parts);
     }
 
     void Sort()
@@ -207,7 +207,7 @@ sealed class WifiDialog : Window
     {
         var allowed = _rows.Values.Where(r => r.Box.IsChecked == true).Select(r => r.Ssid).ToList();
         bool offAllowed = allowed.Count > 0 && _ctl.Students.Any(s => s.Online && !string.IsNullOrEmpty(s.Ssid) && !allowed.Contains(s.Ssid!, StringComparer.OrdinalIgnoreCase));
-        if (offAllowed && !Dialogs.Confirm("بعض الحواسيب متصلة الآن بشبكة غير محددة، وستُنقل إلى شبكة محددة.\n\nهل تريد المتابعة؟"))
+        if (offAllowed && !Dialogs.Confirm(L.T("بعض الحواسيب متصلة الآن بشبكة غير محددة، وستُنقل إلى شبكة محددة.\n\nهل تريد المتابعة؟")))
             return;
         _firstScan = false;
         _s.AllowedSsids = allowed;
@@ -217,7 +217,7 @@ sealed class WifiDialog : Window
         _s.BlockAirplaneMode = _blockAirplane.IsChecked == true;
         _s.Save();
         _ctl.ApplyRestrictions();
-        _ctl.Activity = allowed.Count == 0 ? "تم إلغاء مراقبة الواي فاي" : "الشبكات المسموحة: " + string.Join("، ", allowed);
+        _ctl.Activity = allowed.Count == 0 ? L.T("تم إلغاء مراقبة الواي فاي") : L.T("الشبكات المسموحة: ") + string.Join(L.T("، "), allowed);
         DialogResult = true;
     }
 }

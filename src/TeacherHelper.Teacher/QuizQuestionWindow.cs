@@ -1,3 +1,4 @@
+using TeacherHelper.Shared;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -20,10 +21,10 @@ public sealed class QuizQuestionWindow : Window
         Width = Math.Min(820, SystemParameters.WorkArea.Width - 20);
         Height = Math.Min(620, SystemParameters.WorkArea.Height - 20);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI");
         var row = cell.Row;
-        Title = $"السؤال {cell.Number} — {row.Name ?? row.Pc.PcLabel}";
+        Title = L.T("السؤال {0} — {1}", cell.Number, row.Name ?? row.Pc.PcLabel);
 
         var root = new DockPanel();
         DockPanel.SetDock(_where, Dock.Top);
@@ -40,7 +41,7 @@ public sealed class QuizQuestionWindow : Window
     void Refresh()
     {
         var row = _cell.Row;
-        _where.Text = row.Submitted ? "سلّم الاختبار" : _cell.IsCurrent ? "التلميذ على هذا السؤال الآن" : "";
+        _where.Text = row.Submitted ? L.T("سلّم الاختبار") : _cell.IsCurrent ? L.T("التلميذ على هذا السؤال الآن") : "";
         _where.Visibility = _where.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         row.Answers.TryGetValue(_cell.Question.Id, out var ticked);

@@ -119,7 +119,7 @@ sealed partial class QuizWindow
         }
         if (!answered)
         {
-            var keep = Secondary("هذا هو ترتيبي");
+            var keep = Secondary(L.T("هذا هو ترتيبي"));
             keep.Margin = new Thickness(0, 12, 0, 0);
             keep.Click += (_, _) => SetAnswer(q, items.Select(a => a.Id).ToList());
             list.Children.Add(keep);
@@ -128,7 +128,7 @@ sealed partial class QuizWindow
         {
             list.Children.Add(new TextBlock
             {
-                Text = "✓ تم حفظ ترتيبك. يمكنك تغييره ما دام الاختبار مفتوحاً.", FontSize = F(15), Foreground = Green,
+                Text = L.T("✓ تم حفظ ترتيبك. يمكنك تغييره ما دام الاختبار مفتوحاً."), FontSize = F(15), Foreground = Green,
                 HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0),
             });
         }
@@ -153,7 +153,7 @@ sealed partial class QuizWindow
         b.Width = Math.Max(38, F(44));
         b.Height = Math.Max(38, F(44));
         b.Margin = new Thickness(4, 0, 0, 0);
-        b.ToolTip = up ? "للأعلى" : "للأسفل";
+        b.ToolTip = up ? L.T("للأعلى") : L.T("للأسفل");
         return b;
     }
 
@@ -243,18 +243,18 @@ sealed partial class QuizWindow
         var head = new DockPanel { Margin = new Thickness(4, 0, 4, 6) };
         var count = new TextBlock
         {
-            Text = $"الفراغات المملوءة: {map.Count} من {gaps}", FontSize = F(15), FontWeight = FontWeights.SemiBold,
+            Text = L.T("الفراغات المملوءة: {0} من {1}", map.Count, gaps), FontSize = F(15), FontWeight = FontWeights.SemiBold,
             Foreground = map.Count >= gaps ? Green : Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0),
         };
         head.Children.Add(Docked(count, Dock.Right));
         head.Children.Add(new TextBlock
         {
-            Text = cards.Children.Count == 0 ? "وضعت كل البطاقات. لإرجاع بطاقة: انقرها في فراغها أو اسحبها إلى هنا."
-                : _picked is not null ? "انقر الآن الفراغ الذي تضع فيه البطاقة المختارة."
-                : map.Count >= gaps ? "ملأت كل الفراغات. البطاقات الباقية زائدة. يمكنك تبديل بطاقة بسحبها إلى فراغ آخر."
-                : q.GapsOnImage && q.GapsKeepPicture ? "البطاقات: اسحب كل بطاقة إلى الزر الذي يناسبها، أو انقر البطاقة ثم انقر الزر."
-                : q.GapsOnImage ? "البطاقات: اسحب كل بطاقة إلى المربع الأبيض الذي يناسبها، أو انقر البطاقة ثم انقر المربع."
-                : "البطاقات: اسحب كل بطاقة إلى فراغها في الجملة، أو انقر البطاقة ثم انقر الفراغ.",
+            Text = cards.Children.Count == 0 ? L.T("وضعت كل البطاقات. لإرجاع بطاقة: انقرها في فراغها أو اسحبها إلى هنا.")
+                : _picked is not null ? L.T("انقر الآن الفراغ الذي تضع فيه البطاقة المختارة.")
+                : map.Count >= gaps ? L.T("ملأت كل الفراغات. البطاقات الباقية زائدة. يمكنك تبديل بطاقة بسحبها إلى فراغ آخر.")
+                : q.GapsOnImage && q.GapsKeepPicture ? L.T("البطاقات: اسحب كل بطاقة إلى الزر الذي يناسبها، أو انقر البطاقة ثم انقر الزر.")
+                : q.GapsOnImage ? L.T("البطاقات: اسحب كل بطاقة إلى المربع الأبيض الذي يناسبها، أو انقر البطاقة ثم انقر المربع.")
+                : L.T("البطاقات: اسحب كل بطاقة إلى فراغها في الجملة، أو انقر البطاقة ثم انقر الفراغ."),
             FontSize = F(15), FontWeight = _picked is not null ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = _picked is not null ? Amber : Muted, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
         });
@@ -280,7 +280,7 @@ sealed partial class QuizWindow
     /// </summary>
     UIElement GapPicture(QuizQuestionPayload q, Dictionary<int, string> map)
     {
-        if (Decode(q.Image) is not { } img) return new TextBlock { Text = "(تعذر عرض الصورة)", Foreground = Muted };
+        if (Decode(q.Image) is not { } img) return new TextBlock { Text = L.T("(تعذر عرض الصورة)"), Foreground = Muted };
         double maxW = Math.Max(400, Math.Min(1020, _bounds.Width - 220)), maxH = Math.Max(240, _bounds.Height * 0.45);
         double scale = Math.Min(2, Math.Min(maxW / img.PixelWidth, maxH / img.PixelHeight));
         double w = img.PixelWidth * scale, h = img.PixelHeight * scale;
@@ -340,12 +340,12 @@ sealed partial class QuizWindow
             grid.MinHeight = F(44);
         }
         grid.Children.Add(frame);
-        grid.ToolTip = card is not null ? "انقر لإرجاع البطاقة، أو اسحبها إلى فراغ آخر" : "اسحب بطاقة إلى هنا، أو انقر بطاقة ثم انقر هنا";
+        grid.ToolTip = card is not null ? L.T("انقر لإرجاع البطاقة، أو اسحبها إلى فراغ آخر") : L.T("اسحب بطاقة إلى هنا، أو انقر بطاقة ثم انقر هنا");
         if (card is null && !keep)
         {
             var mark = new TextBlock
             {
-                Text = waiting ? "هنا" : number.ToString(System.Globalization.CultureInfo.InvariantCulture), FontSize = F(16), FontWeight = FontWeights.SemiBold,
+                Text = waiting ? L.T("هنا") : number.ToString(System.Globalization.CultureInfo.InvariantCulture), FontSize = F(16), FontWeight = FontWeights.SemiBold,
                 Foreground = waiting ? Amber : Muted, Opacity = waiting ? 1 : 0.6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             };
             grid.Children.Add(height is { } boxHeight
@@ -381,7 +381,7 @@ sealed partial class QuizWindow
         var tag = new Border
         {
             Background = GreenSoft, BorderBrush = Green, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(8, 2, 8, 3), MaxWidth = 220, Cursor = Cursors.Hand, FlowDirection = FlowDirection.RightToLeft,
+            Padding = new Thickness(8, 2, 8, 3), MaxWidth = 220, Cursor = Cursors.Hand, FlowDirection = L.FlowOf(card.Text),
             Child = CardContent(card, F(30), F(15)),
         };
         Draggable(tag, $"gap:{number}:{card.Id}", () =>

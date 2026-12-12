@@ -1,3 +1,4 @@
+using TeacherHelper.Shared;
 using System.Globalization;
 using System.Text;
 using System.Windows;
@@ -136,7 +137,7 @@ static partial class ReportPainter
 
     static FrameworkElement Footer(int page, int pages, QuizRow row) => new TextBlock
     {
-        Text = $"الصفحة {page} من {pages}" + (row.Name is { } n ? "    —    " + n : ""),
+        Text = L.T("الصفحة {0} من {1}", page, pages) + (row.Name is { } n ? "    —    " + n : ""),
         Foreground = Muted, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 14),
     };
 
@@ -147,7 +148,7 @@ static partial class ReportPainter
     static double Height(UIElement e, double width = PageWidth)
     {
         TextElement.SetFontFamily(e, PageFont);
-        if (e is FrameworkElement fe) fe.FlowDirection = FlowDirection.RightToLeft;
+        if (e is FrameworkElement fe) fe.FlowDirection = L.Flow;
         e.Measure(new Size(width, double.PositiveInfinity));
         return e.DesiredSize.Height;
     }

@@ -18,28 +18,28 @@ sealed class AboutWindow : Window
     AboutWindow(Window owner)
     {
         Owner = owner;
-        Title = "حول البرنامج";
+        Title = L.T("حول البرنامج");
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
         Background = Brushes.White;
 
         var v = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3);
-        var close = new Button { Content = "إغلاق", Width = 100, Padding = new Thickness(0, 5, 0, 5), IsCancel = true, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 16, 0, 0) };
+        var close = new Button { Content = L.T("إغلاق"), Width = 100, Padding = new Thickness(0, 5, 0, 5), IsCancel = true, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 16, 0, 0) };
         Content = new Border { Padding = new Thickness(24, 20, 24, 16), Child = new StackPanel
         {
             MinWidth = 420,
             Children =
             {
-                new TextBlock { Text = $"{AppInfo.Name} {v}", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(0x1E, 0x5A, 0xA8)) },
-                new TextBlock { Text = "برنامج مجاني لإدارة قاعة الإعلاميات (ويندوز 7 إلى 11).", Margin = new Thickness(0, 6, 0, 0) },
-                new TextBlock { Text = "عرض الشاشة يعتمد على FFmpeg: تُضغط الشاشة مرة واحدة وتُرسل لكل التلاميذ.", Foreground = Brushes.DimGray, Margin = new Thickness(0, 2, 0, 14) },
-                LinkRow("قناة تلجرام (الأخبار والتحديثات):", Telegram),
-                LinkRow("الكود المصدري (GitHub):", GitHub),
+                new TextBlock { Text = $"{L.AppName} {v}", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(0x1E, 0x5A, 0xA8)) },
+                new TextBlock { Text = L.T("برنامج مجاني لإدارة قاعة الإعلاميات (ويندوز 7 إلى 11)."), Margin = new Thickness(0, 6, 0, 0) },
+                new TextBlock { Text = L.T("عرض الشاشة يعتمد على FFmpeg: تُضغط الشاشة مرة واحدة وتُرسل لكل التلاميذ."), Foreground = Brushes.DimGray, Margin = new Thickness(0, 2, 0, 14) },
+                LinkRow(L.T("قناة تلجرام (الأخبار والتحديثات):"), Telegram),
+                LinkRow(L.T("الكود المصدري (GitHub):"), GitHub),
                 close,
             },
         } };
@@ -54,17 +54,17 @@ sealed class AboutWindow : Window
             catch (Exception ex)
             {
                 Log.Error("Opening a link failed", ex);
-                Dialogs.Warn("تعذر فتح المتصفح. انسخ الرابط وافتحه على حاسوب أو هاتف متصل بالإنترنت.");
+                Dialogs.Warn(L.T("تعذر فتح المتصفح. انسخ الرابط وافتحه على حاسوب أو هاتف متصل بالإنترنت."));
             }
             e.Handled = true;
         };
-        var copy = new Button { Content = "نسخ", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var copy = new Button { Content = L.T("نسخ"), Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         copy.Click += (_, _) =>
         {
             try
             {
                 Clipboard.SetText(url);
-                copy.Content = "تم النسخ ✓";
+                copy.Content = L.T("تم النسخ ✓");
             }
             catch (Exception ex)
             {

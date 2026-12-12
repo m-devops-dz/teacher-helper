@@ -18,7 +18,7 @@ static class QuizPreview
             var payload = quiz.ToPayload("preview");
             payload.ShuffleQuestions = false; // the teacher's order: "next" goes to the next question of the list
             payload.Waiting = false;
-            payload.Name = "معاينة";
+            payload.Name = L.T("معاينة");
             payload.FontPercent = fontPercent;
             var w = new StudentQuizWindow(payload, nameDone: true, preview: true) { Owner = owner };
             w.Submitted += timeUp =>
@@ -34,7 +34,7 @@ static class QuizPreview
         catch (Exception ex)
         {
             Log.Error("Quiz preview failed", ex);
-            Dialogs.Warn("تعذرت المعاينة: " + ex.Message);
+            Dialogs.Warn(L.T("تعذرت المعاينة: ") + ex.Message);
         }
     }
 }

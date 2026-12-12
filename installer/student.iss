@@ -24,7 +24,7 @@
 
 [Setup]
 AppId={{6C1E2F4A-5B7D-4E8F-9A21-7D3C5B8E4F10}
-AppName=قاعتي - التلميذ
+AppName={cm:StudentAppName}
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
 AppPublisher=MyClassRoom
@@ -46,7 +46,9 @@ OutputBaseFilename=MyClassRoom-Student-Setup{#SetupSuffix}
 VersionInfoOriginalFileName=MyClassRoom-Student-Setup.exe
 SetupIconFile=..\assets\student.ico
 UninstallDisplayIcon={app}\TeacherHelper.Student.exe
-UninstallDisplayName=قاعتي - التلميذ
+UninstallDisplayName={cm:StudentAppName}
+; Each PC: no language question (one click less on 15 PCs); the language comes from class.json, see CurStepChanged.
+ShowLanguageDialog=no
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -91,7 +93,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\TeacherHelper.Student.exe"""; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""TeacherHelper Student"" dir=in action=allow program=""{app}\TeacherHelper.Student.exe"" profile=any enable=yes"; Flags: runhidden
 ; The agent registers its own scheduled task (Task Scheduler API): stripped-down Windows 7 builds have no PowerShell.
-Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--register-task{code:AdminKeyArg}"; StatusMsg: "تسجيل التشغيل التلقائي..."; Flags: waituntilterminated
+Filename: "{app}\TeacherHelper.Student.exe"; Parameters: "--register-task{code:AdminKeyArg}"; StatusMsg: "{cm:RegisteringAutostart}"; Flags: waituntilterminated
 ; Disabled during an upgrade (PrepareToInstall); re-registering enables it, this covers a failed registration.
 Filename: "{sys}\schtasks.exe"; Parameters: "/Change /TN ""TeacherHelper Student"" /ENABLE"; Flags: runhidden
 ; Start the agent right away (no "Finish" page to click), in the session that runs this setup: the administrator seat for
@@ -174,7 +176,7 @@ var
 begin
   if not RegQueryStringValue(HKLM, StudentUninstallKey, 'UninstallString', Uninstaller) then
   begin
-    SuppressibleMsgBox('برنامج التلميذ غير مثبت على هذا الحاسوب.', mbInformation, MB_OK, IDOK);
+    SuppressibleMsgBox(CustomMessage('StudentNotInstalled'), mbInformation, MB_OK, IDOK);
     Exit;
   end;
   Password := ExpandConstant('{param:password|}');
@@ -205,7 +207,7 @@ begin
   end;
   if TeacherInstalled then
   begin
-    SuppressibleMsgBox('برنامج الأستاذ مثبت على هذا الحاسوب: لا يُثبَّت برنامج التلميذ على حاسوب الأستاذ.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(CustomMessage('TeacherPcRefused'), mbError, MB_OK, IDOK);
     Result := False;
     Exit;
   end;
@@ -225,12 +227,10 @@ end;
 procedure InitializeWizard;
 begin
   FindClassSettings;
-  ClassPage := CreateInputQueryPage(wpWelcome, 'إعدادات القسم', 'كلمة سر القسم',
-    'أدخل نفس كلمة سر القسم المستعملة عند تثبيت برنامج الأستاذ.' + #13#10 +
-    'نصيحة: ضع بجانب هذا المثبّت ملف class.json (يُنشئه مثبّت الأستاذ)، أو ملف password.txt فيه كلمة السر فقط ' +
-    '(اكتبه بالمفكرة Notepad)، ولن يُطرح هذا السؤال.');
-  ClassPage.Add('كلمة سر القسم:', False);
-  ClassPage.Add('عنوان IP لحاسوب الأستاذ (اختياري، اتركه فارغاً):', False);
+  ClassPage := CreateInputQueryPage(wpWelcome, CustomMessage('ClassSettings'), CustomMessage('ClassPasswordTitle'),
+    CustomMessage('StudentClassPrompt'));
+  ClassPage.Add(CustomMessage('ClassPasswordLabel'), False);
+  ClassPage.Add(CustomMessage('TeacherIpLabel'), False);
   ClassPage.Values[0] := KnownPassword;
   ClassPage.Values[1] := KnownTeacher;
 end;
@@ -245,7 +245,7 @@ begin
   Result := True;
   if (CurPageID = ClassPage.ID) and (Trim(ClassPage.Values[0]) = '') then
   begin
-    MsgBox('كلمة سر القسم مطلوبة.', mbError, MB_OK);
+    MsgBox(CustomMessage('ClassPasswordRequired'), mbError, MB_OK);
     Result := False;
   end;
 end;
@@ -268,11 +268,11 @@ begin
   if not (StopProgram('TeacherHelper.Student.exe') and StopProgram('ffplay.exe') and StopProgram('ffmpeg.exe')) then
   begin
     SetAgentTask(True);
-    Result := 'تعذر إغلاق برنامج التلميذ القديم. أعد تشغيل الحاسوب ثم أعد المحاولة.';
+    Result := CustomMessage('StudentStopFailed');
     Exit;
   end;
   if not InstallDotNetIfNeeded then
-    Result := 'تعذر تثبيت .NET Framework. تأكد من تحديث ويندوز 7 (SP1 والتحديثات الأساسية) ثم أعد تشغيل الحاسوب وحاول مجدداً.';
+    Result := CustomMessage('DotNetFailed');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -285,6 +285,12 @@ begin
     { Silent installs never show the page: fall back to the default password. }
     if Password = '' then Password := 'tp';
     WriteMachineClassFile(Password, ClassPage.Values[1]);
+    { The teacher's language from the class.json next to the setup; else the setup's own (Windows' language), but
+      not for an update sent by the teacher (silent): the PC already has one. }
+    if ReadClassLanguage(SetupFolderClassFile) <> '' then
+      WriteLanguageFile(ReadClassLanguage(SetupFolderClassFile))
+    else if not WizardSilent then
+      WriteLanguageFile(ActiveLanguage);
     { Closed with the class password earlier in this session: let the [Run] entry start the new agent. }
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\TeacherHelper\StudentExited');
   end;
@@ -303,14 +309,14 @@ begin
   Result := '';
   Form := CreateCustomForm(ScaleX(380), ScaleY(160), False, False);
   try
-    Form.Caption := 'إلغاء تثبيت برنامج التلميذ';
+    Form.Caption := CustomMessage('UninstallStudentTitle');
 
     Prompt := TNewStaticText.Create(Form);
     Prompt.Parent := Form;
     Prompt.Left := ScaleX(16);
     Prompt.Top := ScaleY(16);
     Prompt.Width := Form.ClientWidth - ScaleX(32);
-    Prompt.Caption := 'أدخل كلمة سر القسم لإلغاء تثبيت برنامج التلميذ:';
+    Prompt.Caption := CustomMessage('UninstallPasswordPrompt');
 
     Edit := TPasswordEdit.Create(Form);
     Edit.Parent := Form;
@@ -327,11 +333,11 @@ begin
     Hint.Height := ScaleY(36);
     Hint.WordWrap := True;
     Hint.Font.Color := clGray;
-    Hint.Caption := 'بدون كتابة: شغّل مثبّت التلميذ بالأمر /uninstall وبجانبه password.txt أو class.json.';
+    Hint.Caption := CustomMessage('UninstallHint');
 
     OkButton := TNewButton.Create(Form);
     OkButton.Parent := Form;
-    OkButton.Caption := 'موافق';
+    OkButton.Caption := CustomMessage('Ok');
     OkButton.Width := ScaleX(90);
     OkButton.Height := ScaleY(26);
     OkButton.Left := Form.ClientWidth - ScaleX(16 + 90 + 8 + 90);
@@ -341,7 +347,7 @@ begin
 
     CancelButton := TNewButton.Create(Form);
     CancelButton.Parent := Form;
-    CancelButton.Caption := 'إلغاء';
+    CancelButton.Caption := CustomMessage('Cancel');
     CancelButton.Width := ScaleX(90);
     CancelButton.Height := ScaleY(26);
     CancelButton.Left := Form.ClientWidth - ScaleX(16 + 90);
@@ -378,6 +384,6 @@ begin
     Given := AskUninstallPassword;
     if Given = '' then Exit;
     Result := Given = Expected;
-    if not Result then MsgBox('كلمة السر غير صحيحة.', mbError, MB_OK);
+    if not Result then MsgBox(CustomMessage('WrongPassword'), mbError, MB_OK);
   until Result;
 end;

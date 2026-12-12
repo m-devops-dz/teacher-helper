@@ -1,3 +1,4 @@
+using TeacherHelper.Shared;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -9,8 +10,8 @@ static class PasswordPrompt
     public static string? Ask(string title, string label)
     {
         var box = new PasswordBox { Margin = new Thickness(0, 8, 0, 12), FontSize = 16, FlowDirection = FlowDirection.LeftToRight };
-        var ok = new Button { Content = "موافق", IsDefault = true, Width = 90, Margin = new Thickness(0, 0, 0, 0) };
-        var cancel = new Button { Content = "إلغاء", IsCancel = true, Width = 90, Margin = new Thickness(8, 0, 0, 0) };
+        var ok = new Button { Content = L.T("موافق"), IsDefault = true, Width = 90, Margin = new Thickness(0, 0, 0, 0) };
+        var cancel = new Button { Content = L.T("إلغاء"), IsCancel = true, Width = 90, Margin = new Thickness(8, 0, 0, 0) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
@@ -28,7 +29,7 @@ static class PasswordPrompt
             Width = 360,
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
-            FlowDirection = FlowDirection.RightToLeft,
+            FlowDirection = L.Flow,
             Topmost = true,
         };
         ok.Click += (_, _) => win.DialogResult = true;

@@ -43,7 +43,7 @@ sealed class FileReceiver
             int existed = 0;
             try
             {
-                if (host is null) throw new InvalidOperationException("عنوان الأستاذ غير معروف");
+                if (host is null) throw new InvalidOperationException(L.T("عنوان الأستاذ غير معروف"));
                 var saved = Download(offer, host, out existed);
                 received?.Invoke(saved);
             }
@@ -104,7 +104,7 @@ sealed class FileReceiver
                 });
                 if (file.Sha256 is null || Crypto.SameText(Crypto.FileSha256(part), file.Sha256)) break;
                 File.Delete(part);
-                if (pass == 2) throw new InvalidDataException($"وصل «{name}» تالفاً مرتين");
+                if (pass == 2) throw new InvalidDataException(L.T("وصل «{0}» تالفاً مرتين", name));
                 Log.Info($"{name} arrived damaged; downloading it again");
             }
             File.SetAttributes(part, FileAttributes.Normal);
@@ -129,9 +129,9 @@ sealed class FileReceiver
             var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dir)));
             var part = Directory.GetFiles(dir, $".{name}.*.part").Sum(p => new FileInfo(p).Length);
             if (drive.AvailableFreeSpace + part < size)
-                throw new IOException($"لا توجد مساحة كافية على القرص {drive.Name} لحفظ «{name}» ({size / 1073741824.0:0.#} غ.ب)");
+                throw new IOException(L.T("لا توجد مساحة كافية على القرص {0} لحفظ «{1}» ({2:0.#} غ.ب)", drive.Name, name, size / 1073741824.0));
             if (size >= 4294967296L && string.Equals(drive.DriveFormat, "FAT32", StringComparison.OrdinalIgnoreCase))
-                throw new IOException($"القرص {drive.Name} بنظام FAT32 لا يقبل ملفاً أكبر من 4 غ.ب");
+                throw new IOException(L.T("القرص {0} بنظام FAT32 لا يقبل ملفاً أكبر من 4 غ.ب", drive.Name));
         }
         catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -166,8 +166,8 @@ sealed class FileReceiver
             if (!closeUsers || users.Count == 0)
             {
                 throw new IOException(users.Count > 0
-                    ? $"«{Path.GetFileName(path)}» مفتوح في {string.Join("، ", users)} (فعّل «إغلاق البرنامج الذي يستعمل الملف»)"
-                    : $"تعذر استبدال «{Path.GetFileName(path)}»: {ex.Message}", ex);
+                    ? L.T("«{0}» مفتوح في {1} (فعّل «إغلاق البرنامج الذي يستعمل الملف»)", Path.GetFileName(path), string.Join(L.T("، "), users))
+                    : L.T("تعذر استبدال «{0}»: {1}", Path.GetFileName(path), ex.Message), ex);
             }
         }
         FileUsers.Close(path);
@@ -238,7 +238,7 @@ sealed class FileReceiver
 
                 var lengthBytes = ReadExactly(stream, 8);
                 long remaining = BitConverter.ToInt64(lengthBytes, 0);
-                if (remaining < 0) throw new InvalidOperationException("رفض الأستاذ الطلب (انتهى الإرسال؟)");
+                if (remaining < 0) throw new InvalidOperationException(L.T("رفض الأستاذ الطلب (انتهى الإرسال؟)"));
                 tcp.ReceiveTimeout = 60000;
 
                 using (var fs = new FileStream(part, FileMode.Append, FileAccess.Write, FileShare.None, 1 << 16))
@@ -248,7 +248,7 @@ sealed class FileReceiver
                     while (remaining > 0)
                     {
                         int n = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
-                        if (n == 0) throw new EndOfStreamException("انقطع الاتصال");
+                        if (n == 0) throw new EndOfStreamException(L.T("انقطع الاتصال"));
                         fs.Write(buffer, 0, n);
                         remaining -= n;
                         offset += n;
@@ -271,7 +271,7 @@ sealed class FileReceiver
         for (int offset = 0; offset < count;)
         {
             int n = stream.Read(buffer, offset, count - offset);
-            if (n == 0) throw new EndOfStreamException("انقطع الاتصال");
+            if (n == 0) throw new EndOfStreamException(L.T("انقطع الاتصال"));
             offset += n;
         }
         return buffer;

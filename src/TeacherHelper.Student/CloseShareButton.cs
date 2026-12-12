@@ -18,7 +18,7 @@ sealed class CloseShareButton : Window
 
     public CloseShareButton()
     {
-        Title = AppInfo.Name;
+        Title = L.AppName;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -27,12 +27,12 @@ sealed class CloseShareButton : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         SizeToContent = SizeToContent.WidthAndHeight;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI");
 
         var text = new TextBlock
         {
-            Text = "✕  إغلاق العرض",
+            Text = L.T("✕  إغلاق العرض"),
             Foreground = Brushes.White,
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
@@ -44,7 +44,7 @@ sealed class CloseShareButton : Window
             Padding = new Thickness(22, 8, 22, 10),
             Cursor = Cursors.Hand,
             Child = text,
-            ToolTip = "سمح لك الأستاذ بإغلاق شاشته",
+            ToolTip = L.T("سمح لك الأستاذ بإغلاق شاشته"),
         };
         pill.MouseEnter += (_, _) => pill.Opacity = 0.85;
         pill.MouseLeave += (_, _) => pill.Opacity = 1;

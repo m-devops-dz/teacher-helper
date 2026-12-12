@@ -1,4 +1,4 @@
-; Minimal Rust Teacher PC installer (Windows 7 SP0 -> 11, zero .NET dependency, fully offline).
+﻿; Minimal Rust Teacher PC installer (Windows 7 SP0 -> 11, zero .NET dependency, fully offline).
 ; Bundles 32-bit (i686) Rust Teacher + 32-bit ffmpeg.exe + ffplay.exe by default so one small installer
 ; runs on both 32-bit and 64-bit Windows 7 SP0 -> 11. Pass /DArch=x64 to build a 64-bit-only setup.
 ;
@@ -38,6 +38,9 @@ VersionInfoOriginalFileName=MyClassRoom-Teacher-Setup.exe
 SetupIconFile=..\assets\teacher.ico
 UninstallDisplayIcon={app}\TeacherHelper.Teacher.exe
 UninstallDisplayName=قاعتي - الأستاذ (Win7 SP0)
+; The Rust programs speak Arabic only: their setups too (common.iss lists several languages).
+ShowLanguageDialog=no
+LanguageDetectionMethod=none
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -130,7 +133,7 @@ begin
     if Password = '' then Password := 'tp';
     WriteMachineClassFile(Password, '');
     try
-      WriteClassJson(SetupFolderClassFile, Password, '');
+      WriteClassJson(SetupFolderClassFile, Password, '', '');
     except
       Log('Could not write class.json next to setup: ' + GetExceptionMessage);
     end;

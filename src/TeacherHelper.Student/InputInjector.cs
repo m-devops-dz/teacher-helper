@@ -25,7 +25,7 @@ static class InputInjector
     {
         // Windows drops input aimed at an administrator's window without any error (UIPI): say so for clicks and keys.
         if (checkForeground && p.Kind is InputKind.Down or InputKind.Key && ForegroundIsProtected())
-            Report("نافذة بصلاحيات المسؤول في المقدمة عند التلميذ: لا يمكن التحكم بها (أغلقها من حاسوب التلميذ)");
+            Report(L.T("نافذة بصلاحيات المسؤول في المقدمة عند التلميذ: لا يمكن التحكم بها (أغلقها من حاسوب التلميذ)"));
         switch (p.Kind)
         {
             case InputKind.Move:
@@ -70,7 +70,7 @@ static class InputInjector
         {
             int error = Marshal.GetLastWin32Error();
             Log.Info($"SendInput refused (error {error}): an elevated window or the secure desktop is in front");
-            Report($"رفض Windows الإدخال (الخطأ {error}): شاشة محمية أو نافذة بصلاحيات المسؤول في المقدمة");
+            Report(L.T("رفض Windows الإدخال (الخطأ {0}): شاشة محمية أو نافذة بصلاحيات المسؤول في المقدمة", error));
         }
     }
 

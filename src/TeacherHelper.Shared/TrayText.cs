@@ -18,7 +18,7 @@ public static class AppInfo
         {
             var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             var dir = Path.Combine(docs, Name);
-            var old = Path.Combine(docs, "مساعد الأستاذ");
+            var old = Path.Combine(docs, "مساعد الأستاذ"); // no-l10n: old folder name
             try { if (!Directory.Exists(dir) && Directory.Exists(old)) Directory.Move(old, dir); }
             catch { return old; }
             return dir;
@@ -38,7 +38,7 @@ public static class AppInfo
         }
     }
 
-    public static string VersionLine => $"الإصدار {Version} · {BuildDate}";
+    public static string VersionLine => L.T("الإصدار {0} · {1}", Version, BuildDate);
 }
 
 public static class TrayText

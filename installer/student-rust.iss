@@ -1,4 +1,4 @@
-; Minimal Rust Student PC installer (Windows 7 SP0 -> 11, zero .NET dependency, fully offline).
+﻿; Minimal Rust Student PC installer (Windows 7 SP0 -> 11, zero .NET dependency, fully offline).
 ; Uses the 32-bit (i686) Rust agent + 32-bit ffplay/ffmpeg by default so one small installer runs on
 ; both 32-bit and 64-bit Windows 7 SP0 -> 11. Pass /DArch=x64 to build a 64-bit-only setup.
 ;
@@ -38,6 +38,9 @@ VersionInfoOriginalFileName=MyClassRoom-Student-Setup.exe
 SetupIconFile=..\assets\student.ico
 UninstallDisplayIcon={app}\TeacherHelper.Student.exe
 UninstallDisplayName=قاعتي - التلميذ (Win7 SP0)
+; The Rust programs speak Arabic only: their setups too (common.iss lists several languages).
+ShowLanguageDialog=no
+LanguageDetectionMethod=none
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern

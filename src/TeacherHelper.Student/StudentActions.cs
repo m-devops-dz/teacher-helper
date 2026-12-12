@@ -14,7 +14,7 @@ static class StudentActions
         var target = Environment.ExpandEnvironmentVariables(run.Target ?? "").Trim();
         // Explorer's "Copy as path" (Windows 10/11) adds quotes, and Path.* throws on them under .NET 4.5.
         if (run.Kind is RunKind.Program or RunKind.Folder) target = target.Trim('"').Trim();
-        if (target.Length == 0) throw new ArgumentException("لا يوجد ما يُشغَّل");
+        if (target.Length == 0) throw new ArgumentException(L.T("لا يوجد ما يُشغَّل"));
 
         switch (run.Kind)
         {
@@ -25,7 +25,7 @@ static class StudentActions
                 break;
 
             case RunKind.Folder:
-                if (!Directory.Exists(target)) throw new DirectoryNotFoundException("المجلد غير موجود: " + target);
+                if (!Directory.Exists(target)) throw new DirectoryNotFoundException(L.T("المجلد غير موجود: ") + target);
                 ShellLauncher.Open(target); // opens in Explorer
                 break;
 
@@ -45,7 +45,7 @@ static class StudentActions
                 break;
 
             default:
-                throw new ArgumentException("نوع غير معروف: " + run.Kind);
+                throw new ArgumentException(L.T("نوع غير معروف: ") + run.Kind);
         }
     }
 
@@ -57,7 +57,7 @@ static class StudentActions
     public static void RunAs(string command, string user, string password)
     {
         var target = Environment.ExpandEnvironmentVariables(command ?? "").Trim();
-        if (target.Length == 0) throw new ArgumentException("لا يوجد ما يُشغَّل");
+        if (target.Length == 0) throw new ArgumentException(L.T("لا يوجد ما يُشغَّل"));
         int slash = user.IndexOf('\\');
         var secret = new System.Security.SecureString();
         foreach (char c in password) secret.AppendChar(c);
@@ -80,8 +80,8 @@ static class StudentActions
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 1326 or 1327 or 1331)
         {
             throw new InvalidOperationException(ex.NativeErrorCode == 1326
-                ? "اسم حساب المسؤول أو كلمة سره غير صحيحة"
-                : "ويندوز رفض هذا الحساب (معطّل أو بلا كلمة سر)");
+                ? L.T("اسم حساب المسؤول أو كلمة سره غير صحيحة")
+                : L.T("ويندوز رفض هذا الحساب (معطّل أو بلا كلمة سر)"));
         }
     }
 
@@ -99,11 +99,11 @@ static class StudentActions
             PowerAction.Shutdown => "/s /f /t 0",
             PowerAction.Restart => "/r /f /t 0",
             PowerAction.Logoff => "/l /f",
-            _ => throw new ArgumentException("أمر غير معروف: " + power.Action),
+            _ => throw new ArgumentException(L.T("أمر غير معروف: ") + power.Action),
         };
         Log.Info($"Power: shutdown {args}");
         using var p = Process.Start(new ProcessStartInfo("shutdown.exe", args) { UseShellExecute = false, CreateNoWindow = true })!;
         if (p.WaitForExit(10000) && p.ExitCode != 0)
-            throw new InvalidOperationException($"shutdown.exe خطأ {p.ExitCode}");
+            throw new InvalidOperationException(L.T("shutdown.exe خطأ {0}", p.ExitCode));
     }
 }

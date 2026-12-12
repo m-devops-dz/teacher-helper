@@ -9,7 +9,7 @@
 
 [Setup]
 AppId={{A3F09C61-2D4B-4C77-8E15-3B9D6A0F7E22}
-AppName=قاعتي - الأستاذ
+AppName={cm:TeacherAppName}
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
 AppPublisher=MyClassRoom
@@ -29,7 +29,7 @@ OutputDir=..\dist
 OutputBaseFilename=MyClassRoom-Teacher-Setup{#SetupSuffix}
 SetupIconFile=..\assets\teacher.ico
 UninstallDisplayIcon={app}\TeacherHelper.Teacher.exe
-UninstallDisplayName=قاعتي - الأستاذ
+UninstallDisplayName={cm:TeacherAppName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -62,11 +62,20 @@ Name: "{commonappdata}\TeacherHelper\quizzes"; Permissions: users-modify; Flags:
 Type: files; Name: "{autodesktop}\مساعد الأستاذ.lnk"
 Type: files; Name: "{autoprograms}\مساعد الأستاذ.lnk"
 Type: files; Name: "{autoprograms}\اختبارات مساعد الأستاذ.lnk"
+; The shortcuts are named in the setup's language (1.3.69+): those of another language go, one set is made again.
+Type: files; Name: "{autodesktop}\قاعتي.lnk"
+Type: files; Name: "{autoprograms}\قاعتي.lnk"
+Type: files; Name: "{autoprograms}\اختبارات قاعتي.lnk"
+Type: files; Name: "{autodesktop}\MyClassRoom.lnk"
+Type: files; Name: "{autoprograms}\MyClassRoom.lnk"
+Type: files; Name: "{autoprograms}\MyClassRoom quizzes.lnk"
+Type: files; Name: "{autoprograms}\Tests MyClassRoom.lnk"
+Type: files; Name: "{autoprograms}\Тесты MyClassRoom.lnk"
 
 [Icons]
-Name: "{autodesktop}\قاعتي"; Filename: "{app}\TeacherHelper.Teacher.exe"
-Name: "{autoprograms}\قاعتي"; Filename: "{app}\TeacherHelper.Teacher.exe"
-Name: "{autoprograms}\اختبارات قاعتي"; Filename: "{commonappdata}\TeacherHelper\quizzes"
+Name: "{autodesktop}\{cm:ShortcutName}"; Filename: "{app}\TeacherHelper.Teacher.exe"
+Name: "{autoprograms}\{cm:ShortcutName}"; Filename: "{app}\TeacherHelper.Teacher.exe"
+Name: "{autoprograms}\{cm:QuizzesShortcut}"; Filename: "{commonappdata}\TeacherHelper\quizzes"
 
 [Run]
 ; Students connect in on TCP 47701 (control) and 47702 (personal copy of the screen stream).
@@ -103,12 +112,9 @@ begin
     if not ReadClassFile(SetupFolderClassFile, Password, Host) then
       Password := 'tp';
 
-  ClassPage := CreateInputQueryPage(wpWelcome, 'إعدادات القسم', 'كلمة سر القسم',
-    'اختر كلمة سر للقسم (حروف لاتينية وأرقام). ستُحفظ في ملف class.json بجانب هذا المثبّت:' + #13#10 +
-    'انسخ المجلد كاملاً إلى مفتاح USB، وسيُثبَّت برنامج التلميذ على كل حاسوب دون أي سؤال.' + #13#10#13#10 +
-    'نصيحة: اختر كلمة سر قصيرة (3 أحرف على الأكثر، مثل tp): تُطلب لإلغاء تثبيت برنامج التلميذ على كل حاسوب. ' +
-    'يمكنك أيضاً وضع ملف password.txt (فيه كلمة السر فقط، بالمفكرة Notepad) بجانب مثبّت التلميذ بدلاً من class.json.');
-  ClassPage.Add('كلمة سر القسم:', False);
+  ClassPage := CreateInputQueryPage(wpWelcome, CustomMessage('ClassSettings'), CustomMessage('ClassPasswordTitle'),
+    CustomMessage('TeacherClassPrompt'));
+  ClassPage.Add(CustomMessage('ClassPasswordLabel'), False);
   ClassPage.Values[0] := Password;
 end;
 
@@ -117,14 +123,13 @@ begin
   Result := True;
   if (CurPageID = ClassPage.ID) and (Trim(ClassPage.Values[0]) = '') then
   begin
-    MsgBox('كلمة سر القسم مطلوبة.', mbError, MB_OK);
+    MsgBox(CustomMessage('ClassPasswordRequired'), mbError, MB_OK);
     Result := False;
   end
   else if (CurPageID = ClassPage.ID) and (Length(Trim(ClassPage.Values[0])) > ShortPasswordLength) then
     { Suppressible: a silent install (/SUPPRESSMSGBOXES) keeps the password it was given instead of waiting here. }
-    Result := SuppressibleMsgBox('كلمة السر أطول من ' + IntToStr(ShortPasswordLength) + ' أحرف.' + #13#10#13#10 +
-      'ستحتاج إلى كتابتها على كل حاسوب لإلغاء تثبيت برنامج التلميذ (إلا بالأمر /uninstall مع class.json أو password.txt).' + #13#10#13#10 +
-      'هل تريد استعمالها رغم ذلك؟', mbConfirmation, MB_YESNO, IDYES) = IDYES;
+    Result := SuppressibleMsgBox(FmtMessage(CustomMessage('LongPassword'), [IntToStr(ShortPasswordLength)]),
+      mbConfirmation, MB_YESNO, IDYES) = IDYES;
 end;
 
 { The student agent installed on this PC by mistake: removed silently. On a first install the teacher program is not
@@ -135,7 +140,7 @@ var
   Code, I: Integer;
 begin
   if not RegQueryStringValue(HKLM, StudentUninstallKey, 'UninstallString', Uninstaller) then Exit;
-  WizardForm.StatusLabel.Caption := 'إزالة برنامج التلميذ من حاسوب الأستاذ...';
+  WizardForm.StatusLabel.Caption := CustomMessage('RemovingStudentHere');
   if not ReadClassFile(ExpandConstant('{commonappdata}\TeacherHelper\' + ClassFileName), Password, Teacher) then
     Password := 'tp';
   Exec(RemoveQuotes(Uninstaller), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /password="' + Password + '"', '', SW_HIDE,
@@ -158,11 +163,11 @@ begin
   RemoveStudentAgent;
   if not (StopProgram('TeacherHelper.Teacher.exe') and StopProgram('ffmpeg.exe')) then
   begin
-    Result := 'تعذر إغلاق برنامج الأستاذ القديم. أعد تشغيل الحاسوب ثم أعد المحاولة.';
+    Result := CustomMessage('TeacherStopFailed');
     Exit;
   end;
   if not InstallDotNetIfNeeded then
-    Result := 'تعذر تثبيت .NET Framework. تأكد من تحديث ويندوز 7 (SP1 والتحديثات الأساسية) ثم أعد تشغيل الحاسوب وحاول مجدداً.';
+    Result := CustomMessage('DotNetFailed');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -174,9 +179,11 @@ begin
   begin
     Password := Trim(ClassPage.Values[0]);
     WriteMachineClassFile(Password, '');
+    { The language picked in this setup: the program's first language (a choice made in its settings wins). }
+    if not WizardSilent then WriteLanguageFile(ActiveLanguage);
     { For the student installers; ignored if the setup runs from a read-only place. }
     try
-      WriteClassJson(SetupFolderClassFile, Password, '');
+      WriteClassJson(SetupFolderClassFile, Password, '', ActiveLanguage);
     except
       Log('Could not write class.json next to the setup: ' + GetExceptionMessage);
     end;

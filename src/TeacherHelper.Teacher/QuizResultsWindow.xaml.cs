@@ -25,12 +25,12 @@ public partial class QuizResultsWindow : Window
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 20);
         _ctl = controller;
         _session = session;
-        Title = "نتائج الاختبار — " + session.Quiz.Title;
+        Title = L.T("نتائج الاختبار — ") + session.Quiz.Title;
         QuizTitle.Text = session.Quiz.Title + "   " + session.Setup.Describe();
         QuestionNumbers.ItemsSource = session.Quiz.Questions.Select((q, i) => new QuestionHeader
         {
             Number = i + 1,
-            Tip = $"{QuizText.Number(q.Points)} ن" + QuizText.KindNote(q),
+            Tip = L.T("{0} ن", QuizText.Number(q.Points)) + QuizText.KindNote(q),
         }).ToList();
         UpdateFont();
         // Wide enough for every question at full size, as far as the screen allows (then the squares shrink).
@@ -53,15 +53,15 @@ public partial class QuizResultsWindow : Window
         int done = _session.Rows.Count(r => r.Submitted);
         var finished = _session.Rows.Where(r => r.Submitted).ToList();
         var max = _session.Quiz.MaxPoints;
-        var average = finished.Count > 0 ? $" — المعدل {QuizText.Number(finished.Average(r => r.Score))} من {QuizText.Number(max)}" : "";
+        var average = finished.Count > 0 ? L.T(" — المعدل {0} من {1}", QuizText.Number(finished.Average(r => r.Score)), QuizText.Number(max)) : "";
         bool waiting = !_stopped && _session.Waiting;
         int named = _session.Rows.Count(r => r.Name is not null);
-        Summary.Text = (_stopped ? "انتهى الاختبار — " : "") +
-                       $"{_session.Quiz.Questions.Count} سؤال ({QuizText.Number(max)} نقطة) — " +
-                       (waiting ? $"كتب اسمه {named} من {_session.Rows.Count}، اضغط «ابدأ الاختبار» عندما يكون الجميع جاهزاً"
-                                : $"أنهى {done} من {_session.Rows.Count}{average}");
+        Summary.Text = (_stopped ? L.T("انتهى الاختبار — ") : "") +
+                       L.T("{0} سؤال ({1} نقطة) — ", _session.Quiz.Questions.Count, QuizText.Number(max)) +
+                       (waiting ? L.T("كتب اسمه {0} من {1}، اضغط «ابدأ الاختبار» عندما يكون الجميع جاهزاً", named, _session.Rows.Count)
+                                : L.T("أنهى {0} من {1}{2}", done, _session.Rows.Count, average));
         BeginButton.Visibility = waiting ? Visibility.Visible : Visibility.Collapsed;
-        BeginButton.Content = waiting && named >= _session.Rows.Count(r => r.Pc.Online) && named > 0 ? "ابدأ الاختبار (الجميع جاهز)" : "ابدأ الاختبار";
+        BeginButton.Content = waiting && named >= _session.Rows.Count(r => r.Pc.Online) && named > 0 ? L.T("ابدأ الاختبار (الجميع جاهز)") : L.T("ابدأ الاختبار");
         RemoveOfflineButton.IsEnabled = !_stopped && _session.Rows.Any(r => r.CanRemove);
         UpdateTime();
     }
@@ -71,8 +71,8 @@ public partial class QuizResultsWindow : Window
         if (_stopped || !_session.Waiting || _ctl.Quiz != _session) return;
         var missing = _session.Rows.Where(r => r.Name is null && r.Pc.Online).ToList();
         if (missing.Count > 0 &&
-            !Dialogs.Confirm($"{missing.Count} تلميذ لم يكتب اسمه بعد ({string.Join("، ", missing.Take(5).Select(r => r.Pc.PcLabel))}{(missing.Count > 5 ? "…" : "")}).\n" +
-                             "البدء الآن؟ (يكتب اسمه ثم ينتقل إلى الأسئلة مباشرة)")) return;
+            !Dialogs.Confirm(L.T("{0} تلميذ لم يكتب اسمه بعد ({1}{2}).\n", missing.Count, string.Join(L.T("، "), missing.Take(5).Select(r => r.Pc.PcLabel)), (missing.Count > 5 ? "…" : "")) +
+                             L.T("البدء الآن؟ (يكتب اسمه ثم ينتقل إلى الأسئلة مباشرة)"))) return;
         BeginButton.IsEnabled = false;
         try { await _ctl.BeginQuizAsync(); }
         finally { BeginButton.IsEnabled = true; }
@@ -141,10 +141,10 @@ public partial class QuizResultsWindow : Window
     {
         _view.CustomSort = _sortBy is null ? null : new RowOrder(_sortBy, _sortDescending);
         string Arrow(string by) => _sortBy == by ? (_sortDescending ? " ▼" : " ▲") : "";
-        PcHeader.Text = "الحاسوب" + Arrow("pc");
-        NameHeader.Text = "اسم التلميذ" + Arrow("name");
-        ScoreHeader.Text = "النتيجة" + Arrow("score");
-        StatusHeader.Text = "الحالة" + Arrow("status");
+        PcHeader.Text = L.T("الحاسوب") + Arrow("pc");
+        NameHeader.Text = L.T("اسم التلميذ") + Arrow("name");
+        ScoreHeader.Text = L.T("النتيجة") + Arrow("score");
+        StatusHeader.Text = L.T("الحالة") + Arrow("status");
         _showingSort = true;
         SortBox.SelectedItem = SortBox.Items.OfType<FrameworkElement>().FirstOrDefault(i => (string)i.Tag == (_sortBy ?? "pc"));
         _showingSort = false;
@@ -206,8 +206,8 @@ public partial class QuizResultsWindow : Window
     void Remove_Click(object sender, RoutedEventArgs e)
     {
         if (_stopped || (sender as FrameworkElement)?.Tag is not QuizRow row || !row.CanRemove) return;
-        var what = row.Answers.Count > 0 || row.Submitted ? "\n(ستُحذف إجاباته أيضاً)" : "";
-        if (!Dialogs.Confirm($"حذف «{row.Pc.PcLabel}» من الاختبار؟{what}")) return;
+        var what = row.Answers.Count > 0 || row.Submitted ? L.T("\n(ستُحذف إجاباته أيضاً)") : "";
+        if (!Dialogs.Confirm(L.T("حذف «{0}» من الاختبار؟{1}", row.Pc.PcLabel, what))) return;
         _ctl.RemoveOfflineFromQuiz(new[] { row });
         UpdateSummary();
     }
@@ -218,8 +218,8 @@ public partial class QuizResultsWindow : Window
         var offline = _session.Rows.Where(r => r.CanRemove).ToList();
         if (offline.Count == 0) return;
         var answered = offline.Count(r => r.Answers.Count > 0 || r.Submitted);
-        var what = answered > 0 ? $"\n({answered} منها فيها إجابات وستُحذف أيضاً)" : "";
-        if (!Dialogs.Confirm($"حذف {offline.Count} حاسوب غير متصل من الاختبار؟{what}")) return;
+        var what = answered > 0 ? L.T("\n({0} منها فيها إجابات وستُحذف أيضاً)", answered) : "";
+        if (!Dialogs.Confirm(L.T("حذف {0} حاسوب غير متصل من الاختبار؟{1}", offline.Count, what))) return;
         _ctl.RemoveOfflineFromQuiz(offline);
         UpdateSummary();
     }
@@ -232,23 +232,23 @@ public partial class QuizResultsWindow : Window
         AddFiveButton.IsEnabled = AddTimeButton.IsEnabled = !_stopped && !_session.Waiting;
         if (_session.Waiting && !_stopped)
         {
-            TimeLeft.Text = "بانتظار البدء" + (_session.Quiz.DurationMinutes > 0 ? $" — المدة {_session.Quiz.DurationMinutes} دقيقة" : "");
+            TimeLeft.Text = L.T("بانتظار البدء") + (_session.Quiz.DurationMinutes > 0 ? L.T(" — المدة {0} دقيقة", _session.Quiz.DurationMinutes) : "");
             TimeLeft.FontSize = 13;
             TimeBox.Background = TimeNormal;
             return;
         }
         if (_session.SecondsLeft is not { } left)
         {
-            TimeLeft.Text = "بدون وقت محدد";
+            TimeLeft.Text = L.T("بدون وقت محدد");
             TimeLeft.FontSize = 13;
             TimeBox.Background = TimeNormal;
-            AddTimeButton.Content = "تحديد وقت...";
+            AddTimeButton.Content = L.T("تحديد وقت...");
             return;
         }
         TimeLeft.FontSize = 17;
-        TimeLeft.Text = left > 0 ? "الوقت المتبقي " + Clock(left) : "انتهى الوقت";
+        TimeLeft.Text = left > 0 ? L.T("الوقت المتبقي ") + Clock(left) : L.T("انتهى الوقت");
         TimeBox.Background = left <= 60 ? TimeLow : TimeNormal;
-        AddTimeButton.Content = "إضافة وقت...";
+        AddTimeButton.Content = L.T("إضافة وقت...");
     }
 
     /// <summary>"mm:ss" or "h:mm:ss" (digits joined by ":" keep their order in right-to-left text).</summary>
@@ -262,12 +262,12 @@ public partial class QuizResultsWindow : Window
 
     async void AddTime_Click(object sender, RoutedEventArgs e)
     {
-        var label = _session.EndsAt is null ? "مدة الاختبار من الآن (بالدقائق):" : "عدد الدقائق التي تضاف لكل التلاميذ:";
-        var text = Dialogs.Ask(this, "وقت الاختبار", label, "5");
+        var label = _session.EndsAt is null ? L.T("مدة الاختبار من الآن (بالدقائق):") : L.T("عدد الدقائق التي تضاف لكل التلاميذ:");
+        var text = Dialogs.Ask(this, L.T("وقت الاختبار"), label, "5");
         if (text is null) return;
         if (!int.TryParse(text.Trim(), out int minutes) || minutes < 1 || minutes > QuizSession.MaxMinutes)
         {
-            Dialogs.Warn($"اكتب عدداً من 1 إلى {QuizSession.MaxMinutes}.");
+            Dialogs.Warn(L.T("اكتب عدداً من 1 إلى {0}.", QuizSession.MaxMinutes));
             return;
         }
         await AddTimeAsync(minutes);
@@ -285,7 +285,7 @@ public partial class QuizResultsWindow : Window
         if (_stopped || (sender as FrameworkElement)?.Tag is not QuizRow row) return;
         if (!row.Pc.Online)
         {
-            Dialogs.Warn("هذا الحاسوب غير متصل؛ سيستلم الاختبار تلقائياً عند اتصاله.");
+            Dialogs.Warn(L.T("هذا الحاسوب غير متصل؛ سيستلم الاختبار تلقائياً عند اتصاله."));
             return;
         }
         await _ctl.ResendQuizAsync(row, reset: false);
@@ -294,7 +294,7 @@ public partial class QuizResultsWindow : Window
     async void Reset_Click(object sender, RoutedEventArgs e)
     {
         if (_stopped || (sender as FrameworkElement)?.Tag is not QuizRow row) return;
-        if (!Dialogs.Confirm($"مسح اسم وإجابات «{row.Pc.PcLabel}» وإعادة الاختبار من البداية؟")) return;
+        if (!Dialogs.Confirm(L.T("مسح اسم وإجابات «{0}» وإعادة الاختبار من البداية؟", row.Pc.PcLabel))) return;
         await _ctl.ResendQuizAsync(row, reset: true);
     }
 
@@ -336,7 +336,7 @@ public partial class QuizResultsWindow : Window
         }
         catch (Exception ex)
         {
-            Dialogs.Warn("تعذر فتح مجلد التقرير: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر فتح مجلد التقرير: ") + ex.Message);
         }
     }
 
@@ -355,7 +355,7 @@ public partial class QuizResultsWindow : Window
         }
         catch (Exception ex)
         {
-            Dialogs.Warn("تعذر الحفظ: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر الحفظ: ") + ex.Message);
         }
     }
 
@@ -383,33 +383,33 @@ public partial class QuizResultsWindow : Window
         var ready = _session.Rows.Where(r => r.Name is not null && (r.Submitted || over)).ToList();
         if (ready.Count == 0)
         {
-            Dialogs.Info("لم يُنهِ أي تلميذ الاختبار بعد.");
+            Dialogs.Info(L.T("لم يُنهِ أي تلميذ الاختبار بعد."));
             return;
         }
         var online = ready.Where(r => r.Pc.Online).ToList();
         if (online.Count == 0)
         {
-            Dialogs.Warn("حواسيب التلاميذ الذين أنهوا الاختبار غير متصلة الآن.");
+            Dialogs.Warn(L.T("حواسيب التلاميذ الذين أنهوا الاختبار غير متصلة الآن."));
             return;
         }
         var old = online.Where(r => !Version.TryParse(r.Pc.Version ?? "", out var v) || v < QuizReviewPayload.Since).ToList();
         int answering = over ? 0 : _session.Rows.Count(r => !r.Submitted && r.Pc.Online);
-        var text = $"إرسال التصحيح إلى {online.Count} تلميذ؟\nيرى كل تلميذ على شاشته إجاباته (الصحيحة والخاطئة) والإجابات الصحيحة ونقاطه.\n" +
-                   $"تُغلق الصفحة وحدها بعد {TeacherController.CorrectionMinutes} دقائق، أو عند إرسال اختبار جديد، أو بزر «إغلاق التصحيح».";
+        var text = L.T("إرسال التصحيح إلى {0} تلميذ؟\nيرى كل تلميذ على شاشته إجاباته (الصحيحة والخاطئة) والإجابات الصحيحة ونقاطه.\n", online.Count) +
+                   L.T("تُغلق الصفحة وحدها بعد {0} دقائق، أو عند إرسال اختبار جديد، أو بزر «إغلاق التصحيح».", TeacherController.CorrectionMinutes);
         if (answering > 0)
-            text += $"\n\nتنبيه: {answering} تلميذ لم يُنهِ الاختبار بعد، وقد يرى التصحيح على شاشة زميله. الأفضل الإرسال بعد «إنهاء الاختبار».";
-        if (ready.Count > online.Count) text += $"\n\n{ready.Count - online.Count} حاسوب غير متصل: لن يصله التصحيح.";
+            text += L.T("\n\nتنبيه: {0} تلميذ لم يُنهِ الاختبار بعد، وقد يرى التصحيح على شاشة زميله. الأفضل الإرسال بعد «إنهاء الاختبار».", answering);
+        if (ready.Count > online.Count) text += L.T("\n\n{0} حاسوب غير متصل: لن يصله التصحيح.", ready.Count - online.Count);
         if (old.Count > 0)
-            text += $"\n\n{old.Count} حاسوب ببرنامج تلميذ أقدم من {QuizReviewPayload.Since} لا يعرض التصحيح ({string.Join("، ", old.Take(4).Select(r => r.Pc.PcLabel))}{(old.Count > 4 ? "…" : "")}): حدّثه أولاً.";
+            text += L.T("\n\n{0} حاسوب ببرنامج تلميذ أقدم من {1} لا يعرض التصحيح ({2}{3}): حدّثه أولاً.", old.Count, QuizReviewPayload.Since, string.Join(L.T("، "), old.Take(4).Select(r => r.Pc.PcLabel)), (old.Count > 4 ? "…" : ""));
         if (!Dialogs.Confirm(text)) return;
         CorrectionButton.IsEnabled = false;
         var label = CorrectionButton.Content;
-        CorrectionButton.Content = "جارٍ إرسال التصحيح...";
+        CorrectionButton.Content = L.T("جارٍ إرسال التصحيح...");
         try
         {
             int sent = await _ctl.SendCorrectionAsync(_session, online.Except(old).ToList());
             if (sent > 0) CloseCorrectionButton.Visibility = Visibility.Visible;
-            if (sent < online.Count - old.Count) Dialogs.Warn($"وصل التصحيح إلى {sent} من {online.Count - old.Count} حاسوب.");
+            if (sent < online.Count - old.Count) Dialogs.Warn(L.T("وصل التصحيح إلى {0} من {1} حاسوب.", sent, online.Count - old.Count));
         }
         finally
         {
@@ -429,18 +429,18 @@ public partial class QuizResultsWindow : Window
     {
         if (_stopped) return;
         var offline = _session.Rows.Count(r => !r.Submitted && !r.Pc.Online);
-        var note = offline == 0 ? "" : $"\n\n{offline} حاسوب غير متصل الآن: ما أجاب عنه التلميذ يُضاف إلى النتائج والتقرير عند عودة الاتصال (خلال ساعتين).";
-        if (!Dialogs.Confirm("إنهاء الاختبار وإغلاقه عند كل التلاميذ؟\n(يمكنك حفظ النتائج بعد ذلك)" + note)) return;
+        var note = offline == 0 ? "" : L.T("\n\n{0} حاسوب غير متصل الآن: ما أجاب عنه التلميذ يُضاف إلى النتائج والتقرير عند عودة الاتصال (خلال ساعتين).", offline);
+        if (!Dialogs.Confirm(L.T("إنهاء الاختبار وإغلاقه عند كل التلاميذ؟\n(يمكنك حفظ النتائج بعد ذلك)") + note)) return;
         bool? discard = null;
         if (_session.EndedEarly && _session.AnyHandedIn)
         {
             // Nobody handed in: discarded without asking. Someone did within two minutes: rare, the teacher decides.
-            discard = Dialogs.Confirm($"بدأ الاختبار منذ أقل من {QuizSession.MistakeTime.TotalMinutes:0} دقيقة.\n\n" +
-                                      "هل بدأته بالخطأ (اختبار أو نوع أو قسم خطأ)؟\nنعم: حذف هذه الجلسة وتقريرها (إلى سلة المهملات)\nلا: الاحتفاظ بها");
+            discard = Dialogs.Confirm(L.T("بدأ الاختبار منذ أقل من {0:0} دقيقة.\n\n", QuizSession.MistakeTime.TotalMinutes) +
+                                      L.T("هل بدأته بالخطأ (اختبار أو نوع أو قسم خطأ)؟\nنعم: حذف هذه الجلسة وتقريرها (إلى سلة المهملات)\nلا: الاحتفاظ بها"));
         }
         if (await StopAsync(discard))
         {
-            Dialogs.Info("حُذفت هذه الجلسة القصيرة وتقريرها (في سلة المهملات): لن يستلم أي تلميذ تقريراً فارغاً منها.");
+            Dialogs.Info(L.T("حُذفت هذه الجلسة القصيرة وتقريرها (في سلة المهملات): لن يستلم أي تلميذ تقريراً فارغاً منها."));
             Close();
         }
     }
@@ -464,7 +464,7 @@ public partial class QuizResultsWindow : Window
         if (!_stopped && _ctl.Quiz == _session)
         {
             // Closing the window does not have to end the quiz: the "Quiz" button reopens it.
-            var answer = Dialogs.YesNoCancel("هل تريد إنهاء الاختبار عند التلاميذ؟\n\nنعم: إنهاء الاختبار\nلا: إغلاق هذه النافذة فقط (يستمر الاختبار، زر «اختبار» يعيد فتحها)");
+            var answer = Dialogs.YesNoCancel(L.T("هل تريد إنهاء الاختبار عند التلاميذ؟\n\nنعم: إنهاء الاختبار\nلا: إغلاق هذه النافذة فقط (يستمر الاختبار، زر «اختبار» يعيد فتحها)"));
             if (answer == MessageBoxResult.Cancel)
             {
                 e.Cancel = true;

@@ -35,7 +35,7 @@ sealed class PointerOverlay : Window
 
     public PointerOverlay()
     {
-        Title = AppInfo.Name;
+        Title = L.AppName;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -61,7 +61,7 @@ sealed class PointerOverlay : Window
             Background = new SolidColorBrush(Color.FromArgb(0xD0, 0x1E, 0x5A, 0xA8)),
             CornerRadius = new CornerRadius(0, 0, 6, 0),
             Padding = new Thickness(10, 5, 10, 5),
-            FlowDirection = FlowDirection.RightToLeft,
+            FlowDirection = L.Flow,
             Child = new StackPanel
             {
                 Orientation = Orientation.Horizontal,

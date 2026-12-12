@@ -1,3 +1,4 @@
+using TeacherHelper.Shared;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
@@ -43,7 +44,7 @@ sealed class NetTestRow : ObservableObject
     /// <summary>2 good, 1 medium, 0 bad, -1 not tested.</summary>
     public int Level { get => _level; private set { if (Set(ref _level, value)) Raise(nameof(LevelText), nameof(LevelBrush)); } }
 
-    public string LevelText => Level switch { 2 => "جيد", 1 => "متوسط", 0 => "ضعيف", _ => "" };
+    public string LevelText => Level switch { 2 => L.T("جيد"), 1 => L.T("متوسط"), 0 => L.T("ضعيف"), _ => "" };
 
     public Brush LevelBrush => Level switch { 2 => Good, 1 => Medium, _ => Bad };
 
@@ -91,9 +92,9 @@ sealed class NetworkTestWindow : Window
     readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
     readonly ProgressBar _progress = new() { Height = 6, Margin = new Thickness(0, 8, 0, 8), Visibility = Visibility.Hidden };
     readonly List<Button> _runButtons = new();
-    readonly Button _stop = new() { Content = "إيقاف", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
+    readonly Button _stop = new() { Content = L.T("إيقاف"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
     readonly TextBlock _suggestion = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-    readonly Button _apply = new() { Content = "تطبيق الإعدادات المقترحة", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(12, 0, 0, 0),
+    readonly Button _apply = new() { Content = L.T("تطبيق الإعدادات المقترحة"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(12, 0, 0, 0),
         VerticalAlignment = VerticalAlignment.Center };
     readonly Border _suggestionBox = new()
     {
@@ -108,13 +109,13 @@ sealed class NetworkTestWindow : Window
     {
         _ctl = ctl;
         _tester = new NetworkTester(ctl);
-        Title = "اختبار الشبكة";
+        Title = L.T("اختبار الشبكة");
         Owner = owner;
         var area = SystemParameters.WorkArea;
         Width = Math.Min(980, area.Width - 40);
         Height = Math.Min(720, area.Height - 40);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         ShowInTaskbar = false;
         FontFamily = new FontFamily("Segoe UI, Tahoma");
         FontSize = 13;
@@ -123,14 +124,14 @@ sealed class NetworkTestWindow : Window
         _grid.ItemsSource = _rows;
 
         var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        buttons.Children.Add(RunButton("اختبار 1: البث المتعدد (كل الحواسيب معاً)", multicast: true, tcp: false, together: false));
-        buttons.Children.Add(RunButton("اختبار 2: كل حاسوب على حدة", multicast: false, tcp: true, together: false));
-        buttons.Children.Add(RunButton("اختبار 3: الإرسال إلى الكل معاً (فردي)", multicast: false, tcp: false, together: true));
-        buttons.Children.Add(RunButton("كل الاختبارات", multicast: true, tcp: true, together: true));
+        buttons.Children.Add(RunButton(L.T("اختبار 1: البث المتعدد (كل الحواسيب معاً)"), multicast: true, tcp: false, together: false));
+        buttons.Children.Add(RunButton(L.T("اختبار 2: كل حاسوب على حدة"), multicast: false, tcp: true, together: false));
+        buttons.Children.Add(RunButton(L.T("اختبار 3: الإرسال إلى الكل معاً (فردي)"), multicast: false, tcp: false, together: true));
+        buttons.Children.Add(RunButton(L.T("كل الاختبارات"), multicast: true, tcp: true, together: true));
         _stop.Click += (_, _) => _cts?.Cancel();
         buttons.Children.Add(_stop);
-        var copy = new Button { Content = "نسخ النتائج", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0),
-            ToolTip = "نسخ الجدول (للصقه في Excel)" };
+        var copy = new Button { Content = L.T("نسخ النتائج"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0),
+            ToolTip = L.T("نسخ الجدول (للصقه في Excel)") };
         copy.Click += (_, _) => CopyResults();
         buttons.Children.Add(copy);
 
@@ -138,20 +139,16 @@ sealed class NetworkTestWindow : Window
         {
             Children =
             {
-                Hint("اختبار 1: يرسل حاسوبك بثاً متعدداً (Multicast) واحداً بأقصى سرعة لمدة " + NetworkTester.Seconds + " ثوانٍ، ويقيس كل حاسوب ما يصله منه. " +
-                     "هذا ما يستطيع عرض شاشتك على القسم استعماله (يحتاج حتى 1.5 ميغابت/ث). أقصى ما يقيسه: " + NetworkTester.MulticastKbps / 1000 + " ميغابت/ث."),
-                Hint("اختبار 2: حاسوب بعد حاسوب: زمن الاستجابة، ثم التنزيل (من حاسوبك إليه) والرفع (منه إلى حاسوبك، تحتاجه مشاهدة شاشته: حتى 2.5 ميغابت/ث)، " +
-                     NetworkTester.Seconds + " ثوانٍ لكل اتجاه."),
-                Hint("اختبار 3: يرسل حاسوبك إلى كل الحواسيب في نفس الوقت، نسخة لكل حاسوب (كما في عرض الشاشة الفردي أو إرسال ملف للقسم)، " +
-                     "ويقيس ما يصل إلى كل حاسوب والمجموع. هو الذي يحدد جودة عرض الشاشة حين يكون البث المتعدد معطّلاً."),
-                Hint("الاختبار يشغل الشبكة: أوقف عرض الشاشة ومشاهدة التلاميذ وإرسال الملفات قبل البدء لنتائج أدق."),
+                Hint(L.T("اختبار 1: يرسل حاسوبك بثاً متعدداً (Multicast) واحداً بأقصى سرعة لمدة ") + NetworkTester.Seconds + L.T(" ثوانٍ، ويقيس كل حاسوب ما يصله منه. هذا ما يستطيع عرض شاشتك على القسم استعماله (يحتاج حتى 1.5 ميغابت/ث). أقصى ما يقيسه: ") + NetworkTester.MulticastKbps / 1000 + L.T(" ميغابت/ث.")),
+                Hint(L.T("اختبار 2: حاسوب بعد حاسوب: زمن الاستجابة، ثم التنزيل (من حاسوبك إليه) والرفع (منه إلى حاسوبك، تحتاجه مشاهدة شاشته: حتى 2.5 ميغابت/ث)، ") +
+                     NetworkTester.Seconds + L.T(" ثوانٍ لكل اتجاه.")),
+                Hint(L.T("اختبار 3: يرسل حاسوبك إلى كل الحواسيب في نفس الوقت، نسخة لكل حاسوب (كما في عرض الشاشة الفردي أو إرسال ملف للقسم)، ويقيس ما يصل إلى كل حاسوب والمجموع. هو الذي يحدد جودة عرض الشاشة حين يكون البث المتعدد معطّلاً.")),
+                Hint(L.T("الاختبار يشغل الشبكة: أوقف عرض الشاشة ومشاهدة التلاميذ وإرسال الملفات قبل البدء لنتائج أدق.")),
                 buttons,
                 _progress,
             },
         };
-        var legend = Hint("الترتيب: من أفضل اتصال إلى أضعفه، وأضعف قياس هو الذي يحدد التقييم (Mbps = ميغابت/ث). " +
-                          "جيد: بث متعدد 3 فأكثر، تنزيل 10 فأكثر، رفع 5 فأكثر، استجابة 20 ms فأقل. " +
-                          "ضعيف: بث متعدد أقل من 1.5، تنزيل أقل من 3، رفع أقل من 2.5، استجابة أكثر من 100 ms. انقر عنوان عمود للترتيب حسبه.");
+        var legend = Hint(L.T("الترتيب: من أفضل اتصال إلى أضعفه، وأضعف قياس هو الذي يحدد التقييم (Mbps = ميغابت/ث). جيد: بث متعدد 3 فأكثر، تنزيل 10 فأكثر، رفع 5 فأكثر، استجابة 20 ms فأقل. ضعيف: بث متعدد أقل من 1.5، تنزيل أقل من 3، رفع أقل من 2.5، استجابة أكثر من 100 ms. انقر عنوان عمود للترتيب حسبه."));
         var suggestionRow = new DockPanel();
         DockPanel.SetDock(_apply, Dock.Right);
         suggestionRow.Children.Add(_apply);
@@ -174,7 +171,7 @@ sealed class NetworkTestWindow : Window
         Content = root;
 
         RefreshRows();
-        _status.Text = _rows.Count == 0 ? "لا يوجد حاسوب تلميذ متصل." : $"{_rows.Count} حاسوب متصل. اختر اختباراً.";
+        _status.Text = _rows.Count == 0 ? L.T("لا يوجد حاسوب تلميذ متصل.") : L.T("{0} حاسوب متصل. اختر اختباراً.", _rows.Count);
         Closed += (_, _) =>
         {
             _cts?.Cancel();
@@ -196,27 +193,27 @@ sealed class NetworkTestWindow : Window
 
     void BuildColumns()
     {
-        _grid.Columns.Add(Column("الترتيب", nameof(NetTestRow.Rank), "#", 50));
-        _grid.Columns.Add(Column("الحاسوب", nameof(NetTestRow.Name), null, 130));
-        var ip = Column("عنوان IP", nameof(NetTestRow.Ip), null, 110);
+        _grid.Columns.Add(Column(L.T("الترتيب"), nameof(NetTestRow.Rank), "#", 50));
+        _grid.Columns.Add(Column(L.T("الحاسوب"), nameof(NetTestRow.Name), null, 130));
+        var ip = Column(L.T("عنوان IP"), nameof(NetTestRow.Ip), null, 110);
         ip.SortMemberPath = nameof(NetTestRow.IpKey);
         _grid.Columns.Add(ip);
-        _grid.Columns.Add(Column("بث متعدد Mbps", nameof(NetTestRow.MulticastMbps), "0.0", 105));
-        _grid.Columns.Add(Column("وصل منه", nameof(NetTestRow.ReceivedPercent), "0'%'", 60));
-        _grid.Columns.Add(Column("معاً Mbps", nameof(NetTestRow.TogetherMbps), "0.0", 80));
-        _grid.Columns.Add(Column("تنزيل Mbps", nameof(NetTestRow.DownMbps), "0.0", 90));
-        _grid.Columns.Add(Column("رفع Mbps", nameof(NetTestRow.UpMbps), "0.0", 85));
-        _grid.Columns.Add(Column("استجابة ms", nameof(NetTestRow.PingMs), "0.#", 85));
+        _grid.Columns.Add(Column(L.T("بث متعدد Mbps"), nameof(NetTestRow.MulticastMbps), "0.0", 105));
+        _grid.Columns.Add(Column(L.T("وصل منه"), nameof(NetTestRow.ReceivedPercent), "0'%'", 60));
+        _grid.Columns.Add(Column(L.T("معاً Mbps"), nameof(NetTestRow.TogetherMbps), "0.0", 80));
+        _grid.Columns.Add(Column(L.T("تنزيل Mbps"), nameof(NetTestRow.DownMbps), "0.0", 90));
+        _grid.Columns.Add(Column(L.T("رفع Mbps"), nameof(NetTestRow.UpMbps), "0.0", 85));
+        _grid.Columns.Add(Column(L.T("استجابة ms"), nameof(NetTestRow.PingMs), "0.#", 85));
 
         var levelStyle = new Style(typeof(TextBlock));
         levelStyle.Setters.Add(new Setter(TextBlock.ForegroundProperty, new Binding(nameof(NetTestRow.LevelBrush))));
         levelStyle.Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.Bold));
         _grid.Columns.Add(new DataGridTextColumn
         {
-            Header = "التقييم", Binding = new Binding(nameof(NetTestRow.LevelText)), SortMemberPath = nameof(NetTestRow.Level),
-            ElementStyle = levelStyle, Width = 60,
+            Header = L.T("التقييم"), Binding = new Binding(nameof(NetTestRow.LevelText)), SortMemberPath = nameof(NetTestRow.Level),
+            ElementStyle = levelStyle, Width = DataGridLength.SizeToHeader, MinWidth = 60,
         });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "ملاحظة", Binding = new Binding(nameof(NetTestRow.Note)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 120 });
+        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("ملاحظة"), Binding = new Binding(nameof(NetTestRow.Note)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 120 });
     }
 
     static DataGridTextColumn Column(string header, string path, string? format, double width)
@@ -229,7 +226,8 @@ sealed class NetworkTestWindow : Window
         {
             Header = header,
             Binding = new Binding(path) { StringFormat = format, ConverterCulture = CultureInfo.InvariantCulture },
-            Width = width,
+            // At least the Arabic layout's width; wider when the header is longer (French, Russian).
+            Width = DataGridLength.SizeToHeader, MinWidth = width,
             ElementStyle = style,
         };
     }
@@ -248,11 +246,11 @@ sealed class NetworkTestWindow : Window
         var rows = _rows.Where(r => r.Item.Online && r.Item.Session is not null).ToList();
         if (rows.Count == 0)
         {
-            _status.Text = "لا يوجد حاسوب تلميذ متصل.";
+            _status.Text = L.T("لا يوجد حاسوب تلميذ متصل.");
             return;
         }
         if ((_ctl.IsSharing || _ctl.IsWatching) &&
-            !Dialogs.Confirm("عرض الشاشة أو مشاهدة تلميذ يعمل الآن: سيشغل جزءاً من الشبكة والنتائج ستكون أقل من الحقيقة.\n\nهل تريد المتابعة؟"))
+            !Dialogs.Confirm(L.T("عرض الشاشة أو مشاهدة تلميذ يعمل الآن: سيشغل جزءاً من الشبكة والنتائج ستكون أقل من الحقيقة.\n\nهل تريد المتابعة؟")))
             return;
 
         _cts = new CancellationTokenSource();
@@ -266,12 +264,12 @@ sealed class NetworkTestWindow : Window
             if (multicast)
             {
                 foreach (var r in rows) r.MulticastMbps = r.ReceivedPercent = null;
-                _status.Text = $"اختبار 1: بث متعدد إلى {rows.Count} حاسوب...";
+                _status.Text = L.T("اختبار 1: بث متعدد إلى {0} حاسوب...", rows.Count);
                 var results = await _tester.MulticastAsync(rows.Select(r => r.Item).ToList(), ct);
                 foreach (var r in rows)
                 {
                     results.TryGetValue(r.Item, out var res);
-                    r.Note = res is null ? "لم يُجب (حدّث برنامج التلميذ؟)" : res.Ok ? null : res.Error;
+                    r.Note = res is null ? L.T("لم يُجب (حدّث برنامج التلميذ؟)") : res.Ok ? null : res.Error;
                     if (res is { Ok: true })
                     {
                         r.MulticastMbps = res.Bytes * 8.0 / Math.Max(res.Millis, NetworkTester.Seconds * 100) / 1000;
@@ -294,7 +292,7 @@ sealed class NetworkTestWindow : Window
                 {
                     ct.ThrowIfCancellationRequested();
                     i++;
-                    _status.Text = $"اختبار 2: {r.Name} ({r.Ip}) — {i} من {rows.Count}...";
+                    _status.Text = L.T("اختبار 2: {0} ({1}) — {2} من {3}...", r.Name, r.Ip, i, rows.Count);
                     _grid.ScrollIntoView(r);
                     r.DownMbps = r.UpMbps = r.PingMs = null;
                     var res = await _tester.TcpAsync(r.Item, ct);
@@ -312,7 +310,7 @@ sealed class NetworkTestWindow : Window
             {
                 ct.ThrowIfCancellationRequested();
                 foreach (var r in rows) r.TogetherMbps = null;
-                _status.Text = $"اختبار 3: إرسال إلى {rows.Count} حاسوب في نفس الوقت...";
+                _status.Text = L.T("اختبار 3: إرسال إلى {0} حاسوب في نفس الوقت...", rows.Count);
                 var results = await _tester.TcpAllAsync(rows.Select(r => r.Item).ToList(), ct);
                 foreach (var r in rows)
                 {
@@ -324,26 +322,26 @@ sealed class NetworkTestWindow : Window
                 }
                 var got = rows.Where(r => r.TogetherMbps > 0).Select(r => r.TogetherMbps!.Value).ToList();
                 if (got.Count > 0)
-                    totalText = $"اختبار 3: المجموع {got.Sum():0.0} ميغابت/ث إلى {got.Count} حاسوب معاً " +
-                                $"(لكل حاسوب من {got.Min():0.0} إلى {got.Max():0.0}، المتوسط {got.Average():0.0}).";
+                    totalText = L.T("اختبار 3: المجموع {0:0.0} ميغابت/ث إلى {1} حاسوب معاً ", got.Sum(), got.Count) +
+                                L.T("(لكل حاسوب من {0:0.0} إلى {1:0.0}، المتوسط {2:0.0}).", got.Min(), got.Max(), got.Average());
                 _progress.Value++;
                 Rank();
             }
 
             var weak = _rows.Count(r => r.Level == 0);
-            _status.Text = (weak == 0 ? "انتهى الاختبار. لا يوجد اتصال ضعيف." : $"انتهى الاختبار. {weak} حاسوب باتصال ضعيف (في أسفل القائمة).")
+            _status.Text = (weak == 0 ? L.T("انتهى الاختبار. لا يوجد اتصال ضعيف.") : L.T("انتهى الاختبار. {0} حاسوب باتصال ضعيف (في أسفل القائمة).", weak))
                            + (totalText is null ? "" : "\n" + totalText);
             ShowSuggestion();
-            _ctl.Activity = "انتهى اختبار الشبكة";
+            _ctl.Activity = L.T("انتهى اختبار الشبكة");
         }
         catch (OperationCanceledException)
         {
-            _status.Text = "أُوقف الاختبار.";
+            _status.Text = L.T("أُوقف الاختبار.");
         }
         catch (Exception ex)
         {
             TeacherHelper.Shared.Log.Error("Network test failed", ex);
-            _status.Text = "فشل الاختبار: " + ex.Message;
+            _status.Text = L.T("فشل الاختبار: ") + ex.Message;
         }
         finally
         {
@@ -361,8 +359,8 @@ sealed class NetworkTestWindow : Window
             return;
         }
         var changes = _suggested.Differences(_ctl.Settings);
-        _suggestion.Text = "الإعدادات المقترحة لعرض الشاشة: " + _suggested.Reason +
-                           (changes is null ? "\nإعداداتك الحالية مطابقة لها." : "\nسيتغير: " + changes + ".");
+        _suggestion.Text = L.T("الإعدادات المقترحة لعرض الشاشة: ") + _suggested.Reason +
+                           (changes is null ? L.T("\nإعداداتك الحالية مطابقة لها.") : L.T("\nسيتغير: ") + changes + ".");
         _apply.IsEnabled = changes is not null;
         _suggestionBox.Visibility = Visibility.Visible;
     }
@@ -371,9 +369,9 @@ sealed class NetworkTestWindow : Window
     {
         if (_suggested is null) return;
         _suggested.ApplyTo(_ctl.Settings);
-        _ctl.Activity = "طُبّقت إعدادات عرض الشاشة المقترحة من اختبار الشبكة";
+        _ctl.Activity = L.T("طُبّقت إعدادات عرض الشاشة المقترحة من اختبار الشبكة");
         ShowSuggestion();
-        if (_ctl.IsSharing) _suggestion.Text += "\nتُطبَّق عند العرض التالي.";
+        if (_ctl.IsSharing) _suggestion.Text += L.T("\nتُطبَّق عند العرض التالي.");
     }
 
     void SetRunning(bool running)
@@ -406,17 +404,17 @@ sealed class NetworkTestWindow : Window
     void CopyResults()
     {
         static string N(double? v, string f) => v?.ToString(f, CultureInfo.InvariantCulture) ?? "";
-        var lines = new List<string> { "الترتيب\tالحاسوب\tIP\tالبث المتعدد (Mbps)\tوصل %\tالكل معاً (Mbps)\tالتنزيل (Mbps)\tالرفع (Mbps)\tالاستجابة (ms)\tالتقييم\tملاحظة" };
+        var lines = new List<string> { L.T("الترتيب\tالحاسوب\tIP\tالبث المتعدد (Mbps)\tوصل %\tالكل معاً (Mbps)\tالتنزيل (Mbps)\tالرفع (Mbps)\tالاستجابة (ms)\tالتقييم\tملاحظة") };
         lines.AddRange(_rows.Select(r => string.Join("\t", r.Rank > 0 ? r.Rank.ToString(CultureInfo.InvariantCulture) : "", r.Name, r.Ip,
             N(r.MulticastMbps, "0.0"), N(r.ReceivedPercent, "0"), N(r.TogetherMbps, "0.0"), N(r.DownMbps, "0.0"), N(r.UpMbps, "0.0"), N(r.PingMs, "0.#"), r.LevelText, r.Note ?? "")));
         try
         {
             ClipboardText.Set(string.Join("\r\n", lines));
-            _status.Text = "نُسخت النتائج: الصقها في Excel.";
+            _status.Text = L.T("نُسخت النتائج: الصقها في Excel.");
         }
         catch (Exception ex)
         {
-            _status.Text = "تعذر النسخ: " + ex.Message;
+            _status.Text = L.T("تعذر النسخ: ") + ex.Message;
         }
     }
 }

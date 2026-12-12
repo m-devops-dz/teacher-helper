@@ -49,8 +49,10 @@
                             <StackPanel HorizontalAlignment="Center">
                                 <local:IconView Data="{TemplateBinding Icon}" Brush="{TemplateBinding GlyphBrush}"
                                                 Width="34" Height="34" HorizontalAlignment="Center" />
-                                <ContentPresenter HorizontalAlignment="Center" Margin="0,6,0,0"
-                                                  TextElement.FontSize="13" TextElement.Foreground="{TemplateBinding Foreground}" />
+                                <!-- Long captions (French, Russian) take two lines instead of widening the toolbar -->
+                                <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                                           HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="104"
+                                           Margin="0,6,0,0" FontSize="13" Foreground="{TemplateBinding Foreground}" />
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>

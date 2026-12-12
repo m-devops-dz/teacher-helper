@@ -18,7 +18,7 @@ namespace TeacherHelper.Student;
 /// </summary>
 sealed class ReplayPlayer
 {
-    const string Title = "إعادة مشاهدة العرض";
+    static string Title => L.T("إعادة مشاهدة العرض");
     const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101;
 
     readonly ShareRecorder _recording;

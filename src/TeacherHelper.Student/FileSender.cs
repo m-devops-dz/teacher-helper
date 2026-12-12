@@ -47,16 +47,16 @@ sealed class FileSender
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
             if (Directory.Exists(raw))
-                return $"«{Path.GetFileName(raw.TrimEnd('\\', '/'))}» مجلد: اضغطه أولاً في ملف ZIP ثم أرسل الملف.";
+                return L.T("«{0}» مجلد: اضغطه أولاً في ملف ZIP ثم أرسل الملف.", Path.GetFileName(raw.TrimEnd('\\', '/')));
             if (File.Exists(raw) && !paths.Contains(raw, StringComparer.OrdinalIgnoreCase))
                 paths.Add(raw);
         }
         if (paths.Count == 0)
-            return "لم يُعثر على ملفات صالحة للإرسال.";
+            return L.T("لم يُعثر على ملفات صالحة للإرسال.");
 
         var teacher = _link.TeacherAddress;
         if (!_link.IsConnected || teacher is null)
-            return "غير متصل بالأستاذ حالياً — تأكد من الاتصال ثم أعد المحاولة.";
+            return L.T("غير متصل بالأستاذ حالياً — تأكد من الاتصال ثم أعد المحاولة.");
 
         var id = Crypto.NewNonce();
         var item = new PendingUpload
@@ -81,7 +81,7 @@ sealed class FileSender
                 item.Meta = meta;
                 if (!_link.IsConnected)
                 {
-                    Fail(item, "انقطع الاتصال بالأستاذ.");
+                    Fail(item, L.T("انقطع الاتصال بالأستاذ."));
                     return;
                 }
                 _link.Send(MsgType.StudentFileSend, new StudentFileSendPayload { Id = id, Files = meta });
@@ -91,7 +91,7 @@ sealed class FileSender
                     await Task.Delay(TimeSpan.FromSeconds(8), item.AckTimeout.Token).ConfigureAwait(false);
                     // Timed out waiting for Teacher's ack
                     if (_pending.TryRemove(id, out _))
-                        ShowError("لم يستجب برنامج الأستاذ لطلب الإرسال (تأكد من تحديث برنامج الأستاذ).");
+                        ShowError(L.T("لم يستجب برنامج الأستاذ لطلب الإرسال (تأكد من تحديث برنامج الأستاذ)."));
                 }
                 catch (OperationCanceledException)
                 {
@@ -101,7 +101,7 @@ sealed class FileSender
             catch (Exception ex)
             {
                 Log.Error("Preparing student file send failed", ex);
-                Fail(item, "تعذر تجهيز الملفات: " + ex.Message);
+                Fail(item, L.T("تعذر تجهيز الملفات: ") + ex.Message);
             }
         });
 
@@ -116,12 +116,12 @@ sealed class FileSender
         {
             _pending.TryRemove(ack.Id, out _);
             item.RejectedOrClosed = true;
-            ShowError(ack.Error ?? "رفض الأستاذ استقبال الملفات.");
+            ShowError(ack.Error ?? L.T("رفض الأستاذ استقبال الملفات."));
             return;
         }
 
         item.DoneSignal = new TaskCompletionSource<bool>();
-        _tray.ShowBalloon($"جارٍ إرسال {item.Paths.Count} ملف إلى الأستاذ...");
+        _tray.ShowBalloon(L.T("جارٍ إرسال {0} ملف إلى الأستاذ...", item.Paths.Count));
         _ = Task.Run(() => UploadAllAsync(item, ack));
     }
 
@@ -133,11 +133,11 @@ sealed class FileSender
         {
             _pending.TryRemove(done.Id, out _);
             item.RejectedOrClosed = true;
-            ShowError(done.Error ?? "فشل إرسال الملفات إلى الأستاذ.");
+            ShowError(done.Error ?? L.T("فشل إرسال الملفات إلى الأستاذ."));
         }
         else if (_pending.TryRemove(done.Id, out _))
         {
-            _tray.ShowBalloon($"✓ تم إرسال {done.SavedCount} ملف إلى الأستاذ");
+            _tray.ShowBalloon(L.T("✓ تم إرسال {0} ملف إلى الأستاذ", done.SavedCount));
         }
     }
 
@@ -156,13 +156,13 @@ sealed class FileSender
             {
                 var completed = await Task.WhenAny(item.DoneSignal.Task, Task.Delay(5000)).ConfigureAwait(false);
                 if (completed != item.DoneSignal.Task && _pending.TryRemove(item.Id, out _))
-                    _tray.ShowBalloon($"✓ تم إرسال {item.Paths.Count} ملف إلى الأستاذ");
+                    _tray.ShowBalloon(L.T("✓ تم إرسال {0} ملف إلى الأستاذ", item.Paths.Count));
             }
         }
         catch (Exception ex)
         {
             Log.Error($"Uploading student files {item.Id} failed", ex);
-            Fail(item, "فشل إرسال الملفات: " + ex.Message);
+            Fail(item, L.T("فشل إرسال الملفات: ") + ex.Message);
         }
     }
 
@@ -193,11 +193,11 @@ sealed class FileSender
         while (read < 8)
         {
             int n = await stream.ReadAsync(status, read, 8 - read).ConfigureAwait(false);
-            if (n == 0) throw new EndOfStreamException("انقطع الاتصال بالأستاذ");
+            if (n == 0) throw new EndOfStreamException(L.T("انقطع الاتصال بالأستاذ"));
             read += n;
         }
         if (BitConverter.ToInt64(status, 0) != 0)
-            throw new IOException("رفض الأستاذ حفظ الملف");
+            throw new IOException(L.T("رفض الأستاذ حفظ الملف"));
     }
 
     void Fail(PendingUpload item, string message)

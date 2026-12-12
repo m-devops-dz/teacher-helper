@@ -14,11 +14,14 @@
 #endif
 
 [Languages]
-#if FileExists(CompilerPath + "Languages\Arabic.isl")
+; Arabic first: the default when Windows speaks none of these. A setup run again (an update) keeps the language
+; picked the first time (UsePreviousLanguage, on by default).
 Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
-#else
+Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
-#endif
+Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+
+#include "messages.iss"
 
 [Code]
 const
@@ -107,7 +110,7 @@ begin
   Result := JsonValue(Json, 'AdminKey');
 end;
 
-procedure WriteClassJson(FileName, Password, TeacherHost: String);
+procedure WriteClassJson(FileName, Password, TeacherHost, Language: String);
 var
   Json: String;
   Lines: TArrayOfString;
@@ -115,6 +118,9 @@ begin
   Json := '{ "ClassPassword": "' + JsonEscape(Password) + '"';
   if Trim(TeacherHost) <> '' then
     Json := Json + ', "TeacherHost": "' + JsonEscape(Trim(TeacherHost)) + '"';
+  { The teacher's language (1.3.69+): the student setups take it from here, so the PCs speak it before connecting. }
+  if Language <> '' then
+    Json := Json + ', "Language": "' + Language + '"';
   Json := Json + ' }';
   SetArrayLength(Lines, 1);
   Lines[0] := Json;
@@ -128,7 +134,35 @@ var
 begin
   Dir := ExpandConstant('{commonappdata}\TeacherHelper');
   ForceDirectories(Dir);
-  WriteClassJson(Dir + '\' + ClassFileName, Password, TeacherHost);
+  WriteClassJson(Dir + '\' + ClassFileName, Password, TeacherHost, '');
+end;
+
+{ The language of a class.json, '' when it has none (written before 1.3.69). }
+function ReadClassLanguage(FileName: String): String;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  Json: String;
+begin
+  Result := '';
+  if not FileExists(FileName) then Exit;
+  if not LoadStringsFromFile(FileName, Lines) then Exit;
+  Json := '';
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    Json := Json + Lines[I];
+  Result := JsonValue(Json, 'Language');
+end;
+
+{ %ProgramData%\TeacherHelper\language.txt: the language the programs use until another is chosen (L10n.cs). }
+procedure WriteLanguageFile(Language: String);
+var
+  Dir: String;
+begin
+  if Language = '' then Exit;
+  Dir := ExpandConstant('{commonappdata}\TeacherHelper');
+  ForceDirectories(Dir);
+  if not SaveStringToFile(Dir + '\language.txt', Language, False) then
+    Log('Could not write language.txt');
 end;
 
 { password.txt: the first non-empty line, without spaces around it. False when there is none. }
@@ -222,9 +256,7 @@ begin
   GetWindowsVersionEx(Ver);
   Result := not ((Ver.Major = 6) and (Ver.Minor = 1) and (Ver.ServicePackMajor < 1));
   if not Result then
-    SuppressibleMsgBox('هذا الحاسوب يعمل بويندوز 7 بدون الحزمة الخدمية الأولى (SP1).' + #13#10#13#10 +
-      'يجب تحديث ويندوز 7 إلى Service Pack 1 (SP1) أولاً حتى يمكن تثبيت .NET Framework وهذا البرنامج.',
-      mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(CustomMessage('NeedSP1'), mbError, MB_OK, IDOK);
 end;
 
 #ifdef Win7
@@ -243,8 +275,7 @@ begin
   end;
   Result := DotNet45Installed or FileExists(DotNetSetupPath);
   if not Result then
-    SuppressibleMsgBox('هذا الحاسوب يحتاج .NET Framework 4.5 أو أحدث.' + #13#10#13#10 +
-      'ضع الملف {#DotNetSetup} بجانب هذا المثبّت ثم أعد المحاولة.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(FmtMessage(CustomMessage('NeedDotNetFile'), ['{#DotNetSetup}']), mbError, MB_OK, IDOK);
 end;
 #else
 { Windows 8 and newer have .NET 4.5+; a Windows 7 PC without it needs the "-Win7" setup once. }
@@ -257,8 +288,7 @@ begin
   end;
   Result := DotNet45Installed;
   if not Result then
-    SuppressibleMsgBox('هذا الحاسوب يحتاج .NET Framework 4.5 أو أحدث (ويندوز 7).' + #13#10#13#10 +
-      'استعمل مثبّت ويندوز 7 (اسمه ينتهي بـ -Win7) مع الملف {#DotNetSetup} بجانبه.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(FmtMessage(CustomMessage('NeedWin7Setup'), ['{#DotNetSetup}']), mbError, MB_OK, IDOK);
 end;
 
 function InstallDotNetIfNeeded: Boolean;
@@ -316,7 +346,7 @@ var
 begin
   Result := True;
   if DotNet45Installed then Exit;
-  WizardForm.StatusLabel.Caption := 'تثبيت .NET Framework (قد يستغرق بضع دقائق)...';
+  WizardForm.StatusLabel.Caption := CustomMessage('InstallingDotNet');
   AddMicrosoftRoots;
   { /passive: the .NET setup shows its own progress bar (several minutes on a slow hard disk) but asks nothing. }
   Exec(DotNetSetupPath, '/passive /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code);

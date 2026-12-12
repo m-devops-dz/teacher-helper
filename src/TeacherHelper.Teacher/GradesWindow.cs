@@ -28,7 +28,7 @@ sealed class GradesWindow : Window
     static readonly Brush Orange = new SolidColorBrush(Color.FromRgb(0xB4, 0x6B, 0x08));
     static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xC6, 0x28, 0x28));
     static readonly double[] Steps = { 0.25, 0.5, 0.01 };
-    const string Nobody = "— لا تُكتب —";
+    static string Nobody => L.T("— لا تُكتب —");
 
     readonly List<GradeEntry> _entries;
     readonly string _kind;
@@ -47,12 +47,12 @@ sealed class GradesWindow : Window
     {
         _entries = entries;
         _kind = kind;
-        Title = "النقاط في ملف المدرسة";
+        Title = L.T("النقاط في ملف المدرسة");
         Owner = owner;
         Width = Math.Min(820, SystemParameters.WorkArea.Width - 20);
         Height = Math.Min(680, SystemParameters.WorkArea.Height - 20);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
         ShowInTaskbar = false;
@@ -60,42 +60,42 @@ sealed class GradesWindow : Window
         var top = new StackPanel();
         top.Children.Add(new TextBlock
         {
-            Text = "تُكتب النقاط على 20 في الخانات فقط؛ لا يتغير شيء آخر في الملف (التنسيق، الأوراق، الحماية)، فيقبله موقع المدرسة. تُحفظ نسخة من الملف قبل الكتابة.",
+            Text = L.T("تُكتب النقاط على 20 في الخانات فقط؛ لا يتغير شيء آخر في الملف (التنسيق، الأوراق، الحماية)، فيقبله موقع المدرسة. تُحفظ نسخة من الملف قبل الكتابة."),
             TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 10),
         });
-        var browse = new Button { Content = "اختيار ملف...", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
+        var browse = new Button { Content = L.T("اختيار ملف..."), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
         browse.Click += (_, _) => Browse();
         var fileLine = new DockPanel();
         DockPanel.SetDock(browse, Dock.Right);
         fileLine.Children.Add(browse);
-        fileLine.Children.Add(new TextBlock { Text = "الملف: ", VerticalAlignment = VerticalAlignment.Center });
+        fileLine.Children.Add(new TextBlock { Text = L.T("الملف: "), VerticalAlignment = VerticalAlignment.Center });
         fileLine.Children.Add(_file);
         top.Children.Add(fileLine);
 
         var choices = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        choices.Children.Add(Labelled("الفوج:", _sheet));
-        choices.Children.Add(Labelled("العمود:", _column));
-        choices.Children.Add(Labelled("التقريب:", _step));
+        choices.Children.Add(Labelled(L.T("الفوج:"), _sheet));
+        choices.Children.Add(Labelled(L.T("العمود:"), _column));
+        choices.Children.Add(Labelled(L.T("التقريب:"), _step));
         top.Children.Add(choices);
-        foreach (var s in Steps) _step.Items.Add(s == 0.01 ? "بدون" : "إلى " + QuizText.Number(s));
+        foreach (var s in Steps) _step.Items.Add(s == 0.01 ? L.T("بدون") : L.T("إلى ") + QuizText.Number(s));
         _step.SelectedIndex = 0;
         var outOf = entries.Select(e => e.OutOf).DefaultIfEmpty(20).Max();
         if (Math.Abs(outOf - 20) > 1e-9)
             top.Children.Add(new TextBlock
             {
-                Text = $"الاختبار على {QuizText.Number(outOf)} نقطة: النتيجة تُحوَّل إلى 20 ثم تُقرَّب.",
+                Text = L.T("الاختبار على {0} نقطة: النتيجة تُحوَّل إلى 20 ثم تُقرَّب.", QuizText.Number(outOf)),
                 Foreground = Orange, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap,
             });
 
         _write = new Button
         {
-            Content = "كتابة النقاط في الملف", Padding = new Thickness(16, 6, 16, 6), IsDefault = true,
+            Content = L.T("كتابة النقاط في الملف"), Padding = new Thickness(16, 6, 16, 6), IsDefault = true,
             Background = Accent, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold,
         };
         _write.Click += (_, _) => Write();
-        _open = new Button { Content = "فتح الملف", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0) };
+        _open = new Button { Content = L.T("فتح الملف"), Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0) };
         _open.Click += (_, _) => OpenFile();
-        var close = new Button { Content = "إغلاق", IsCancel = true, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0) };
+        var close = new Button { Content = L.T("إغلاق"), IsCancel = true, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0), Children = { _write, _open, close } };
 
         var bottom = new StackPanel { Children = { _summary, buttons } };
@@ -127,14 +127,14 @@ sealed class GradesWindow : Window
 
     void UpdateFile()
     {
-        _file.Text = _book is null ? "لم يُختر ملف" : Path.GetFileName(_book.Path);
+        _file.Text = _book is null ? L.T("لم يُختر ملف") : Path.GetFileName(_book.Path);
         _file.ToolTip = _book?.Path;
         _open.IsEnabled = _book is not null;
     }
 
     void Browse()
     {
-        var dlg = new OpenFileDialog { Title = "ملف النقاط من موقع المدرسة", Filter = "Excel (*.xlsx)|*.xlsx" };
+        var dlg = new OpenFileDialog { Title = L.T("ملف النقاط من موقع المدرسة"), Filter = "Excel (*.xlsx)|*.xlsx" };
         if (_book is not null) dlg.InitialDirectory = Path.GetDirectoryName(_book.Path);
         if (dlg.ShowDialog(this) == true) Load(dlg.FileName, (_sheet.SelectedItem as GradeSheet)?.Name);
     }
@@ -146,12 +146,12 @@ sealed class GradesWindow : Window
             var book = GradeBook.Load(path);
             if (book.Sheets.Count == 0)
             {
-                Dialogs.Warn("لم أجد في هذا الملف قائمة تلاميذ (سطر «اللقب» و«الاسم»).");
+                Dialogs.Warn(L.T("لم أجد في هذا الملف قائمة تلاميذ (سطر «اللقب» و«الاسم»)."));
                 return;
             }
             if (book.Sheets.All(s => s.Columns.Count == 0))
             {
-                Dialogs.Warn("لم أجد في هذا الملف عمود «الفرض» أو «الاختبار».");
+                Dialogs.Warn(L.T("لم أجد في هذا الملف عمود «الفرض» أو «الاختبار»."));
                 return;
             }
             _book = book;
@@ -169,7 +169,7 @@ sealed class GradesWindow : Window
         {
             _building = false;
             Log.Error($"Reading the marks file {path} failed", ex);
-            Dialogs.Warn("تعذرت قراءة الملف: " + ex.Message);
+            Dialogs.Warn(L.T("تعذرت قراءة الملف: ") + ex.Message);
         }
         UpdateFile();
     }
@@ -184,7 +184,7 @@ sealed class GradesWindow : Window
         {
             foreach (var c in sheet.Columns) _column.Items.Add(c);
             // امتحان → the exam column; فرض (and the rest) → the test column.
-            bool exam = previous ?? _kind == "امتحان";
+            bool exam = previous ?? _kind == "امتحان"; // no-l10n
             _column.SelectedItem = sheet.Columns.FirstOrDefault(c => c.IsExam == exam) ?? sheet.Columns.FirstOrDefault();
         }
         _building = false;
@@ -226,11 +226,11 @@ sealed class GradesWindow : Window
         };
 
         _table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Cell(0, 0, Text("الاسم في الاختبار", Accent, true));
-        Cell(0, 1, Text("على 20", Accent, true));
-        Cell(0, 2, Text("الحالة", Accent, true));
-        Cell(0, 3, Text("التلميذ في الملف", Accent, true));
-        Cell(0, 4, Text("في الملف الآن", Accent, true));
+        Cell(0, 0, Text(L.T("الاسم في الاختبار"), Accent, true));
+        Cell(0, 1, Text(L.T("على 20"), Accent, true));
+        Cell(0, 2, Text(L.T("الحالة"), Accent, true));
+        Cell(0, 3, Text(L.T("التلميذ في الملف"), Accent, true));
+        Cell(0, 4, Text(L.T("في الملف الآن"), Accent, true));
 
         var used = new HashSet<GradeStudent>();
         var entries = _entries.OrderBy(e => e.Name, StringComparer.CurrentCulture).ToList();
@@ -260,7 +260,7 @@ sealed class GradesWindow : Window
                 var st = combo.SelectedItem as GradeStudent;
                 now.Text = st is not null && column is not null && st.Marks.TryGetValue(column.Letter, out var v) ? v : "";
                 nameText.Foreground = st is null ? Orange : Brushes.Black;
-                nameText.ToolTip = st is null ? "لم يُعثر على هذا الاسم في الملف: اختر التلميذ من القائمة" : null;
+                nameText.ToolTip = st is null ? L.T("لم يُعثر على هذا الاسم في الملف: اختر التلميذ من القائمة") : null;
             }
             combo.SelectionChanged += (_, _) => { ShowNow(); Summarize(); };
             ShowNow();
@@ -278,10 +278,10 @@ sealed class GradesWindow : Window
         int unmatched = _targets.Count - picked.Count;
         int twice = picked.Count - picked.Distinct().Count();
         int without = sheet is null ? 0 : sheet.Students.Count(s => !picked.Contains(s));
-        var parts = new List<string> { $"سيُكتب {picked.Distinct().Count()} نقطة." };
-        if (unmatched > 0) parts.Add($"{unmatched} اسم بدون تلميذ في الملف (اختره من القائمة، وإلا لا تُكتب نقطته).");
-        if (without > 0) parts.Add($"{without} تلميذ في الملف بدون نتيجة: تبقى خاناتهم كما هي.");
-        if (twice > 0) parts.Add("نفس التلميذ مختار لاسمين!");
+        var parts = new List<string> { L.T("سيُكتب {0} نقطة.", picked.Distinct().Count()) };
+        if (unmatched > 0) parts.Add(L.T("{0} اسم بدون تلميذ في الملف (اختره من القائمة، وإلا لا تُكتب نقطته).", unmatched));
+        if (without > 0) parts.Add(L.T("{0} تلميذ في الملف بدون نتيجة: تبقى خاناتهم كما هي.", without));
+        if (twice > 0) parts.Add(L.T("نفس التلميذ مختار لاسمين!"));
         _summary.Text = string.Join("  ", parts);
         _summary.Foreground = twice > 0 ? Red : unmatched > 0 ? Orange : Brushes.Black;
         _write.IsEnabled = _book is not null && _column.SelectedItem is not null && picked.Count > 0 && twice == 0;
@@ -299,24 +299,24 @@ sealed class GradesWindow : Window
             marks[st.Row] = mark;
             if (st.Marks.TryGetValue(column.Letter, out var old) && old != mark.ToString("0.##", CultureInfo.InvariantCulture)) replaced++;
         }
-        var question = $"كتابة {marks.Count} نقطة في عمود «{column.Header}» للفوج {sheet.Title}؟";
-        if (replaced > 0) question += $"\n\n{replaced} منها تحل محل نقطة موجودة في الملف.";
+        var question = L.T("كتابة {0} نقطة في عمود «{1}» للفوج {2}؟", marks.Count, column.Header, sheet.Title);
+        if (replaced > 0) question += L.T("\n\n{0} منها تحل محل نقطة موجودة في الملف.", replaced);
         if (!Dialogs.Confirm(question)) return;
         try
         {
             var backup = GradeBook.Write(_book.Path, sheet, column, marks);
             Load(_book.Path, sheet.Name);
-            Dialogs.Info($"تمت كتابة {marks.Count} نقطة في الملف.\n\nنسخة من الملف قبل التعديل:\n{backup}");
+            Dialogs.Info(L.T("تمت كتابة {0} نقطة في الملف.\n\nنسخة من الملف قبل التعديل:\n{1}", marks.Count, backup));
         }
         catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
         {
             Log.Error("Writing the marks file failed", ex);
-            Dialogs.Warn("تعذرت الكتابة في الملف. إذا كان مفتوحاً في Excel فأغلقه ثم أعد المحاولة.\n\n" + ex.Message);
+            Dialogs.Warn(L.T("تعذرت الكتابة في الملف. إذا كان مفتوحاً في Excel فأغلقه ثم أعد المحاولة.\n\n") + ex.Message);
         }
         catch (Exception ex)
         {
             Log.Error("Writing the marks file failed", ex);
-            Dialogs.Warn("تعذرت الكتابة في الملف: " + ex.Message);
+            Dialogs.Warn(L.T("تعذرت الكتابة في الملف: ") + ex.Message);
         }
     }
 
@@ -329,7 +329,7 @@ sealed class GradesWindow : Window
         }
         catch (Exception ex)
         {
-            Dialogs.Warn("تعذر فتح الملف: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر فتح الملف: ") + ex.Message);
         }
     }
 
@@ -337,7 +337,7 @@ sealed class GradesWindow : Window
     {
         if (entries.Count == 0)
         {
-            Dialogs.Info("لا توجد نتائج بأسماء التلاميذ بعد.");
+            Dialogs.Info(L.T("لا توجد نتائج بأسماء التلاميذ بعد."));
             return;
         }
         new GradesWindow(owner, entries, kind, file, sheet).ShowDialog();

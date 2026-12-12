@@ -42,10 +42,10 @@ sealed class ResultsWindow : Window
     public ResultsWindow(ResultsStartPayload request)
     {
         _request = request;
-        Title = "النتائج";
+        Title = L.T("النتائج");
         ResizeMode = ResizeMode.CanMinimize;
         ShowInTaskbar = true;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI, Tahoma");
         Foreground = Ink;
         Background = new LinearGradientBrush(Color.FromRgb(0xF0, 0xF4, 0xFA), Color.FromRgb(0xE1, 0xE8, 0xF2), 90);
@@ -91,22 +91,22 @@ sealed class ResultsWindow : Window
 
         _take = new Button
         {
-            Content = new TextBlock { Text = "استلام نتيجتي", FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White },
+            Content = new TextBlock { Text = L.T("استلام نتيجتي"), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White },
             Background = Accent, BorderBrush = Accent, Padding = new Thickness(30, 9, 30, 10), Margin = new Thickness(0, 20, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand,
         };
         _take.Click += (_, _) => Take();
 
         var body = new StackPanel();
-        body.Children.Add(new TextBlock { Text = "نتيجة الاختبار", FontSize = 28, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center });
+        body.Children.Add(new TextBlock { Text = L.T("نتيجة الاختبار"), FontSize = 28, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center });
         body.Children.Add(new TextBlock
         {
             Text = request.Title, FontSize = 19, Foreground = Accent, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center,
             TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 18),
         });
-        body.Children.Add(new TextBlock { Text = "1. اختر قسمك:", FontSize = 19, FontWeight = FontWeights.SemiBold });
+        body.Children.Add(new TextBlock { Text = L.T("1. اختر قسمك:"), FontSize = 19, FontWeight = FontWeights.SemiBold });
         body.Children.Add(_classes);
-        body.Children.Add(new TextBlock { Text = "2. اكتب أول حروف اسمك أو لقبك، ثم اختر اسمك:", FontSize = 19, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 18, 0, 6) });
+        body.Children.Add(new TextBlock { Text = L.T("2. اكتب أول حروف اسمك أو لقبك، ثم اختر اسمك:"), FontSize = 19, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 18, 0, 6) });
         body.Children.Add(_nameFrame);
         body.Children.Add(_hint);
         body.Children.Add(_list);
@@ -173,7 +173,7 @@ sealed class ResultsWindow : Window
         {
             // Spelled differently, or typed wrong in the quiz: the closest names.
             found = QuizNames.Close(cls.Names, text);
-            _hint.Text = found.Count > 0 ? "لا يوجد اسم بهذه الحروف بالضبط. هل تقصد:" : "لا يوجد اسم بهذه الحروف في هذا القسم. تأكد من القسم ومن الكتابة.";
+            _hint.Text = found.Count > 0 ? L.T("لا يوجد اسم بهذه الحروف بالضبط. هل تقصد:") : L.T("لا يوجد اسم بهذه الحروف في هذا القسم. تأكد من القسم ومن الكتابة.");
             _hint.Foreground = found.Count > 0 ? Muted : Red;
             _hint.Visibility = Visibility.Visible;
         }
@@ -199,21 +199,21 @@ sealed class ResultsWindow : Window
         if (_waiting) return;
         if (_class is null)
         {
-            Say("اختر قسمك أولاً.", Red);
+            Say(L.T("اختر قسمك أولاً."), Red);
             return;
         }
         var name = Exact(_name.Text.Trim());
         if (name is null && _list.IsVisible && _list.SelectedItem is string selected) name = selected;
         if (name is null)
         {
-            Say(_list.IsVisible ? "اضغط على اسمك في القائمة." : "اكتب اسمك ثم اختره من القائمة.", Red);
+            Say(_list.IsVisible ? L.T("اضغط على اسمك في القائمة.") : L.T("اكتب اسمك ثم اختره من القائمة."), Red);
             _name.Focus();
             return;
         }
         Pick(name);
         _waiting = true;
         _take.IsEnabled = false;
-        Say("جارٍ استلام النتيجة...", Muted);
+        Say(L.T("جارٍ استلام النتيجة..."), Muted);
         Requested?.Invoke(_class, name);
 
         // No answer (Wi-Fi drop): the student may try again.
@@ -223,7 +223,7 @@ sealed class ResultsWindow : Window
             timeout.Stop();
             if (!_waiting || _downloading is not null) return; // a download has its own end
             Done();
-            Say("لم يردّ الأستاذ. اضغط «استلام نتيجتي» مرة أخرى.", Red);
+            Say(L.T("لم يردّ الأستاذ. اضغط «استلام نتيجتي» مرة أخرى."), Red);
         };
         timeout.Start();
     }
@@ -241,12 +241,12 @@ sealed class ResultsWindow : Window
         if (file.Error is not null || file.Offer is null)
         {
             Done();
-            Say(file.Error ?? "لا يوجد تقرير.", Red);
+            Say(file.Error ?? L.T("لا يوجد تقرير."), Red);
             return;
         }
         _downloading = file.Offer.Id;
         _downloadName = file.Name;
-        Say("جارٍ تحميل النتيجة...", Muted);
+        Say(L.T("جارٍ تحميل النتيجة..."), Muted);
     }
 
     /// <summary>The report of <see cref="OnFile"/> is on the desktop: it opens.</summary>
@@ -256,8 +256,8 @@ sealed class ResultsWindow : Window
         _downloading = null;
         Done();
         bool opened = ReportSaver.Open(path);
-        Say($"✓ {_downloadName}\nحُفظت النتيجة على سطح المكتب: {Path.GetFileName(path)}" +
-            (opened ? "" : "\n(افتح الملف من سطح المكتب)") + "\n\nالتلميذ التالي: اختر قسمك واكتب اسمك.", Green);
+        Say(L.T("✓ {0}\nحُفظت النتيجة على سطح المكتب: {1}", _downloadName, Path.GetFileName(path)) +
+            (opened ? "" : L.T("\n(افتح الملف من سطح المكتب)")) + L.T("\n\nالتلميذ التالي: اختر قسمك واكتب اسمك."), Green);
         _filling = true;
         _name.Text = "";
         _filling = false;
@@ -268,12 +268,12 @@ sealed class ResultsWindow : Window
         if (offerId != _downloading) return;
         _downloading = null;
         Done();
-        Say("لم يصل الملف: " + error + "\nاضغط «استلام نتيجتي» مرة أخرى.", Red);
+        Say(L.T("لم يصل الملف: ") + error + L.T("\nاضغط «استلام نتيجتي» مرة أخرى."), Red);
     }
 
     public void OnProgress(string offerId, int percent)
     {
-        if (offerId == _downloading) Say($"جارٍ تحميل النتيجة... {percent}%", Muted);
+        if (offerId == _downloading) Say(L.T("جارٍ تحميل النتيجة... {0}%", percent), Muted);
     }
 
     void Say(string text, Brush color)

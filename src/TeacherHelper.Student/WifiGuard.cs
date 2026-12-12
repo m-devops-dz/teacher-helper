@@ -23,12 +23,12 @@ sealed class WifiGuard
     static readonly TimeSpan IdlePoll = TimeSpan.FromSeconds(5), ActivePoll = TimeSpan.FromSeconds(1);
     static readonly TimeSpan MinScanSpacing = TimeSpan.FromSeconds(30);
 
-    public const string DefaultWarning = "لا يُسمح بتغيير شبكة الواي فاي أثناء الحصة. سيتم إرجاعك إلى شبكة القسم.";
+    public static string DefaultWarning => L.T("لا يُسمح بتغيير شبكة الواي فاي أثناء الحصة. سيتم إرجاعك إلى شبكة القسم.");
 
     sealed class Rules
     {
         public HashSet<string> Allowed = new(StringComparer.OrdinalIgnoreCase);
-        public string Warning = DefaultWarning;
+        public string Warning = "";
         public TimeSpan Delay = TimeSpan.FromSeconds(3);
     }
 
@@ -202,7 +202,7 @@ sealed class WifiGuard
         _incident = new Incident { From = from, Since = now, NextAttempt = now + rules.Delay };
         Log.Info($"Wi-Fi: left the allowed networks ({from ?? "disconnected"})");
         int seconds = (int)Math.Round(rules.Delay.TotalSeconds);
-        Show(rules.Warning, $"سيتم إرجاعك إلى شبكة القسم خلال {seconds} ث");
+        Show(rules.Warning, L.T("سيتم إرجاعك إلى شبكة القسم خلال {0} ث", seconds));
     }
 
     void Step(WlanStatus status, Rules rules, DateTime now)
@@ -215,7 +215,7 @@ sealed class WifiGuard
         {
             // Nothing to connect to: no profile, or out of range. The adapter is not touched; look again later.
             inc.NextAttempt = now + Backoff[0];
-            Show(rules.Warning, "شبكة القسم غير متوفرة على هذا الحاسوب — اتصل بها يدوياً");
+            Show(rules.Warning, L.T("شبكة القسم غير متوفرة على هذا الحاسوب — اتصل بها يدوياً"));
             return;
         }
 
@@ -225,7 +225,7 @@ sealed class WifiGuard
             if (_paused)
             {
                 inc.GaveUp = true;
-                Show(rules.Warning, "أعد الاتصال بشبكة القسم يدوياً");
+                Show(rules.Warning, L.T("أعد الاتصال بشبكة القسم يدوياً"));
                 return;
             }
             if (_recentAttempts.Count >= HourlyCap)
@@ -242,7 +242,7 @@ sealed class WifiGuard
         _lastConnect = now;
         int err = Wlan.Connect(status.Interface, target.ProfileName!);
         Log.Info($"Wi-Fi: attempt {inc.Attempts}/{MaxAttempts} to connect to {target.Ssid}: {(err == 0 ? "requested" : "error " + err)}");
-        Show(rules.Warning, $"جارٍ الاتصال بشبكة «{target.Ssid}»...");
+        Show(rules.Warning, L.T("جارٍ الاتصال بشبكة «{0}»...", target.Ssid));
 
         if (inc.Attempts >= MaxAttempts)
         {
@@ -265,7 +265,7 @@ sealed class WifiGuard
         inc.GaveUp = true;
         Log.Info("Wi-Fi: giving up, the student has to reconnect by hand");
         Queue(new WifiEventPayload { FromSsid = inc.From, At = inc.Since, Returned = false });
-        Show(rules.Warning, "أعد الاتصال بشبكة القسم يدوياً");
+        Show(rules.Warning, L.T("أعد الاتصال بشبكة القسم يدوياً"));
     }
 
     /// <summary>Strongest allowed network in range that Windows has a profile for (from the cached list).</summary>

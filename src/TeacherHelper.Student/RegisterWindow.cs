@@ -34,12 +34,12 @@ sealed class RegisterWindow : Window
     public RegisterWindow(RegisterStartPayload request)
     {
         _request = request;
-        Title = "تسجيل التلاميذ";
+        Title = L.T("تسجيل التلاميذ");
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         Topmost = true;
         ShowInTaskbar = false;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI, Tahoma");
         Foreground = Ink;
         Background = new LinearGradientBrush(Color.FromRgb(0xF0, 0xF4, 0xFA), Color.FromRgb(0xE1, 0xE8, 0xF2), 90);
@@ -71,7 +71,7 @@ sealed class RegisterWindow : Window
         var body = new StackPanel();
         body.Children.Add(new TextBlock
         {
-            Text = "تسجيل الحضور", FontSize = 30, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center,
+            Text = L.T("تسجيل الحضور"), FontSize = 30, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center,
         });
         if (!string.IsNullOrWhiteSpace(_request.ClassName))
             body.Children.Add(new TextBlock
@@ -81,7 +81,7 @@ sealed class RegisterWindow : Window
             });
         body.Children.Add(new TextBlock
         {
-            Text = "اكتب اسمك ولقبك كما تريد أن يظهر عند الأستاذ.", FontSize = 16, Foreground = Muted,
+            Text = L.T("اكتب اسمك ولقبك كما تريد أن يظهر عند الأستاذ."), FontSize = 16, Foreground = Muted,
             HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 22), TextWrapping = TextWrapping.Wrap,
         });
 
@@ -90,7 +90,7 @@ sealed class RegisterWindow : Window
         {
             body.Children.Add(new TextBlock
             {
-                Text = i == 0 ? "الاسم واللقب:" : "إذا كنتما اثنين على هذا الحاسوب، اسم الزميل الثاني ولقبه (اختياري):",
+                Text = i == 0 ? L.T("الاسم واللقب:") : L.T("إذا كنتما اثنين على هذا الحاسوب، اسم الزميل الثاني ولقبه (اختياري):"),
                 FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, i == 0 ? 0 : 18, 0, 8), TextWrapping = TextWrapping.Wrap,
             });
             var box = new TextBox
@@ -109,7 +109,7 @@ sealed class RegisterWindow : Window
 
         var send = new Button
         {
-            Content = new TextBlock { Text = "تسجيل", FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White },
+            Content = new TextBlock { Text = L.T("تسجيل"), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White },
             Background = Accent, BorderBrush = Accent, Padding = new Thickness(30, 10, 30, 11), Margin = new Thickness(0, 26, 0, 0),
             HorizontalContentAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand,
         };
@@ -138,7 +138,7 @@ sealed class RegisterWindow : Window
         body.Children.Add(new TextBlock { Text = "✓", FontSize = 54, Foreground = Green, HorizontalAlignment = HorizontalAlignment.Center });
         body.Children.Add(new TextBlock
         {
-            Text = "تم التسجيل", FontSize = 28, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center,
+            Text = L.T("تم التسجيل"), FontSize = 28, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center,
         });
         body.Children.Add(new TextBlock
         {

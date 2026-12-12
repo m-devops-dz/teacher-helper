@@ -45,7 +45,7 @@ static class Ui
             Width = Math.Min(width, area.Width - 20),
             Height = Math.Min(height, area.Height - 20),
             WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
-            FlowDirection = FlowDirection.RightToLeft,
+            FlowDirection = L.Flow,
             ShowInTaskbar = false,
             FontFamily = new FontFamily("Segoe UI"),
             FontSize = 13,
@@ -96,7 +96,7 @@ static class Ui
 
     public static DataGridComboBoxColumn SeatColumn(List<SeatChoice> seats, string path) => new()
     {
-        Header = "الحاسوب",
+        Header = L.T("الحاسوب"),
         ItemsSource = seats,
         DisplayMemberPath = nameof(SeatChoice.Label),
         SelectedValuePath = nameof(SeatChoice.Key),
@@ -133,15 +133,15 @@ sealed class ClassesWindow
         _ctl = ctl;
         _targets = targets;
         _targetText = targetText;
-        _win = Ui.Dialog(owner, "الأفواج والتلاميذ", 980, 720);
+        _win = Ui.Dialog(owner, L.T("الأفواج والتلاميذ"), 980, 720);
 
         foreach (var d in ClassSlot.Week) _day.Items.Add(new ComboBoxItem { Content = ClassSlot.DayName((int)d), Tag = (int)d });
         _day.SelectedIndex = Array.IndexOf(ClassSlot.Week, DateTime.Now.DayOfWeek);
 
         // --- the groups (start of the window)
         var left = new DockPanel { Width = 220, Margin = new Thickness(0, 0, 14, 0) };
-        left.Children.Add(Ui.Docked(Ui.Label("الأفواج:", 0), Dock.Top));
-        left.Children.Add(Ui.Docked(Ui.Row(Ui.Button("فوج جديد...", NewClass, primary: true), Ui.Button("حذف", DeleteClass)), Dock.Bottom));
+        left.Children.Add(Ui.Docked(Ui.Label(L.T("الأفواج:"), 0), Dock.Top));
+        left.Children.Add(Ui.Docked(Ui.Row(Ui.Button(L.T("فوج جديد..."), NewClass, primary: true), Ui.Button(L.T("حذف"), DeleteClass)), Dock.Bottom));
         left.Children.Add(_classes);
         _classes.SelectionChanged += (_, _) => ShowClass();
 
@@ -149,37 +149,36 @@ sealed class ClassesWindow
         _name.LostFocus += (_, _) => Rename();
         _name.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Rename(); };
 
-        _students.Columns.Add(new DataGridTextColumn { Header = "الاسم واللقب", Binding = new Binding(nameof(ClassStudent.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        _students.Columns.Add(new DataGridTextColumn { Header = L.T("الاسم واللقب"), Binding = new Binding(nameof(ClassStudent.Name)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
         _students.CellEditEnding += (_, _) => _win.Dispatcher.BeginInvoke(new Action(Changed));
 
-        _register = Ui.Button("تسجيل التلاميذ من حواسيبهم", () => _ = ToggleRegisterAsync(), primary: true);
+        _register = Ui.Button(L.T("تسجيل التلاميذ من حواسيبهم"), () => _ = ToggleRegisterAsync(), primary: true);
 
         _details = new DockPanel();
         var top = new StackPanel();
-        top.Children.Add(Ui.Label("اسم الفوج (مثلاً: 1ع5 فوج2):", 0));
+        top.Children.Add(Ui.Label(L.T("اسم الفوج (مثلاً: 1ع5 فوج2):"), 0));
         top.Children.Add(_name);
-        top.Children.Add(Ui.Label("يدرس في القاعة كل أسبوع:"));
+        top.Children.Add(Ui.Label(L.T("يدرس في القاعة كل أسبوع:")));
         top.Children.Add(_slots);
-        top.Children.Add(Ui.Row(_day, new TextBlock { Text = "من", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 6) }, _from,
-            new TextBlock { Text = "إلى", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 6) }, _to,
-            Ui.Button("إضافة الحصة", AddSlot), Ui.Button("حذف الحصة", DeleteSlot)));
-        top.Children.Add(Ui.Hint("في وقت الحصة تظهر أسماء تلاميذ هذا الفوج على حواسيبهم بدل أسماء الحواسيب."));
+        top.Children.Add(Ui.Row(_day, new TextBlock { Text = L.T("من"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 6) }, _from,
+            new TextBlock { Text = L.T("إلى"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 6) }, _to,
+            Ui.Button(L.T("إضافة الحصة"), AddSlot), Ui.Button(L.T("حذف الحصة"), DeleteSlot)));
+        top.Children.Add(Ui.Hint(L.T("في وقت الحصة تظهر أسماء تلاميذ هذا الفوج على حواسيبهم بدل أسماء الحواسيب.")));
         top.Children.Add(_count);
         _details.Children.Add(Ui.Docked(top, Dock.Top));
 
         var bottom = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
         bottom.Children.Add(Ui.Row(
-            Ui.Button("إضافة تلميذ...", AddStudent),
-            Ui.Button("لصق قائمة أسماء...", PasteStudents),
-            Ui.Button("حذف المحدد", DeleteStudents)));
-        bottom.Children.Add(Ui.Row(_register, Ui.Button("تسجيل الحضور الآن...", Attendance), Ui.Button("تصدير سجل الحضور (Excel)", Export)));
+            Ui.Button(L.T("إضافة تلميذ..."), AddStudent),
+            Ui.Button(L.T("لصق قائمة أسماء..."), PasteStudents),
+            Ui.Button(L.T("حذف المحدد"), DeleteStudents)));
+        bottom.Children.Add(Ui.Row(_register, Ui.Button(L.T("تسجيل الحضور الآن..."), Attendance), Ui.Button(L.T("تصدير سجل الحضور (Excel)"), Export)));
         bottom.Children.Add(_registerState);
-        bottom.Children.Add(Ui.Hint("التسجيل: تظهر على حواسيب التلاميذ (" + targetText + ") صفحة يكتب فيها كل تلميذ اسمه ولقبه، " +
-                                    "ويمكن لتلميذين على حاسوب واحد كتابة اسميهما. يُحفظ كل اسم مع الحاسوب الذي كُتب عليه."));
+        bottom.Children.Add(Ui.Hint(L.T("التسجيل: تظهر على حواسيب التلاميذ (") + targetText + L.T(") صفحة يكتب فيها كل تلميذ اسمه ولقبه، ويمكن لتلميذين على حاسوب واحد كتابة اسميهما. يُحفظ كل اسم مع الحاسوب الذي كُتب عليه.")));
         _details.Children.Add(Ui.Docked(bottom, Dock.Bottom));
         _details.Children.Add(_students);
 
-        var close = Ui.Button("إغلاق", () => _win.Close());
+        var close = Ui.Button(L.T("إغلاق"), () => _win.Close());
         close.IsCancel = true;
         var root = new DockPanel { Margin = new Thickness(14) };
         root.Children.Add(Ui.Docked(Ui.Row(close), Dock.Bottom));
@@ -228,7 +227,7 @@ sealed class ClassesWindow
     void UpdateCount()
     {
         var cls = Selected;
-        _count.Text = cls is null ? "التلاميذ:" : $"التلاميذ ({cls.Students.Count}) — غيّر الحاسوب من القائمة لتغيير مكان التلميذ:";
+        _count.Text = cls is null ? L.T("التلاميذ:") : L.T("التلاميذ ({0}) — غيّر الحاسوب من القائمة لتغيير مكان التلميذ:", cls.Students.Count);
     }
 
     void Changed()
@@ -241,7 +240,7 @@ sealed class ClassesWindow
 
     void NewClass()
     {
-        var name = Dialogs.Ask(_win, "فوج جديد", "اسم الفوج (مثلاً: 1ع5 فوج2):", "");
+        var name = Dialogs.Ask(_win, L.T("فوج جديد"), L.T("اسم الفوج (مثلاً: 1ع5 فوج2):"), "");
         if (string.IsNullOrWhiteSpace(name)) return;
         var cls = new SchoolClass { Name = name!.Trim() };
         // Usually created at the start of its lesson: this hour of the week.
@@ -255,7 +254,7 @@ sealed class ClassesWindow
     void DeleteClass()
     {
         if (Selected is not { } cls) return;
-        if (!Dialogs.Confirm($"حذف الفوج «{cls.Name}» مع قائمة تلاميذه وسجل حضوره؟")) return;
+        if (!Dialogs.Confirm(L.T("حذف الفوج «{0}» مع قائمة تلاميذه وسجل حضوره؟", cls.Name))) return;
         _ctl.Settings.Classes.Remove(cls);
         Changed();
         RefreshClasses(_ctl.Settings.Classes.FirstOrDefault());
@@ -274,7 +273,7 @@ sealed class ClassesWindow
         if (Selected is not { } cls) return;
         if (!ClassSlot.TryParseTime(_from.Text, out int from) || !ClassSlot.TryParseTime(_to.Text, out int to) || to <= from)
         {
-            Dialogs.Warn("اكتب ساعة البداية والنهاية هكذا: 09:00 و 10:00");
+            Dialogs.Warn(L.T("اكتب ساعة البداية والنهاية هكذا: 09:00 و 10:00"));
             return;
         }
         cls.Slots.Add(new ClassSlot { Day = (int)((ComboBoxItem)_day.SelectedItem).Tag, From = ClassSlot.FormatTime(from), To = ClassSlot.FormatTime(to) });
@@ -296,7 +295,7 @@ sealed class ClassesWindow
     void AddStudent()
     {
         if (Selected is not { } cls) return;
-        var name = Dialogs.Ask(_win, "تلميذ جديد", "الاسم واللقب:", "");
+        var name = Dialogs.Ask(_win, L.T("تلميذ جديد"), L.T("الاسم واللقب:"), "");
         if (string.IsNullOrWhiteSpace(name)) return;
         if (cls.Find(name!) is null) cls.Students.Add(new ClassStudent { Name = name!.Trim() });
         _students.Items.Refresh();
@@ -308,16 +307,16 @@ sealed class ClassesWindow
     {
         if (Selected is not { } cls) return;
         var box = new TextBox { AcceptsReturn = true, Height = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontSize = 14, Margin = new Thickness(0, 6, 0, 10) };
-        var win = Ui.Dialog(_win, "لصق قائمة أسماء", 420, 420);
+        var win = Ui.Dialog(_win, L.T("لصق قائمة أسماء"), 420, 420);
         win.SizeToContent = SizeToContent.Height;
-        var ok = Ui.Button("إضافة", () => win.DialogResult = true, primary: true);
+        var ok = Ui.Button(L.T("إضافة"), () => win.DialogResult = true, primary: true);
         ok.IsDefault = false;
-        var cancel = Ui.Button("إلغاء", () => win.DialogResult = false);
+        var cancel = Ui.Button(L.T("إلغاء"), () => win.DialogResult = false);
         cancel.IsCancel = true;
         win.Content = new StackPanel
         {
             Margin = new Thickness(14),
-            Children = { Ui.Label("اسم ولقب كل تلميذ في سطر (يمكن اللصق من Excel):", 0), box, Ui.Row(ok, cancel) },
+            Children = { Ui.Label(L.T("اسم ولقب كل تلميذ في سطر (يمكن اللصق من Excel):"), 0), box, Ui.Row(ok, cancel) },
         };
         win.Loaded += (_, _) => box.Focus();
         if (win.ShowDialog() != true) return;
@@ -332,7 +331,7 @@ sealed class ClassesWindow
         }
         _students.Items.Refresh();
         Changed();
-        _ctl.Activity = $"أُضيف {added} تلميذ إلى {cls.Name}";
+        _ctl.Activity = L.T("أُضيف {0} تلميذ إلى {1}", added, cls.Name);
     }
 
     void DeleteStudents()
@@ -340,7 +339,7 @@ sealed class ClassesWindow
         if (Selected is not { } cls) return;
         var picked = _students.SelectedItems.OfType<ClassStudent>().ToList();
         if (picked.Count == 0) return;
-        if (!Dialogs.Confirm($"حذف {picked.Count} تلميذ من «{cls.Name}»؟")) return;
+        if (!Dialogs.Confirm(L.T("حذف {0} تلميذ من «{1}»؟", picked.Count, cls.Name))) return;
         foreach (var s in picked) cls.Students.Remove(s);
         _students.Items.Refresh();
         Changed();
@@ -351,8 +350,8 @@ sealed class ClassesWindow
         if (_ctl.RegisterId is not null)
         {
             await _ctl.StopRegisterAsync();
-            _register.Content = "تسجيل التلاميذ من حواسيبهم";
-            _registerState.Text = $"انتهى التسجيل: {_registered.Count} حاسوب أرسل الأسماء.";
+            _register.Content = L.T("تسجيل التلاميذ من حواسيبهم");
+            _registerState.Text = L.T("انتهى التسجيل: {0} حاسوب أرسل الأسماء.", _registered.Count);
             return;
         }
         if (Selected is not { } cls) return;
@@ -361,18 +360,18 @@ sealed class ClassesWindow
         int n = await _ctl.StartRegisterAsync(cls, _targets);
         if (n == 0)
         {
-            Dialogs.Warn("لا يوجد أي حاسوب متصل.");
+            Dialogs.Warn(L.T("لا يوجد أي حاسوب متصل."));
             await _ctl.StopRegisterAsync();
             return;
         }
-        _register.Content = "إيقاف التسجيل";
-        _registerState.Text = $"صفحة التسجيل مفتوحة على {n} حاسوب ({_targetText}). الأسماء تُضاف هنا عند وصولها...";
+        _register.Content = L.T("إيقاف التسجيل");
+        _registerState.Text = L.T("صفحة التسجيل مفتوحة على {0} حاسوب ({1}). الأسماء تُضاف هنا عند وصولها...", n, _targetText);
     }
 
     void OnNames(StudentItem pc, List<string> names)
     {
         _registered.Add(pc);
-        _registerState.Text = $"وصلت الأسماء من {_registered.Count} حاسوب. آخرها {pc.PcLabel}: {string.Join(" / ", names)}";
+        _registerState.Text = L.T("وصلت الأسماء من {0} حاسوب. آخرها {1}: {2}", _registered.Count, pc.PcLabel, string.Join(" / ", names));
         ShowClass();
     }
 
@@ -389,20 +388,20 @@ sealed class ClassesWindow
         if (Selected is not { } cls) return;
         if (cls.Attendance.Count == 0)
         {
-            Dialogs.Info("لم يُسجَّل أي حضور لهذا الفوج بعد.");
+            Dialogs.Info(L.T("لم يُسجَّل أي حضور لهذا الفوج بعد."));
             return;
         }
         try
         {
             Directory.CreateDirectory(SchoolClass.AttendanceFolder);
-            var path = System.IO.Path.Combine(SchoolClass.AttendanceFolder, SchoolClass.SafeFileName(cls.Name) + " - الحضور.csv");
+            var path = System.IO.Path.Combine(SchoolClass.AttendanceFolder, SchoolClass.SafeFileName(cls.Name) + " - الحضور.csv"); // no-l10n
             cls.ExportAttendance(path, _ctl.SeatName);
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex)
         {
             Log.Error("Attendance export failed", ex);
-            Dialogs.Warn("تعذر حفظ الملف (ربما هو مفتوح في Excel): " + ex.Message);
+            Dialogs.Warn(L.T("تعذر حفظ الملف (ربما هو مفتوح في Excel): ") + ex.Message);
         }
     }
 }
@@ -439,7 +438,7 @@ sealed class AttendanceWindow
     {
         _ctl = ctl;
         _cls = cls;
-        _win = Ui.Dialog(owner, "الحضور — " + cls.Name, 640, 700);
+        _win = Ui.Dialog(owner, L.T("الحضور — ") + cls.Name, 640, 700);
 
         var record = cls.CurrentRecord(DateTime.Now);
         var online = new HashSet<string>(ctl.Students.Where(s => s.Online).Select(s => s.SeatKey));
@@ -450,10 +449,10 @@ sealed class AttendanceWindow
 
         _grid.Columns.Add(new DataGridCheckBoxColumn
         {
-            Header = "حاضر", Width = new DataGridLength(60),
+            Header = L.T("حاضر"), Width = new DataGridLength(60),
             Binding = new Binding(nameof(Row.Present)) { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged },
         });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "الاسم واللقب", Binding = new Binding(nameof(Row.Name)), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        _grid.Columns.Add(new DataGridTextColumn { Header = L.T("الاسم واللقب"), Binding = new Binding(nameof(Row.Name)), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
         _grid.Columns.Add(Ui.SeatColumn(SeatChoice.For(ctl, cls.Students.Select(s => s.Seat)), nameof(Row.Seat)));
         _grid.ItemsSource = _rows;
         // One click ticks the box (not a first click to select the row).
@@ -466,25 +465,25 @@ sealed class AttendanceWindow
             }
         };
 
-        var save = Ui.Button("حفظ الحضور", Save, primary: true);
+        var save = Ui.Button(L.T("حفظ الحضور"), Save, primary: true);
         save.IsDefault = true;
-        var cancel = Ui.Button("إلغاء", () => _win.Close());
+        var cancel = Ui.Button(L.T("إلغاء"), () => _win.Close());
         cancel.IsCancel = true;
 
         var top = new StackPanel();
         top.Children.Add(new TextBlock { Text = cls.Name, FontSize = 18, FontWeight = FontWeights.Bold });
         top.Children.Add(Ui.Hint(record is null
-            ? "عُلِّم حاضراً كل تلميذ حاسوبه متصل الآن. صحّح ما يلزم، ويمكنك تغيير الحاسوب الذي يجلس عليه كل تلميذ."
-            : "الحضور مسجَّل لهذه الحصة: يمكنك تصحيحه."));
+            ? L.T("عُلِّم حاضراً كل تلميذ حاسوبه متصل الآن. صحّح ما يلزم، ويمكنك تغيير الحاسوب الذي يجلس عليه كل تلميذ.")
+            : L.T("الحضور مسجَّل لهذه الحصة: يمكنك تصحيحه.")));
         top.Children.Add(Ui.Row(
-            Ui.Button("الكل حاضر", () => _rows.ForEach(r => r.Present = true)),
-            Ui.Button("الكل غائب", () => _rows.ForEach(r => r.Present = false)),
-            Ui.Button("حسب الحواسيب المتصلة", () =>
+            Ui.Button(L.T("الكل حاضر"), () => _rows.ForEach(r => r.Present = true)),
+            Ui.Button(L.T("الكل غائب"), () => _rows.ForEach(r => r.Present = false)),
+            Ui.Button(L.T("حسب الحواسيب المتصلة"), () =>
             {
                 var on = new HashSet<string>(_ctl.Students.Where(s => s.Online).Select(s => s.SeatKey));
                 _rows.ForEach(r => r.Present = r.Seat.Length > 0 && on.Contains(r.Seat));
             }),
-            Ui.Button("تلميذ جديد...", AddStudent)));
+            Ui.Button(L.T("تلميذ جديد..."), AddStudent)));
 
         var root = new DockPanel { Margin = new Thickness(14) };
         root.Children.Add(Ui.Docked(top, Dock.Top));
@@ -506,12 +505,12 @@ sealed class AttendanceWindow
     void UpdateSummary()
     {
         int present = _rows.Count(r => r.Present);
-        _summary.Text = $"الحاضرون: {present}     الغائبون: {_rows.Count - present}     المجموع: {_rows.Count}";
+        _summary.Text = L.T("الحاضرون: {0}     الغائبون: {1}     المجموع: {2}", present, _rows.Count - present, _rows.Count);
     }
 
     void AddStudent()
     {
-        var name = Dialogs.Ask(_win, "تلميذ جديد", "الاسم واللقب:", "");
+        var name = Dialogs.Ask(_win, L.T("تلميذ جديد"), L.T("الاسم واللقب:"), "");
         if (string.IsNullOrWhiteSpace(name) || _cls.Find(name!) is not null) return;
         var s = new ClassStudent { Name = name!.Trim() };
         _cls.Students.Add(s);
@@ -539,10 +538,10 @@ static class SeatDialog
         var cls = ctl.CurrentClass;
         if (cls is null)
         {
-            Dialogs.Info("اختر الفوج أولاً (القائمة «الفوج» فوق الحواسيب)، أو أنشئه من زر الأفواج في الشريط الجانبي.");
+            Dialogs.Info(L.T("اختر الفوج أولاً (القائمة «الفوج» فوق الحواسيب)، أو أنشئه من زر الأفواج في الشريط الجانبي."));
             return;
         }
-        var win = Ui.Dialog(owner, "التلاميذ على " + pc.PcLabel, 420, 600);
+        var win = Ui.Dialog(owner, L.T("التلاميذ على ") + pc.PcLabel, 420, 600);
         var list = new StackPanel();
         var boxes = new List<KeyValuePair<CheckBox, ClassStudent>>();
         foreach (var s in cls.Students.OrderBy(s => s.Seat == pc.SeatKey ? 0 : 1).ThenBy(s => s.Name, StringComparer.CurrentCulture))
@@ -552,9 +551,9 @@ static class SeatDialog
             boxes.Add(new KeyValuePair<CheckBox, ClassStudent>(box, s));
             list.Children.Add(box);
         }
-        var ok = Ui.Button("حفظ", () => win.DialogResult = true, primary: true);
+        var ok = Ui.Button(L.T("حفظ"), () => win.DialogResult = true, primary: true);
         ok.IsDefault = true;
-        var cancel = Ui.Button("إلغاء", () => win.DialogResult = false);
+        var cancel = Ui.Button(L.T("إلغاء"), () => win.DialogResult = false);
         cancel.IsCancel = true;
         var root = new DockPanel { Margin = new Thickness(14) };
         root.Children.Add(Ui.Docked(new StackPanel
@@ -562,12 +561,12 @@ static class SeatDialog
             Children =
             {
                 new TextBlock { Text = cls.Name, FontSize = 16, FontWeight = FontWeights.Bold },
-                Ui.Hint("علّم التلميذ أو التلميذين الجالسين على هذا الحاسوب. تلميذ في حاسوب آخر يُنقل إلى هذا."),
+                Ui.Hint(L.T("علّم التلميذ أو التلميذين الجالسين على هذا الحاسوب. تلميذ في حاسوب آخر يُنقل إلى هذا.")),
             },
         }, Dock.Top));
         root.Children.Add(Ui.Docked(Ui.Row(ok, cancel), Dock.Bottom));
         root.Children.Add(cls.Students.Count == 0
-            ? Ui.Hint("لا يوجد تلاميذ في هذا الفوج بعد: سجّلهم من زر الأفواج.")
+            ? Ui.Hint(L.T("لا يوجد تلاميذ في هذا الفوج بعد: سجّلهم من زر الأفواج."))
             : new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         win.Content = root;
         if (win.ShowDialog() != true) return;

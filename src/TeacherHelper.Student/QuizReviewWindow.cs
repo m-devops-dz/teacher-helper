@@ -18,22 +18,22 @@ sealed class QuizReviewWindow : Window
     public QuizReviewWindow(QuizReviewPayload review)
     {
         QuizId = review.QuizId;
-        Title = "تصحيح: " + review.Title;
+        Title = L.T("تصحيح: ") + review.Title;
         WindowState = WindowState.Maximized;
         Topmost = true;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI, Tahoma");
         Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22));
         Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF2, 0xF8));
 
         var close = new Button
         {
-            Content = "إغلاق", FontSize = 16, Padding = new Thickness(26, 6, 26, 7), VerticalAlignment = VerticalAlignment.Center,
+            Content = L.T("إغلاق"), FontSize = 16, Padding = new Thickness(26, 6, 26, 7), VerticalAlignment = VerticalAlignment.Center,
             Background = Brushes.White, Foreground = Accent, FontWeight = FontWeights.SemiBold,
         };
         close.Click += (_, _) => Close();
         var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        titles.Children.Add(new TextBlock { Text = "تصحيح الاختبار: " + review.Title, FontSize = 20, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis });
+        titles.Children.Add(new TextBlock { Text = L.T("تصحيح الاختبار: ") + review.Title, FontSize = 20, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis });
         if (review.Subtitle.Length > 0)
             titles.Children.Add(new TextBlock { Text = review.Subtitle, FontSize = 13, Foreground = Brushes.White, Opacity = 0.85 });
         var bar = new DockPanel { Margin = new Thickness(24, 10, 24, 10) };
@@ -57,7 +57,7 @@ sealed class QuizReviewWindow : Window
                     Close();
                     return;
                 }
-                left.Text = $"يُغلق تلقائياً بعد {(int)rest.TotalMinutes}:{rest.Seconds:00}";
+                left.Text = L.T("يُغلق تلقائياً بعد {0}:{1:00}", (int)rest.TotalMinutes, rest.Seconds);
             }
             _timer.Tick += (_, _) => Tick();
             Tick();
@@ -76,7 +76,7 @@ sealed class QuizReviewWindow : Window
                 Children =
                 {
                     new TextBlock { Text = Number(review.Points) + " / " + Number(review.OutOf), FontSize = 28, FontWeight = FontWeights.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.LeftToRight },
-                    new TextBlock { Text = "على 20: " + Number(review.OutOf > 0 ? Math.Round(review.Points * 20 / review.OutOf, 2) : 0), FontSize = 14, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
+                    new TextBlock { Text = L.T("على 20: ") + Number(review.OutOf > 0 ? Math.Round(review.Points * 20 / review.OutOf, 2) : 0), FontSize = 14, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
                 },
             },
         };

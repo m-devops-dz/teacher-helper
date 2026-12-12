@@ -89,7 +89,7 @@ static class ScreenCapture
         public CaptureWindow(BitmapSource shot)
         {
             _shot = shot;
-            Title = "التقاط من الشاشة";
+            Title = L.T("التقاط من الشاشة");
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             Topmost = true;
@@ -104,10 +104,10 @@ static class ScreenCapture
             {
                 Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1E, 0x5A, 0xA8)), CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(18, 8, 18, 9), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 24, 0, 0), IsHitTestVisible = false, FlowDirection = FlowDirection.RightToLeft,
+                Margin = new Thickness(0, 24, 0, 0), IsHitTestVisible = false, FlowDirection = L.Flow,
                 Child = new TextBlock
                 {
-                    Text = "اسحب بالفأرة حول الجزء المطلوب (زر، أيقونة، جزء من نافذة).    Esc أو الزر الأيمن: إلغاء",
+                    Text = L.T("اسحب بالفأرة حول الجزء المطلوب (زر، أيقونة، جزء من نافذة).    Esc أو الزر الأيمن: إلغاء"),
                     Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.SemiBold,
                 },
             };

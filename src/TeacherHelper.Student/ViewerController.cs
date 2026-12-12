@@ -173,7 +173,7 @@ sealed class ViewerController
             {
                 Log.Error("ffplay keeps exiting; giving up");
                 Stop();
-                Failed?.Invoke("تعذر عرض شاشة الأستاذ على هذا الحاسوب");
+                Failed?.Invoke(L.T("تعذر عرض شاشة الأستاذ على هذا الحاسوب"));
                 return;
             }
             Launch();

@@ -105,11 +105,15 @@ static class TeacherKey
         Log.Info($"Teacher key {Crypto.KeyId(pub)} restored from a backup");
     }
 
-    /// <summary>class.json for the student installers: the class password, the fixed teacher address if any, the public key.</summary>
-    public static void WriteClassFile(string path, string password, string? teacherHost)
+    /// <summary>
+    /// class.json for the student installers: the class password, the fixed teacher address if any, the language the
+    /// student setups give the PCs (1.3.69+), the public key.
+    /// </summary>
+    public static void WriteClassFile(string path, string password, string? teacherHost, string? language)
     {
         var parts = new List<string> { Pair("ClassPassword", password) };
         if (!string.IsNullOrWhiteSpace(teacherHost)) parts.Add(Pair("TeacherHost", teacherHost!.Trim()));
+        if (L.Normalize(language) is { Length: > 0 } lang) parts.Add(Pair("Language", lang));
         parts.Add(Pair(ClassKeyName, Public));
         // One flat line, the only form the installers read.
         File.WriteAllText(path, "{ " + string.Join(", ", parts) + " }\r\n", new UTF8Encoding(false));
@@ -130,7 +134,8 @@ static class TeacherKey
                 if (!File.Exists(file)) continue;
                 var values = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
                 if (values is null || !values.TryGetValue("ClassPassword", out var password) || password is not string p) continue;
-                WriteClassFile(file, p, values.TryGetValue("TeacherHost", out var host) ? host as string : null);
+                WriteClassFile(file, p, values.TryGetValue("TeacherHost", out var host) ? host as string : null,
+                    values.TryGetValue("Language", out var language) ? language as string : null);
                 Log.Info($"Teacher key added to {file}");
             }
             catch (Exception ex)

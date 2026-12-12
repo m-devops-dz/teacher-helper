@@ -10,7 +10,7 @@ public sealed class SavedTodo
     public List<string> Tasks { get; set; } = new();
 
     [System.Web.Script.Serialization.ScriptIgnore]
-    public string Label => Name + "   (" + Tasks.Count + ")";
+    public string Label => L.Iso(Name) + "   (" + Tasks.Count + ")";
 }
 
 /// <summary>The list on the students' screens, as saved in the settings (a teacher restart keeps it and its ticks).</summary>

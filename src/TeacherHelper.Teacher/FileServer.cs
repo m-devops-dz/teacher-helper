@@ -205,9 +205,9 @@ sealed class FileServer
                 {
                     var readTask = stream.ReadAsync(buffer, 0, (int)Math.Min(buffer.Length, remaining));
                     if (await Task.WhenAny(readTask, Task.Delay(60000)).ConfigureAwait(false) != readTask)
-                        throw new IOException("انتهت مهلة استقبال الملف");
+                        throw new IOException(L.T("انتهت مهلة استقبال الملف"));
                     int n = await readTask.ConfigureAwait(false);
-                    if (n == 0) throw new EndOfStreamException("انقطع الاتصال قبل اكتمال الملف");
+                    if (n == 0) throw new EndOfStreamException(L.T("انقطع الاتصال قبل اكتمال الملف"));
                     await fs.WriteAsync(buffer, 0, n).ConfigureAwait(false);
                     remaining -= n;
                     ReportUploadProgress(session, index, size - remaining);
@@ -215,7 +215,7 @@ sealed class FileServer
             }
 
             if (!string.IsNullOrEmpty(expected.Sha256) && !Crypto.SameText(Crypto.FileSha256(partPath), expected.Sha256))
-                throw new InvalidDataException($"وصل «{safeName}» تالفاً");
+                throw new InvalidDataException(L.T("وصل «{0}» تالفاً", safeName));
 
             File.SetAttributes(partPath, FileAttributes.Normal);
             string finalPath;
@@ -284,7 +284,7 @@ sealed class FileServer
         {
             var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dir)));
             if (drive.AvailableFreeSpace < size)
-                throw new IOException($"لا توجد مساحة كافية على القرص {drive.Name} لحفظ «{name}»");
+                throw new IOException(L.T("لا توجد مساحة كافية على القرص {0} لحفظ «{1}»", drive.Name, name));
         }
         catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or NotSupportedException)
         {

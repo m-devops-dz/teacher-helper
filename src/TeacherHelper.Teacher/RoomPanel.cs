@@ -1,3 +1,4 @@
+using TeacherHelper.Shared;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -187,10 +188,10 @@ sealed class RoomPanel : Panel
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x50, 0xE8, 0xEC, 0xF2)),
             new Pen(new SolidColorBrush(Color.FromRgb(0xB0, 0xB8, 0xC4)), 1) { DashStyle = DashStyles.Dash }, band, 6, 6);
         var title = Editing
-            ? "حواسيب لم توضع في المخطط: اسحب كل حاسوب إلى مكانه في الأعلى (واسحب حاسوبا إلى هنا لإزالته من المخطط)"
-            : "حواسيب لم توضع في المخطط بعد: اضغط «تحريك الحواسيب» ثم اسحب كل حاسوب إلى مكانه";
+            ? L.T("حواسيب لم توضع في المخطط: اسحب كل حاسوب إلى مكانه في الأعلى (واسحب حاسوبا إلى هنا لإزالته من المخطط)")
+            : L.T("حواسيب لم توضع في المخطط بعد: اضغط «تحريك الحواسيب» ثم اسحب كل حاسوب إلى مكانه");
 #pragma warning disable CS0618 // net45: no DPI-aware constructor
-        var text = new FormattedText(title, CultureInfo.CurrentUICulture, FlowDirection.RightToLeft,
+        var text = new FormattedText(title, CultureInfo.CurrentUICulture, L.FlowOf(title),
             new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 12,
             new SolidColorBrush(Color.FromRgb(0x6B, 0x75, 0x82)))
         {

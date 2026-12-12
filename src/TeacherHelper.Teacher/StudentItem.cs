@@ -101,24 +101,24 @@ public sealed class StudentItem : ObservableObject
     public DateTime? LastSeen { get => _lastSeen; set { if (Set(ref _lastSeen, value)) Raise(nameof(ToolTipText), nameof(LastSeenText)); } }
 
     /// <summary>Details list: "الآن" while connected, otherwise when it was last seen.</summary>
-    public string? LastSeenText => Online ? "الآن"
+    public string? LastSeenText => Online ? L.T("الآن")
         : LastSeen?.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     public string ToolTipText => string.Join(Environment.NewLine, new[]
     {
         PcName,
-        string.IsNullOrEmpty(Ip) ? null : (Online ? "IP: " : "آخر IP: ") + Ip,
+        string.IsNullOrEmpty(Ip) ? null : (Online ? "IP: " : L.T("آخر IP: ")) + Ip,
         string.IsNullOrEmpty(Mac) ? null : "MAC: " + Mac,
-        Seat is null ? null : "حاسوب متعدد المقاعد — مقعد المستخدم: " + Seat +
-            (string.IsNullOrWhiteSpace(User) || User!.Trim().Equals(Seat, StringComparison.OrdinalIgnoreCase) ? "" : " (المستخدم الحالي: " + User + ")"),
-        string.IsNullOrEmpty(Version) ? null : "إصدار برنامج التلميذ: " + Version,
+        Seat is null ? null : L.T("حاسوب متعدد المقاعد — مقعد المستخدم: ") + Seat +
+            (string.IsNullOrWhiteSpace(User) || User!.Trim().Equals(Seat, StringComparison.OrdinalIgnoreCase) ? "" : L.T(" (المستخدم الحالي: ") + User + ")"),
+        string.IsNullOrEmpty(Version) ? null : L.T("إصدار برنامج التلميذ: ") + Version,
         // Invariant: Arabic Windows may use the Hijri calendar (1448/05/20) for the current culture.
-        LastSeen is { } seen ? "آخر اتصال: " + seen.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null,
-        Online && !string.IsNullOrEmpty(Ssid) ? "الواي فاي: " + Ssid : null,
+        LastSeen is { } seen ? L.T("آخر اتصال: ") + seen.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null,
+        Online && !string.IsNullOrEmpty(Ssid) ? L.T("الواي فاي: ") + Ssid : null,
         FreezText,
-        Online && !string.IsNullOrEmpty(ForegroundApp) ? "البرنامج المفتوح: " + ForegroundApp : null,
-        Online && IdleSeconds >= 60 ? $"دون استعمال منذ {IdleSeconds / 60} دقيقة" : null,
-        Online ? "نقرتان: مشاهدة الشاشة" : null,
+        Online && !string.IsNullOrEmpty(ForegroundApp) ? L.T("البرنامج المفتوح: ") + ForegroundApp : null,
+        Online && IdleSeconds >= 60 ? L.T("دون استعمال منذ {0} دقيقة", IdleSeconds / 60) : null,
+        Online ? L.T("نقرتان: مشاهدة الشاشة") : null,
     }.Where(s => s is not null));
 
     /// <summary>Student program version ("1.2.0") from the last hello.</summary>
@@ -131,7 +131,7 @@ public sealed class StudentItem : ObservableObject
     public string? NewestVersion { get => _newestVersion; set { if (Set(ref _newestVersion, value)) Raise(nameof(VersionHint)); } }
     string? _newestVersion;
 
-    public string? VersionHint => NewestVersion is null ? null : "أقدم من الإصدار " + NewestVersion;
+    public string? VersionHint => NewestVersion is null ? null : L.T("أقدم من الإصدار ") + NewestVersion;
 
     /// <summary>Most PCs (80 %) are on one program and this one is on another.</summary>
     public bool OddApp { get => _oddApp; set => Set(ref _oddApp, value); }
@@ -141,7 +141,7 @@ public sealed class StudentItem : ObservableObject
     public string? CommonApp { get => _commonApp; set { if (Set(ref _commonApp, value)) Raise(nameof(OddAppHint)); } }
     string? _commonApp;
 
-    public string? OddAppHint => CommonApp is null ? null : $"برنامج مختلف عن معظم الحواسيب ({CommonApp}):\n{ForegroundApp}";
+    public string? OddAppHint => CommonApp is null ? null : L.T("برنامج مختلف عن معظم الحواسيب ({0}):\n{1}", CommonApp, ForegroundApp);
 
     /// <summary>"winword" of "winword — Document1 - Word" (null when not known or offline).</summary>
     public string? AppName => !Online || string.IsNullOrEmpty(ForegroundApp) ? null
@@ -168,10 +168,10 @@ public sealed class StudentItem : ObservableObject
     /// <summary>Idle badge: only for a PC the student is free to use (not locked, watching or in a quiz).</summary>
     public bool IsIdle => State == StudentStateKind.Online && !InQuiz && !SeatStopped && IdleThresholdSeconds > 0 && IdleSeconds >= IdleThresholdSeconds;
 
-    public string IdleText => $"خامل {IdleSeconds / 60} د";
+    public string IdleText => L.T("خامل {0} د", IdleSeconds / 60);
 
     /// <summary>Details list: minutes without input.</summary>
-    public string? IdleMinutesText => Online && IdleSeconds >= 60 ? $"{IdleSeconds / 60} د" : null;
+    public string? IdleMinutesText => Online && IdleSeconds >= 60 ? L.T("{0} د", IdleSeconds / 60) : null;
 
     internal bool InQuiz { get; set; }
 
@@ -191,11 +191,11 @@ public sealed class StudentItem : ObservableObject
 
     /// <summary>Tile badge: "☐ 3 من 5", "⚠ 1 من 5", "✓ أنهى المهام"; null without a list.</summary>
     public string? TodoText => TodoTotal == 0 ? null
-        : TodoFinished ? "✓ أنهى المهام"
+        : TodoFinished ? L.T("✓ أنهى المهام")
         : (TodoBehind ? "⚠ " : "☐ ") + TodoShort;
 
     /// <summary>Room plan and details list: "3 من 5" ("3 / 5" comes out reversed in right-to-left cells).</summary>
-    public string? TodoShort => TodoTotal == 0 ? null : TodoDone + " من " + TodoTotal;
+    public string? TodoShort => TodoTotal == 0 ? null : TodoDone + L.T(" من ") + TodoTotal;
 
     /// <summary>Why the PC stands out (tooltip).</summary>
     public string? TodoHint { get => _todoHint; private set => Set(ref _todoHint, value); }
@@ -225,9 +225,9 @@ public sealed class StudentItem : ObservableObject
     public bool HasSentFiles => _sentFilesCount > 0;
     public bool ShowPendingFiles => _showPendingFiles && Online && !HasSentFiles;
 
-    public string? SentFilesBadgeText => HasSentFiles ? $"✓ أرسل ({_sentFilesCount})" : ShowPendingFiles ? "⏳ لم يرسل" : null;
+    public string? SentFilesBadgeText => HasSentFiles ? L.T("✓ أرسل ({0})", _sentFilesCount) : ShowPendingFiles ? L.T("⏳ لم يرسل") : null;
     public string? SentFilesRoomText => HasSentFiles ? $"✓ {_sentFilesCount}" : ShowPendingFiles ? "⏳" : null;
-    public string? SentFilesTableText => HasSentFiles ? $"✓ أرسل ({_sentFilesCount})" : Online ? "لم يرسل" : null;
+    public string? SentFilesTableText => HasSentFiles ? L.T("✓ أرسل ({0})", _sentFilesCount) : Online ? L.T("لم يرسل") : null;
 
     public string? SentFilesHint
     {
@@ -237,9 +237,9 @@ public sealed class StudentItem : ObservableObject
             {
                 var when = _sentFilesAt?.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) ?? "";
                 var list = string.Join("\n• ", _sentFilesNames);
-                return $"آخر إرسال: {when}\n• {list}";
+                return L.T("آخر إرسال: {0}\n• {1}", when, list);
             }
-            return Online ? "لم يرسل ملفات بعد" : null;
+            return Online ? L.T("لم يرسل ملفات بعد") : null;
         }
     }
 
@@ -330,7 +330,7 @@ public sealed class StudentItem : ObservableObject
     /// <summary><see cref="DeepFreeze"/> when the add-on is on, else null (what the tiles show).</summary>
     public string? DeepFreezeShown => ShowDeepFreeze ? DeepFreeze : null;
 
-    public string? DeepFreezeText => !Online ? null : DeepFreezeShown switch { "frozen" => "مجمّد", "thawed" => "غير مجمّد", _ => null };
+    public string? DeepFreezeText => !Online ? null : DeepFreezeShown switch { "frozen" => L.T("مجمّد"), "thawed" => L.T("غير مجمّد"), _ => null };
 
     public void RefreshDeepFreeze() => Raise(nameof(ToolTipText), nameof(DeepFreezeText), nameof(DeepFreezeShown), nameof(FreezText));
 
@@ -347,19 +347,19 @@ public sealed class StudentItem : ObservableObject
     public string? FreezNext { get => _freezNext; set { if (Set(ref _freezNext, value)) RefreshDeepFreeze(); } }
 
     /// <summary>For the tooltip.</summary>
-    public string? FreezText => !Online || Freez is null ? null : "تجميد قاعتي: " + (Freez switch
+    public string? FreezText => !Online || Freez is null ? null : L.T("تجميد قاعتي: ") + (Freez switch
     {
-        "frozen" => "مجمّد",
-        "thawed" => "غير مجمّد",
-        "safe-mode" => "الوضع الآمن (غير مجمّد)",
-        "not-running" => "مثبّت، يعمل بعد إعادة التشغيل",
-        "not-attached" => "غير مرتبط بالقرص (أعد التشغيل)",
-        _ => "غير مكتمل التثبيت",
+        "frozen" => L.T("مجمّد"),
+        "thawed" => L.T("غير مجمّد"),
+        "safe-mode" => L.T("الوضع الآمن (غير مجمّد)"),
+        "not-running" => L.T("مثبّت، يعمل بعد إعادة التشغيل"),
+        "not-attached" => L.T("غير مرتبط بالقرص (أعد التشغيل)"),
+        _ => L.T("غير مكتمل التثبيت"),
     }) + (FreezNext switch
     {
-        "frozen" when Freez != "frozen" => "، مجمّد بعد إعادة التشغيل",
-        "thawed" when Freez != "thawed" => "، غير مجمّد بعد إعادة التشغيل",
-        "thaw-once" => "، بدون تجميد في إعادة التشغيل القادمة ثم يعود",
+        "frozen" when Freez != "frozen" => L.T("، مجمّد بعد إعادة التشغيل"),
+        "thawed" when Freez != "thawed" => L.T("، غير مجمّد بعد إعادة التشغيل"),
+        "thaw-once" => L.T("، بدون تجميد في إعادة التشغيل القادمة ثم يعود"),
         _ => "",
     });
 
@@ -385,9 +385,9 @@ public sealed class StudentItem : ObservableObject
     /// <summary>Details list: can this PC be updated and take administrator commands from here?</summary>
     public string? AdminText => !Online ? null : Admin switch
     {
-        AdminMode.Elevated => "مسؤول",
-        AdminMode.Key => AdminKeyId == TeacherKey.Id ? "محدود + مفتاح" : "محدود، مفتاح آخر",
-        AdminMode.None => "محدود",
+        AdminMode.Elevated => L.T("مسؤول"),
+        AdminMode.Key => AdminKeyId == TeacherKey.Id ? L.T("محدود + مفتاح") : L.T("محدود، مفتاح آخر"),
+        AdminMode.None => L.T("محدود"),
         _ => null,
     };
     public bool Viewing { get => _viewing; set { if (Set(ref _viewing, value)) RaiseState(); } }
@@ -405,12 +405,12 @@ public sealed class StudentItem : ObservableObject
 
     public string StateText => State switch
     {
-        StudentStateKind.Offline => "غير متصل",
-        StudentStateKind.WrongPassword => "كلمة السر خاطئة",
-        StudentStateKind.Viewing => Transport == Shared.Transport.Multicast ? "يشاهد (جماعي)"
-            : Transport == Shared.Transport.Unicast ? "يشاهد (فردي)" : "يشاهد شاشتك",
-        StudentStateKind.Locked => "مقفل",
-        _ => SeatStopped ? "المقعد متوقف" : ShareClosed ? "أغلق العرض" : "متصل",
+        StudentStateKind.Offline => L.T("غير متصل"),
+        StudentStateKind.WrongPassword => L.T("كلمة السر خاطئة"),
+        StudentStateKind.Viewing => Transport == Shared.Transport.Multicast ? L.T("يشاهد (جماعي)")
+            : Transport == Shared.Transport.Unicast ? L.T("يشاهد (فردي)") : L.T("يشاهد شاشتك"),
+        StudentStateKind.Locked => L.T("مقفل"),
+        _ => SeatStopped ? L.T("المقعد متوقف") : ShareClosed ? L.T("أغلق العرض") : L.T("متصل"),
     };
 
     // Teacher-side bookkeeping (not shown).

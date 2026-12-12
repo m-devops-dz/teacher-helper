@@ -32,7 +32,7 @@ sealed class StudentViewWindow : Window
     readonly TextBlock _status = new()
     {
         Foreground = Brushes.White, FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center, Text = "جارٍ الاتصال بحاسوب التلميذ...",
+        VerticalAlignment = VerticalAlignment.Center, Text = L.T("جارٍ الاتصال بحاسوب التلميذ..."),
     };
     readonly TextBlock _title = new() { Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
     /// <summary>Whether the student PC confirmed "Control", or why its Windows ignores the input.</summary>
@@ -43,20 +43,20 @@ sealed class StudentViewWindow : Window
     };
     /// <summary>No answer to "Control" in time: the student program is too old to be controlled.</summary>
     readonly DispatcherTimer _answerTimer = new() { Interval = TimeSpan.FromSeconds(4) };
-    readonly ToggleButton _control = new() { Content = "التحكم بالحاسوب", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0) };
-    readonly ToggleButton _actualSize = new() { Content = "الحجم الحقيقي", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0),
-        ToolTip = "عرض الصورة بحجمها الحقيقي (أوضح للنص الصغير)، مع التمرير" };
+    readonly ToggleButton _control = new() { Content = L.T("التحكم بالحاسوب"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0) };
+    readonly ToggleButton _actualSize = new() { Content = L.T("الحجم الحقيقي"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0),
+        ToolTip = L.T("عرض الصورة بحجمها الحقيقي (أوضح للنص الصغير)، مع التمرير") };
     /// <summary>While controlling, the big pointer also shows on the student's screen (the class sees where the teacher clicks).</summary>
     readonly CheckBox _bigPointer = new()
     {
-        Content = "المؤشر الكبير أثناء التحكم", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(8, 0, 8, 0), ToolTip = "يظهر المؤشر الكبير على شاشة التلميذ أيضاً أثناء التحكم بحاسوبه",
+        Content = L.T("المؤشر الكبير أثناء التحكم"), Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(8, 0, 8, 0), ToolTip = L.T("يظهر المؤشر الكبير على شاشة التلميذ أيضاً أثناء التحكم بحاسوبه"),
     };
     /// <summary>This PC's screen is shown to the other students (<see cref="TeacherController.ExhibitAsync"/>).</summary>
     readonly ToggleButton _exhibit = new()
     {
-        Content = "عرض على الآخرين", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0),
-        ToolTip = "عرض شاشة هذا التلميذ بملء الشاشة على حواسيب باقي التلاميذ (يتوقف عند إغلاق هذه النافذة)",
+        Content = L.T("عرض على الآخرين"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 0, 4, 0),
+        ToolTip = L.T("عرض شاشة هذا التلميذ بملء الشاشة على حواسيب باقي التلاميذ (يتوقف عند إغلاق هذه النافذة)"),
     };
     readonly ScrollViewer _scroll = new()
     {
@@ -76,7 +76,7 @@ sealed class StudentViewWindow : Window
     {
         _ctl = ctl;
         _item = item;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI, Tahoma");
         Background = Brushes.Black;
         var area = SystemParameters.WorkArea;
@@ -92,9 +92,9 @@ sealed class StudentViewWindow : Window
         buttons.Children.Add(_bigPointer);
         buttons.Children.Add(_actualSize);
         buttons.Children.Add(_exhibit);
-        buttons.Children.Add(BarButton("ملء الشاشة", ToggleFullScreen));
-        buttons.Children.Add(BarButton("قفل هذا الحاسوب", async () => await _ctl.LockAsync(new[] { _item })));
-        buttons.Children.Add(BarButton("إغلاق", Close));
+        buttons.Children.Add(BarButton(L.T("ملء الشاشة"), ToggleFullScreen));
+        buttons.Children.Add(BarButton(L.T("قفل هذا الحاسوب"), async () => await _ctl.LockAsync(new[] { _item })));
+        buttons.Children.Add(BarButton(L.T("إغلاق"), Close));
         DockPanel.SetDock(buttons, Dock.Left);
         bar.Children.Add(buttons);
         bar.Children.Add(new Border
@@ -139,9 +139,9 @@ sealed class StudentViewWindow : Window
         {
             _answerTimer.Stop();
             if (Controlling && _status.Visibility != Visibility.Visible)
-                ShowControlInfo("لم يرد حاسوب التلميذ على طلب التحكم" +
-                                (string.IsNullOrEmpty(_item.Version) ? "" : $" (برنامج التلميذ {_item.Version})") +
-                                ": حدّث برنامج التلميذ", warning: true);
+                ShowControlInfo(L.T("لم يرد حاسوب التلميذ على طلب التحكم") +
+                                (string.IsNullOrEmpty(_item.Version) ? "" : L.T(" (برنامج التلميذ {0})", _item.Version)) +
+                                L.T(": حدّث برنامج التلميذ"), warning: true);
         };
         UpdateTitle();
     }
@@ -160,7 +160,7 @@ sealed class StudentViewWindow : Window
         _item = item;
         _image.Source = bitmap;
         ApplySize();
-        _status.Text = "جارٍ الاتصال بحاسوب التلميذ...";
+        _status.Text = L.T("جارٍ الاتصال بحاسوب التلميذ...");
         _status.Visibility = Visibility.Visible;
         UpdateTitle();
         ShowExhibit();
@@ -176,7 +176,7 @@ sealed class StudentViewWindow : Window
         string? error = null;
         if (_ctl.Exhibited == _item) await _ctl.StopShareAsync();
         else if (!_ctl.IsSharing || _ctl.Exhibited is not null
-                 || Dialogs.Confirm("شاشتك معروضة الآن على التلاميذ. هل تريد إيقافها وعرض شاشة هذا التلميذ بدلاً منها؟"))
+                 || Dialogs.Confirm(L.T("شاشتك معروضة الآن على التلاميذ. هل تريد إيقافها وعرض شاشة هذا التلميذ بدلاً منها؟")))
             error = await _ctl.ExhibitAsync(_item);
         _exhibit.IsEnabled = true;
         ShowExhibit();
@@ -192,7 +192,7 @@ sealed class StudentViewWindow : Window
     {
         bool on = _ctl.Exhibited == _item;
         _exhibit.IsChecked = on;
-        _exhibit.Content = on ? "إيقاف العرض على الآخرين" : "عرض على الآخرين";
+        _exhibit.Content = on ? L.T("إيقاف العرض على الآخرين") : L.T("عرض على الآخرين");
         _exhibit.Background = on ? new SolidColorBrush(Color.FromRgb(0xE8, 0x74, 0x3B)) : null;
         _exhibit.Foreground = on ? Brushes.White : null;
     }
@@ -211,9 +211,9 @@ sealed class StudentViewWindow : Window
         if (!Controlling) return;
         // "admin": the student program runs as administrator, so programs run as administrator obey too.
         if (ok && message == "limited")
-            ShowControlInfo("التحكم فعّال، لكن ليس في برامج المسؤول (حساب التلميذ ليس حساب مسؤول)", warning: true);
-        else if (ok) ShowControlInfo("التحكم فعّال", warning: false);
-        else ShowControlInfo(message ?? "رفض حاسوب التلميذ التحكم", warning: true);
+            ShowControlInfo(L.T("التحكم فعّال، لكن ليس في برامج المسؤول (حساب التلميذ ليس حساب مسؤول)"), warning: true);
+        else if (ok) ShowControlInfo(L.T("التحكم فعّال"), warning: false);
+        else ShowControlInfo(message ?? L.T("رفض حاسوب التلميذ التحكم"), warning: true);
     }
 
     void ShowControlInfo(string? text, bool warning)
@@ -259,7 +259,7 @@ sealed class StudentViewWindow : Window
 
     void UpdateTitle()
     {
-        Title = "شاشة " + _item.DisplayName;
+        Title = L.T("شاشة ") + _item.DisplayName;
         _title.Text = Title;
     }
 
@@ -364,11 +364,11 @@ sealed class StudentViewWindow : Window
     {
         _button = PointerButton.None;
         RequestControl(on);
-        ShowControlInfo(on ? "جارٍ طلب التحكم..." : null, warning: false);
+        ShowControlInfo(on ? L.T("جارٍ طلب التحكم...") : null, warning: false);
         _control.Background = on ? new SolidColorBrush(Color.FromRgb(0xE5, 0x23, 0x23)) : null;
         _control.Foreground = on ? Brushes.White : null;
-        _control.Content = on ? "إيقاف التحكم" : "التحكم بالحاسوب";
-        _ctl.Activity = on ? $"تتحكم الآن في {_item.DisplayName}" : $"انتهى التحكم في {_item.DisplayName}";
+        _control.Content = on ? L.T("إيقاف التحكم") : L.T("التحكم بالحاسوب");
+        _ctl.Activity = on ? L.T("تتحكم الآن في {0}", _item.DisplayName) : L.T("انتهى التحكم في {0}", _item.DisplayName);
         if (on) _image.Focus();
     }
 

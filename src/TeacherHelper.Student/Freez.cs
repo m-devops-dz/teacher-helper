@@ -175,7 +175,7 @@ static class Freez
         var exe = FreezExe();
         if (exe is null)
         {
-            text = "تجميد قاعتي غير مثبّت على هذا الحاسوب";
+            text = L.T("تجميد قاعتي غير مثبّت على هذا الحاسوب");
             return false;
         }
         var drive = (Environment.GetEnvironmentVariable("SystemDrive") ?? "C:").TrimEnd('\\');
@@ -190,7 +190,7 @@ static class Freez
         };
         if (args.Length == 0)
         {
-            text = "طلب غير معروف: " + action;
+            text = L.T("طلب غير معروف: ") + action;
             return false;
         }
         var psi = new ProcessStartInfo(exe, args + " --lang ar")
@@ -212,11 +212,11 @@ static class Freez
         bool ok = p.HasExited && p.ExitCode == 0;
         text = ok ? action switch
         {
-            FreezAction.Freeze => "مجمّد ابتداءً من إعادة التشغيل القادمة",
-            FreezAction.Thaw => "غير مجمّد ابتداءً من إعادة التشغيل القادمة",
-            FreezAction.ThawOnce => $"بدون تجميد لـ {Math.Max(1, boots)} إعادة تشغيل، ثم يعود التجميد",
-            FreezAction.Password => "تم حفظ كلمة سر اللوحة (تُطبَّق بعد إعادة التشغيل)",
-            FreezAction.Uninstall => "تمت إزالة تجميد قاعتي (تكتمل بعد إعادة التشغيل)",
+            FreezAction.Freeze => L.T("مجمّد ابتداءً من إعادة التشغيل القادمة"),
+            FreezAction.Thaw => L.T("غير مجمّد ابتداءً من إعادة التشغيل القادمة"),
+            FreezAction.ThawOnce => L.T("بدون تجميد لـ {0} إعادة تشغيل، ثم يعود التجميد", Math.Max(1, boots)),
+            FreezAction.Password => L.T("تم حفظ كلمة سر اللوحة (تُطبَّق بعد إعادة التشغيل)"),
+            FreezAction.Uninstall => L.T("تمت إزالة تجميد قاعتي (تكتمل بعد إعادة التشغيل)"),
             _ => stdout.Trim(),
         } : (error.Length > 0 ? error : stdout.Trim());
         return ok;

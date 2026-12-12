@@ -1,36 +1,37 @@
 <Window x:Class="TeacherHelper.Teacher.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sh="clr-namespace:TeacherHelper.Shared"
         xmlns:local="clr-namespace:TeacherHelper.Teacher"
-        Title="قاعتي" Icon="pack://application:,,,/teacher.ico"
+        Title="{sh:T 'قاعتي'}" Icon="pack://application:,,,/teacher.ico"
         Width="1280" Height="820" MinWidth="960" MinHeight="560"
-        WindowStartupLocation="CenterScreen" WindowState="Maximized" FlowDirection="RightToLeft"
+        WindowStartupLocation="CenterScreen" WindowState="Maximized" FlowDirection="{x:Static sh:L.Flow}"
         FontFamily="Segoe UI" Background="#F4F4F4">
 
     <Window.Resources>
-        <ContextMenu x:Key="TileMenu" x:Shared="False" FlowDirection="RightToLeft" Opened="TileMenu_Opened">
-            <MenuItem Header="مشاهدة الشاشة (نقرتان)" Click="Watch_Click" FontWeight="Bold" />
-            <MenuItem Header="التحكم بالحاسوب (نقرتان بالزر الأيمن)" Click="Control_Click" />
-            <MenuItem Header="تمت المساعدة (إنزال اليد)" Click="Helped_Click" />
+        <ContextMenu x:Key="TileMenu" x:Shared="False" FlowDirection="{x:Static sh:L.Flow}" Opened="TileMenu_Opened">
+            <MenuItem Header="{sh:T 'مشاهدة الشاشة (نقرتان)'}" Click="Watch_Click" FontWeight="Bold" />
+            <MenuItem Header="{sh:T 'التحكم بالحاسوب (نقرتان بالزر الأيمن)'}" Click="Control_Click" />
+            <MenuItem Header="{sh:T 'تمت المساعدة (إنزال اليد)'}" Click="Helped_Click" />
             <Separator />
-            <MenuItem Header="قفل" Click="Lock_Click" />
-            <MenuItem Header="فتح القفل" Click="Unlock_Click" />
-            <MenuItem Header="عرض شاشتي على المحدد" Click="Share_Click" />
-            <MenuItem Header="عرض شاشة هذا التلميذ على الآخرين" Click="Exhibit_Click" />
-            <MenuItem Header="إزالة زر «إعادة مشاهدة العرض»" Click="ClearReplay_Click" />
-            <MenuItem Header="تنظيف سطح المكتب" Click="Clean_Click" />
-            <MenuItem Header="تشغيل موقع / برنامج..." Click="Run_Click" />
-            <MenuItem Header="إرسال ملفات..." Click="SendFiles_Click" />
-            <MenuItem Header="إعادة إرسال الملفات الفاشلة" Click="ResendFiles_Click" />
-            <MenuItem Header="فتح مجلد ملفات هذا التلميذ" Click="OpenStudentFiles_Click" />
-            <MenuItem Header="قائمة المهام..." Click="Todo_Click" />
-            <MenuItem Header="دقة الشاشة..." Click="Resolution_Click" Tag="addon-resolution" />
-            <MenuItem Header="إيقاف التشغيل" Click="Shutdown_Click" />
-            <MenuItem Header="إعادة التشغيل" Click="Restart_Click" />
+            <MenuItem Header="{sh:T 'قفل'}" Click="Lock_Click" />
+            <MenuItem Header="{sh:T 'فتح القفل'}" Click="Unlock_Click" />
+            <MenuItem Header="{sh:T 'عرض شاشتي على المحدد'}" Click="Share_Click" />
+            <MenuItem Header="{sh:T 'عرض شاشة هذا التلميذ على الآخرين'}" Click="Exhibit_Click" />
+            <MenuItem Header="{sh:T 'إزالة زر «إعادة مشاهدة العرض»'}" Click="ClearReplay_Click" />
+            <MenuItem Header="{sh:T 'تنظيف سطح المكتب'}" Click="Clean_Click" />
+            <MenuItem Header="{sh:T 'تشغيل موقع / برنامج...'}" Click="Run_Click" />
+            <MenuItem Header="{sh:T 'إرسال ملفات...'}" Click="SendFiles_Click" />
+            <MenuItem Header="{sh:T 'إعادة إرسال الملفات الفاشلة'}" Click="ResendFiles_Click" />
+            <MenuItem Header="{sh:T 'فتح مجلد ملفات هذا التلميذ'}" Click="OpenStudentFiles_Click" />
+            <MenuItem Header="{sh:T 'قائمة المهام...'}" Click="Todo_Click" />
+            <MenuItem Header="{sh:T 'دقة الشاشة...'}" Click="Resolution_Click" Tag="addon-resolution" />
+            <MenuItem Header="{sh:T 'إيقاف التشغيل'}" Click="Shutdown_Click" />
+            <MenuItem Header="{sh:T 'إعادة التشغيل'}" Click="Restart_Click" />
             <Separator />
-            <MenuItem Header="التلاميذ على هذا الحاسوب..." Click="Seat_Click" />
-            <MenuItem Header="إعادة تسمية..." Click="Rename_Click" />
-            <MenuItem Header="حذف من القائمة (غير المتصل فقط)" Click="Forget_Click" />
+            <MenuItem Header="{sh:T 'التلاميذ على هذا الحاسوب...'}" Click="Seat_Click" />
+            <MenuItem Header="{sh:T 'إعادة تسمية...'}" Click="Rename_Click" />
+            <MenuItem Header="{sh:T 'حذف من القائمة (غير المتصل فقط)'}" Click="Forget_Click" />
         </ContextMenu>
 
         <LinearGradientBrush x:Key="OnlineScreen" StartPoint="0,0" EndPoint="1,1">
@@ -49,7 +50,7 @@
         <!-- Tiles (pictures, room plan) -->
             <Style x:Key="TileItem" TargetType="ListBoxItem">
                 <Setter Property="Margin" Value="5" />
-                <Setter Property="FlowDirection" Value="RightToLeft" />
+                <Setter Property="FlowDirection" Value="{x:Static sh:L.Flow}" />
                 <Setter Property="ContextMenu" Value="{StaticResource TileMenu}" />
                 <EventSetter Event="MouseDoubleClick" Handler="Tile_DoubleClick" />
                 <EventSetter Event="PreviewMouseRightButtonDown" Handler="Tile_PreviewMouseRightButtonDown" />
@@ -112,7 +113,7 @@
         <GridView x:Key="DetailsGrid" AllowsColumnReorder="False">
             <GridViewColumn Width="125">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="الحالة" Tag="state" />
+                    <GridViewColumnHeader Content="{sh:T 'الحالة'}" Tag="state" />
                 </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                     <DataTemplate>
@@ -120,7 +121,7 @@
                             <Ellipse x:Name="Dot" Width="9" Height="9" Fill="#3BB273" Margin="0,0,6,0" VerticalAlignment="Center" />
                             <TextBlock Text="{Binding StateText}" />
                             <local:IconView x:Name="Hand" Data="{StaticResource IconHand}" Brush="#E68200" Width="14" Height="14" Margin="6,0,0,0"
-                                            Visibility="Collapsed" ToolTip="يطلب المساعدة" />
+                                            Visibility="Collapsed" ToolTip="{sh:T 'يطلب المساعدة'}" />
                         </StackPanel>
                         <DataTemplate.Triggers>
                             <DataTrigger Binding="{Binding State}" Value="Offline">
@@ -144,7 +145,7 @@
             </GridViewColumn>
             <GridViewColumn Width="140">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="الحاسوب" Tag="pc" />
+                    <GridViewColumnHeader Content="{sh:T 'الحاسوب'}" Tag="pc" />
                 </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                     <DataTemplate>
@@ -154,22 +155,22 @@
             </GridViewColumn>
             <GridViewColumn Width="170" DisplayMemberBinding="{Binding StudentNames}">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="التلاميذ" Tag="name" />
+                    <GridViewColumnHeader Content="{sh:T 'التلاميذ'}" Tag="name" />
                 </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn Width="115" DisplayMemberBinding="{Binding Ip}">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="عنوان IP" Tag="ip" />
+                    <GridViewColumnHeader Content="{sh:T 'عنوان IP'}" Tag="ip" />
                 </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn Width="110" DisplayMemberBinding="{Binding User}">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="المستخدم" Tag="user" />
+                    <GridViewColumnHeader Content="{sh:T 'المستخدم'}" Tag="user" />
                 </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn Width="80">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="الإصدار" Tag="version" ToolTip="إصدار برنامج التلميذ (الأقدم ملوّن)" />
+                    <GridViewColumnHeader Content="{sh:T 'الإصدار'}" Tag="version" ToolTip="{sh:T 'إصدار برنامج التلميذ (الأقدم ملوّن)'}" />
                 </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                     <DataTemplate>
@@ -189,8 +190,8 @@
             </GridViewColumn>
             <GridViewColumn Width="270">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="البرنامج المفتوح" Tag="app"
-                                          ToolTip="ملوّن: حاسوب على برنامج آخر بينما 80% من الحواسيب على برنامج واحد" />
+                    <GridViewColumnHeader Content="{sh:T 'البرنامج المفتوح'}" Tag="app"
+                                          ToolTip="{sh:T 'ملوّن: حاسوب على برنامج آخر بينما 80% من الحواسيب على برنامج واحد'}" />
                 </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                     <DataTemplate>
@@ -211,7 +212,7 @@
             </GridViewColumn>
             <GridViewColumn Width="80">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="المهام" Tag="todo" ToolTip="مهام قائمة To-do المنجزة (الأحمر: لا يتقدم)" />
+                    <GridViewColumnHeader Content="{sh:T 'المهام'}" Tag="todo" ToolTip="{sh:T 'مهام قائمة To-do المنجزة (الأحمر: لا يتقدم)'}" />
                 </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                     <DataTemplate>
@@ -234,7 +235,7 @@
             </GridViewColumn>
             <GridViewColumn Width="105">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="ملفات التلاميذ" Tag="files" ToolTip="الحواسيب التي أرسلت ملفات للأستاذ والتي لم ترسل بعد" />
+                    <GridViewColumnHeader Content="{sh:T 'ملفات التلاميذ'}" Tag="files" ToolTip="{sh:T 'الحواسيب التي أرسلت ملفات للأستاذ والتي لم ترسل بعد'}" />
                 </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                     <DataTemplate>
@@ -250,23 +251,23 @@
             </GridViewColumn>
             <GridViewColumn Width="85" DisplayMemberBinding="{Binding DeepFreezeText}">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="التجميد" Tag="freeze" />
+                    <GridViewColumnHeader Content="{sh:T 'التجميد'}" Tag="freeze" />
                 </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn Width="110" DisplayMemberBinding="{Binding AdminText}">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="الحساب" Tag="admin"
-                                          ToolTip="مسؤول: يُحدَّث وتُنفَّذ عليه أوامر المسؤول مباشرة. محدود + مفتاح: كذلك، عبر مفتاح الأستاذ. محدود: يحتاج تثبيت برنامج التلميذ مع ملف class.json الجديد، أو اسم وكلمة سر حساب مسؤول." />
+                    <GridViewColumnHeader Content="{sh:T 'الحساب'}" Tag="admin"
+                                          ToolTip="{sh:T 'مسؤول: يُحدَّث وتُنفَّذ عليه أوامر المسؤول مباشرة. محدود + مفتاح: كذلك، عبر مفتاح الأستاذ. محدود: يحتاج تثبيت برنامج التلميذ مع ملف class.json الجديد، أو اسم وكلمة سر حساب مسؤول.'}" />
                 </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn Width="60" DisplayMemberBinding="{Binding IdleMinutesText}">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="خامل" Tag="idle" ToolTip="دقائق دون استعمال لوحة المفاتيح أو الفأرة" />
+                    <GridViewColumnHeader Content="{sh:T 'خامل'}" Tag="idle" ToolTip="{sh:T 'دقائق دون استعمال لوحة المفاتيح أو الفأرة'}" />
                 </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn Width="120" DisplayMemberBinding="{Binding LastSeenText}">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="آخر اتصال" Tag="seen" />
+                    <GridViewColumnHeader Content="{sh:T 'آخر اتصال'}" Tag="seen" />
                 </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn Width="135" DisplayMemberBinding="{Binding Mac}">
@@ -276,7 +277,7 @@
             </GridViewColumn>
             <GridViewColumn Width="240">
                 <GridViewColumn.Header>
-                    <GridViewColumnHeader Content="ملاحظة" />
+                    <GridViewColumnHeader Content="{sh:T 'ملاحظة'}" />
                 </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                     <DataTemplate>
@@ -308,7 +309,7 @@
                         <Border x:Name="NoteDot" Background="#F5A623" Width="9" Height="9" CornerRadius="5"
                                 HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="3" />
                         <Border x:Name="TodoBadge" Background="#CC1E5AA8" CornerRadius="6" Padding="4,0" Visibility="Collapsed"
-                                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" ToolTip="المهام المنجزة">
+                                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" ToolTip="{sh:T 'المهام المنجزة'}">
                             <TextBlock Text="{Binding TodoShort}" Foreground="White" FontSize="10" FontWeight="Bold" />
                         </Border>
                         <Border x:Name="FilesBadge" Background="#E62E9E62" CornerRadius="6" Padding="4,0" Visibility="Collapsed"
@@ -401,25 +402,25 @@
         <Border Grid.Column="0" Background="{StaticResource SidebarBrush}">
             <DockPanel LastChildFill="False">
                 <Border DockPanel.Dock="Top" Background="#5A5A5A" Margin="0,16,0,0">
-                    <Button Style="{StaticResource SideButton}" ToolTip="الحواسيب">
+                    <Button Style="{StaticResource SideButton}" ToolTip="{sh:T 'الحواسيب'}">
                         <local:IconView Data="{StaticResource IconGrid}" />
                     </Button>
                 </Border>
                 <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" Click="Classes_Click"
-                        ToolTip="الأفواج: التلاميذ وأماكنهم على الحواسيب، توقيت كل فوج، سجل الحضور">
+                        ToolTip="{sh:T 'الأفواج: التلاميذ وأماكنهم على الحواسيب، توقيت كل فوج، سجل الحضور'}">
                     <local:IconView Data="{StaticResource IconPeople}" />
                 </Button>
-                <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" ToolTip="الإعدادات" Click="Settings_Click">
+                <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" ToolTip="{sh:T 'الإعدادات'}" Click="Settings_Click">
                     <local:IconView Data="{StaticResource IconGear}" />
                 </Button>
-                <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" ToolTip="اختبار الشبكة (سرعة اتصال كل حاسوب)" Click="NetworkTest_Click">
+                <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" ToolTip="{sh:T 'اختبار الشبكة (سرعة اتصال كل حاسوب)'}" Click="NetworkTest_Click">
                     <local:IconView Data="{StaticResource IconWifi}" />
                 </Button>
                 <Button DockPanel.Dock="Top" Style="{StaticResource SideButton}" Click="UpgradeStudents_Click"
-                        ToolTip="تحديث برنامج التلميذ على الحواسيب المحددة (أو الكل) بمثبّت جديد">
+                        ToolTip="{sh:T 'تحديث برنامج التلميذ على الحواسيب المحددة (أو الكل) بمثبّت جديد'}">
                     <local:IconView Data="{StaticResource IconUpgrade}" />
                 </Button>
-                <Button DockPanel.Dock="Bottom" Style="{StaticResource SideButton}" ToolTip="حول البرنامج" Click="About_Click" Margin="0,0,0,10">
+                <Button DockPanel.Dock="Bottom" Style="{StaticResource SideButton}" ToolTip="{sh:T 'حول البرنامج'}" Click="About_Click" Margin="0,0,0,10">
                     <local:IconView Data="{StaticResource IconInfo}" />
                 </Button>
             </DockPanel>
@@ -438,48 +439,48 @@
             <Border Grid.Row="0" Background="White" BorderBrush="#8A8A8A" BorderThickness="0,0,0,4" Padding="12,8">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <local:ToolButton Content="الإعدادات" Icon="{StaticResource IconGear}" GlyphBrush="#7A7A7A" Click="Settings_Click" />
+                        <local:ToolButton Content="{sh:T 'الإعدادات'}" Icon="{StaticResource IconGear}" GlyphBrush="#7A7A7A" Click="Settings_Click" />
                     </StackPanel>
                     <!-- Wraps to a second row on small screens (1024 px projectors) instead of hiding buttons -->
                     <WrapPanel>
-                        <local:ToolButton Content="قفل" Icon="{StaticResource IconLock}" Click="Lock_Click" ToolTip="قفل شاشات المحدد (أو الكل)" />
-                        <local:ToolButton Content="فتح القفل" Icon="{StaticResource IconUnlock}" Click="Unlock_Click" />
+                        <local:ToolButton Content="{sh:T 'قفل'}" Icon="{StaticResource IconLock}" Click="Lock_Click" ToolTip="{sh:T 'قفل شاشات المحدد (أو الكل)'}" />
+                        <local:ToolButton Content="{sh:T 'فتح القفل'}" Icon="{StaticResource IconUnlock}" Click="Unlock_Click" />
                         <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />
-                        <local:ToolButton x:Name="ShareButton" Content="عرض شاشتي" Icon="{StaticResource IconMonitor}" GlyphBrush="#E8743B"
-                                          Click="Share_Click" ToolTip="عرض شاشة الأستاذ على حواسيب التلاميذ بملء الشاشة. زر الفأرة الأيمن: طريقة العرض (فيديو أو RDP)، وإزالة زر «إعادة مشاهدة العرض»">
+                        <local:ToolButton x:Name="ShareButton" Content="{sh:T 'عرض شاشتي'}" Icon="{StaticResource IconMonitor}" GlyphBrush="#E8743B"
+                                          Click="Share_Click" ToolTip="{sh:T 'عرض شاشة الأستاذ على حواسيب التلاميذ بملء الشاشة. زر الفأرة الأيمن: طريقة العرض (فيديو أو RDP)، وإزالة زر «إعادة مشاهدة العرض»'}">
                             <local:ToolButton.ContextMenu>
-                                <ContextMenu FlowDirection="RightToLeft" Opened="ShareMenu_Opened">
-                                    <MenuItem x:Name="MethodVideoItem" Header="فيديو: حركة سلسة، مع «إعادة مشاهدة العرض»" IsCheckable="True" Click="MethodVideo_Click" />
-                                    <MenuItem x:Name="MethodRdpItem" Header="RDP: نص حاد وشاشة ثابتة لا تستهلك الشبكة، بدون إعادة مشاهدة (تجريبي)" IsCheckable="True" Click="MethodRdp_Click" />
+                                <ContextMenu FlowDirection="{x:Static sh:L.Flow}" Opened="ShareMenu_Opened">
+                                    <MenuItem x:Name="MethodVideoItem" Header="{sh:T 'فيديو: حركة سلسة، مع «إعادة مشاهدة العرض»'}" IsCheckable="True" Click="MethodVideo_Click" />
+                                    <MenuItem x:Name="MethodRdpItem" Header="{sh:T 'RDP: نص حاد وشاشة ثابتة لا تستهلك الشبكة، بدون إعادة مشاهدة (تجريبي)'}" IsCheckable="True" Click="MethodRdp_Click" />
                                     <Separator />
-                                    <MenuItem Header="إزالة زر «إعادة مشاهدة العرض» من كل الحواسيب" Click="ClearReplayAll_Click" />
+                                    <MenuItem Header="{sh:T 'إزالة زر «إعادة مشاهدة العرض» من كل الحواسيب'}" Click="ClearReplayAll_Click" />
                                 </ContextMenu>
                             </local:ToolButton.ContextMenu>
                         </local:ToolButton>
-                        <local:ToolButton x:Name="StopShareButton" Content="إيقاف العرض" Icon="{StaticResource IconStop}" GlyphBrush="#D9534F"
+                        <local:ToolButton x:Name="StopShareButton" Content="{sh:T 'إيقاف العرض'}" Icon="{StaticResource IconStop}" GlyphBrush="#D9534F"
                                           Click="StopShare_Click" />
                         <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />
-                        <local:ToolButton Content="تنظيف سطح المكتب" Icon="{StaticResource IconTrash}" GlyphBrush="#F5A623" Click="Clean_Click"
-                                          ToolTip="إغلاق كل البرامج ونوافذ المستكشف عند التلاميذ (للفوج التالي)" />
+                        <local:ToolButton Content="{sh:T 'تنظيف سطح المكتب'}" Icon="{StaticResource IconTrash}" GlyphBrush="#F5A623" Click="Clean_Click"
+                                          ToolTip="{sh:T 'إغلاق كل البرامج ونوافذ المستكشف عند التلاميذ (للفوج التالي)'}" />
                         <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />
-                        <local:ToolButton Content="تشغيل" Icon="{StaticResource IconRun}" GlyphBrush="#3BB273" Click="Run_Click"
-                                          ToolTip="فتح موقع أو برنامج أو مجلد، أو تنفيذ أمر، على حواسيب التلاميذ" />
-                        <local:ToolButton Content="إرسال ملفات" Icon="{StaticResource IconSend}" GlyphBrush="#1E5AA8" Click="SendFiles_Click"
-                                          ToolTip="نسخ ملفات من حاسوبك إلى سطح مكتب التلاميذ أو إلى مجلد" />
-                        <local:ToolButton Content="ملفات التلاميذ" Icon="{StaticResource IconInbox}" GlyphBrush="#2E9E62" Click="StudentFiles_Click"
-                                          ToolTip="تفعيل/إيقاف استقبال ملفات التلاميذ وفتح مجلد الملفات المستلمة" />
-                        <local:ToolButton Content="الحضور" Icon="{StaticResource IconPeople}" GlyphBrush="#2E9E62" Click="Attendance_Click"
-                                          ToolTip="تسجيل حضور الفوج في بداية الحصة، وتغيير أماكن التلاميذ على الحواسيب" />
-                        <local:ToolButton Content="اختبار" Icon="{StaticResource IconQuiz}" GlyphBrush="#8E44AD" Click="Quiz_Click"
-                                          ToolTip="إنشاء اختبار (أسئلة متعددة الاختيارات) وإرساله ومتابعة الإجابات مباشرة" />
-                        <local:ToolButton Content="النتائج" Icon="{StaticResource IconCheck}" GlyphBrush="#8E44AD" Click="Results_Click"
-                                          ToolTip="توزيع تقارير اختبار سابق (PDF): يختار كل تلميذ قسمه واسمه فيُحفظ تقريره على سطح المكتب ويُفتح" />
-                        <local:ToolButton Content="المهام" Icon="{StaticResource IconTodo}" GlyphBrush="#2E9E62" Click="Todo_Click"
-                                          ToolTip="إرسال قائمة مهام (To-do) يضع عليها التلاميذ علامة عند الإنجاز، ومتابعة تقدمهم" />
-                        <local:ToolButton Content="حماية" Icon="{StaticResource IconShield}" GlyphBrush="#1E5AA8" Click="Protect_Click"
-                                          ToolTip="حماية حواسيب التلاميذ: مدير المهام، Ctrl+Alt+Del، الشبكة ووضع الطائرة، السكون (ولغات لوحة المفاتيح إن فُعّلت الإضافة)" />
-                        <local:ToolButton Content="إيقاف التشغيل" Icon="{StaticResource IconPower}" GlyphBrush="#D9534F" Click="Power_Click"
-                                          ToolTip="إيقاف تشغيل حواسيب التلاميذ أو إعادة تشغيلها" />
+                        <local:ToolButton Content="{sh:T 'تشغيل'}" Icon="{StaticResource IconRun}" GlyphBrush="#3BB273" Click="Run_Click"
+                                          ToolTip="{sh:T 'فتح موقع أو برنامج أو مجلد، أو تنفيذ أمر، على حواسيب التلاميذ'}" />
+                        <local:ToolButton Content="{sh:T 'إرسال ملفات'}" Icon="{StaticResource IconSend}" GlyphBrush="#1E5AA8" Click="SendFiles_Click"
+                                          ToolTip="{sh:T 'نسخ ملفات من حاسوبك إلى سطح مكتب التلاميذ أو إلى مجلد'}" />
+                        <local:ToolButton Content="{sh:T 'ملفات التلاميذ'}" Icon="{StaticResource IconInbox}" GlyphBrush="#2E9E62" Click="StudentFiles_Click"
+                                          ToolTip="{sh:T 'تفعيل/إيقاف استقبال ملفات التلاميذ وفتح مجلد الملفات المستلمة'}" />
+                        <local:ToolButton Content="{sh:T 'الحضور'}" Icon="{StaticResource IconPeople}" GlyphBrush="#2E9E62" Click="Attendance_Click"
+                                          ToolTip="{sh:T 'تسجيل حضور الفوج في بداية الحصة، وتغيير أماكن التلاميذ على الحواسيب'}" />
+                        <local:ToolButton Content="{sh:T 'اختبار'}" Icon="{StaticResource IconQuiz}" GlyphBrush="#8E44AD" Click="Quiz_Click"
+                                          ToolTip="{sh:T 'إنشاء اختبار (أسئلة متعددة الاختيارات) وإرساله ومتابعة الإجابات مباشرة'}" />
+                        <local:ToolButton Content="{sh:T 'النتائج'}" Icon="{StaticResource IconCheck}" GlyphBrush="#8E44AD" Click="Results_Click"
+                                          ToolTip="{sh:T 'توزيع تقارير اختبار سابق (PDF): يختار كل تلميذ قسمه واسمه فيُحفظ تقريره على سطح المكتب ويُفتح'}" />
+                        <local:ToolButton Content="{sh:T 'المهام'}" Icon="{StaticResource IconTodo}" GlyphBrush="#2E9E62" Click="Todo_Click"
+                                          ToolTip="{sh:T 'إرسال قائمة مهام (To-do) يضع عليها التلاميذ علامة عند الإنجاز، ومتابعة تقدمهم'}" />
+                        <local:ToolButton Content="{sh:T 'حماية'}" Icon="{StaticResource IconShield}" GlyphBrush="#1E5AA8" Click="Protect_Click"
+                                          ToolTip="{sh:T 'حماية حواسيب التلاميذ: مدير المهام، Ctrl+Alt+Del، الشبكة ووضع الطائرة، السكون (ولغات لوحة المفاتيح إن فُعّلت الإضافة)'}" />
+                        <local:ToolButton Content="{sh:T 'إيقاف التشغيل'}" Icon="{StaticResource IconPower}" GlyphBrush="#D9534F" Click="Power_Click"
+                                          ToolTip="{sh:T 'إيقاف تشغيل حواسيب التلاميذ أو إعادة تشغيلها'}" />
                     </WrapPanel>
                 </DockPanel>
             </Border>
@@ -487,49 +488,49 @@
             <!-- Tabs / selection row -->
             <DockPanel Grid.Row="1" Margin="16,14,16,6">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <TextBlock Text="الفوج:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
+                    <TextBlock Text="{sh:T 'الفوج:'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
                     <ComboBox x:Name="ClassBox" Width="190" VerticalContentAlignment="Center" Margin="0,0,12,0"
                               SelectionChanged="ClassBox_SelectionChanged"
-                              ToolTip="أسماء تلاميذ هذا الفوج تظهر على حواسيبهم. «حسب التوقيت»: الفوج الذي يدرس الآن" />
-                    <TextBlock Text="العرض:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
+                              ToolTip="{sh:T 'أسماء تلاميذ هذا الفوج تظهر على حواسيبهم. «حسب التوقيت»: الفوج الذي يدرس الآن'}" />
+                    <TextBlock Text="{sh:T 'العرض:'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
                     <ComboBox x:Name="ViewBox" Width="130" VerticalContentAlignment="Center" Margin="0,0,6,0"
                               SelectedValuePath="Tag" SelectionChanged="ViewBox_SelectionChanged">
-                        <ComboBoxItem Content="صور الشاشات" Tag="tiles" ToolTip="صورة صغيرة لشاشة كل حاسوب" />
-                        <ComboBoxItem Content="قائمة تفصيلية" Tag="details"
-                                      ToolTip="جدول دون صور: الاسم، IP، الإصدار، البرنامج المفتوح... انقر عنوان عمود للترتيب. مرّر الفأرة على حاسوب لرؤية شاشته" />
-                        <ComboBoxItem Content="مخطط القاعة" Tag="room" ToolTip="عرض الحواسيب كما هي في القاعة" />
+                        <ComboBoxItem Content="{sh:T 'صور الشاشات'}" Tag="tiles" ToolTip="{sh:T 'صورة صغيرة لشاشة كل حاسوب'}" />
+                        <ComboBoxItem Content="{sh:T 'قائمة تفصيلية'}" Tag="details"
+                                      ToolTip="{sh:T 'جدول دون صور: الاسم، IP، الإصدار، البرنامج المفتوح... انقر عنوان عمود للترتيب. مرّر الفأرة على حاسوب لرؤية شاشته'}" />
+                        <ComboBoxItem Content="{sh:T 'مخطط القاعة'}" Tag="room" ToolTip="{sh:T 'عرض الحواسيب كما هي في القاعة'}" />
                     </ComboBox>
                     <Button x:Name="EditRoomButton" Style="{StaticResource FlatButton}" Click="EditRoom_Click" Margin="0,0,16,0"
-                            ToolTip="اسحب كل حاسوب إلى مكانه في القاعة (إفلاته على حاسوب آخر يبدّل مكانيهما، وعلى الشريط السفلي يزيله من المخطط)" />
+                            ToolTip="{sh:T 'اسحب كل حاسوب إلى مكانه في القاعة (إفلاته على حاسوب آخر يبدّل مكانيهما، وعلى الشريط السفلي يزيله من المخطط)'}" />
                 </StackPanel>
                 <StackPanel x:Name="SortPanel" DockPanel.Dock="Left" Orientation="Horizontal">
-                    <TextBlock Text="ترتيب حسب:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
+                    <TextBlock Text="{sh:T 'ترتيب حسب:'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
                     <ComboBox x:Name="SortBox" Width="130" VerticalContentAlignment="Center" Margin="0,0,16,0"
                               SelectedValuePath="Tag" SelectedValue="{Binding SortBy}">
-                        <ComboBoxItem Content="اسم الحاسوب" Tag="name" />
-                        <ComboBoxItem Content="عنوان IP" Tag="ip" />
-                        <ComboBoxItem Content="المستخدم" Tag="user" />
-                        <ComboBoxItem Content="الإصدار" Tag="version" />
-                        <ComboBoxItem Content="البرنامج المفتوح" Tag="app" />
-                        <ComboBoxItem Content="الحالة" Tag="state" />
+                        <ComboBoxItem Content="{sh:T 'اسم الحاسوب'}" Tag="name" />
+                        <ComboBoxItem Content="{sh:T 'عنوان IP'}" Tag="ip" />
+                        <ComboBoxItem Content="{sh:T 'المستخدم'}" Tag="user" />
+                        <ComboBoxItem Content="{sh:T 'الإصدار'}" Tag="version" />
+                        <ComboBoxItem Content="{sh:T 'البرنامج المفتوح'}" Tag="app" />
+                        <ComboBoxItem Content="{sh:T 'الحالة'}" Tag="state" />
                     </ComboBox>
-                    <TextBlock x:Name="FreezeFilterLabel" Text="التجميد:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
+                    <TextBlock x:Name="FreezeFilterLabel" Text="{sh:T 'التجميد:'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#555" />
                     <ComboBox x:Name="FreezeFilterBox" Width="120" VerticalContentAlignment="Center" Margin="0,0,16,0"
                               SelectedValuePath="Tag" SelectedIndex="0" SelectionChanged="FreezeFilter_SelectionChanged"
-                              ToolTip="إظهار الحواسيب المجمّدة أو غير المجمّدة فقط (Deep Freeze)">
-                        <ComboBoxItem Content="الكل" Tag="" />
-                        <ComboBoxItem Content="غير مجمّد" Tag="thawed" />
-                        <ComboBoxItem Content="مجمّد" Tag="frozen" />
+                              ToolTip="{sh:T 'إظهار الحواسيب المجمّدة أو غير المجمّدة فقط (Deep Freeze)'}">
+                        <ComboBoxItem Content="{sh:T 'الكل'}" Tag="" />
+                        <ComboBoxItem Content="{sh:T 'غير مجمّد'}" Tag="thawed" />
+                        <ComboBoxItem Content="{sh:T 'مجمّد'}" Tag="frozen" />
                     </ComboBox>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <Button Style="{StaticResource FlatButton}" Content="تحديد الكل" Click="SelectAll_Click" Margin="0,0,6,0" />
-                    <Button Style="{StaticResource FlatButton}" Content="إلغاء التحديد" Click="SelectNone_Click" Margin="0,0,16,0"
-                            ToolTip="على مخطط القاعة: اسحب مستطيلا حول الحواسيب لتحديدها (مع Ctrl للإضافة)" />
+                    <Button Style="{StaticResource FlatButton}" Content="{sh:T 'تحديد الكل'}" Click="SelectAll_Click" Margin="0,0,6,0" />
+                    <Button Style="{StaticResource FlatButton}" Content="{sh:T 'إلغاء التحديد'}" Click="SelectNone_Click" Margin="0,0,16,0"
+                            ToolTip="{sh:T 'على مخطط القاعة: اسحب مستطيلا حول الحواسيب لتحديدها (مع Ctrl للإضافة)'}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal">
                     <Border Background="White" BorderBrush="#CFCFCF" BorderThickness="1,1,1,0" Padding="18,8" CornerRadius="3,3,0,0">
-                        <TextBlock Text="الكل" FontSize="15" />
+                        <TextBlock Text="{sh:T 'الكل'}" FontSize="15" />
                     </Border>
                     <TextBlock x:Name="SelectionText" VerticalAlignment="Center" Margin="16,0" Foreground="#666" FontSize="13" />
                 </StackPanel>
@@ -540,10 +541,10 @@
                     CornerRadius="4" Margin="16,4,16,6" Padding="12,7" Visibility="Collapsed">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource FlatButton}" Content="فتح المجلد" Padding="10,3" Margin="8,0,0,0"
+                        <Button Style="{StaticResource FlatButton}" Content="{sh:T 'فتح المجلد'}" Padding="10,3" Margin="8,0,0,0"
                                 Click="OpenBannerFolder_Click" />
                         <Button Style="{StaticResource FlatButton}" Content="✕" Padding="8,3" Margin="6,0,0,0"
-                                Click="CloseFilesBanner_Click" ToolTip="إخفاء الإشعار" />
+                                Click="CloseFilesBanner_Click" ToolTip="{sh:T 'إخفاء الإشعار'}" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock x:Name="FilesBannerText" Foreground="#175C36" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" />
@@ -590,16 +591,16 @@
                                             </Border>
                                             <!-- Deep Freeze: thawed (unprotected) stands out; frozen is subtle -->
                                             <Border x:Name="ThawedBadge" Background="#E68200" CornerRadius="9" Padding="8,2" Margin="0,4,0,0" Visibility="Collapsed"
-                                                    ToolTip="غير مجمّد (Deep Freeze): التغييرات تبقى بعد إعادة التشغيل">
-                                                <TextBlock Text="● غير مجمّد" Foreground="White" FontSize="11" FontWeight="Bold" />
+                                                    ToolTip="{sh:T 'غير مجمّد (Deep Freeze): التغييرات تبقى بعد إعادة التشغيل'}">
+                                                <TextBlock Text="{sh:T '● غير مجمّد'}" Foreground="White" FontSize="11" FontWeight="Bold" />
                                             </Border>
                                             <Border x:Name="FrozenBadge" Background="#B3185A94" CornerRadius="9" Padding="8,2" Margin="0,4,0,0" Visibility="Collapsed"
-                                                    ToolTip="مجمّد (Deep Freeze)">
-                                                <TextBlock Text="❄ مجمّد" Foreground="#DFF3FF" FontSize="11" />
+                                                    ToolTip="{sh:T 'مجمّد (Deep Freeze)'}">
+                                                <TextBlock Text="{sh:T '❄ مجمّد'}" Foreground="#DFF3FF" FontSize="11" />
                                             </Border>
                                             <!-- To-do list: progress; red when the student is not moving on -->
                                             <Border x:Name="TodoBadge" Background="#CC1E5AA8" CornerRadius="9" Padding="8,2" Margin="0,4,0,0" Visibility="Collapsed"
-                                                    ToolTip="المهام المنجزة">
+                                                    ToolTip="{sh:T 'المهام المنجزة'}">
                                                 <TextBlock Text="{Binding TodoText}" Foreground="White" FontSize="11" FontWeight="Bold" />
                                             </Border>
                                             <Border x:Name="FilesBadge" Background="#E62E9E62" CornerRadius="9" Padding="8,2" Margin="0,4,0,0" Visibility="Collapsed"
@@ -610,7 +611,7 @@
                                         <!-- Raised hand / idle (top right) -->
                                         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" FlowDirection="LeftToRight">
                                             <Border x:Name="HandBadge" Background="#E68200" CornerRadius="12" Padding="4" Visibility="Collapsed"
-                                                    ToolTip="يطلب المساعدة — نقرتان للمشاهدة">
+                                                    ToolTip="{sh:T 'يطلب المساعدة — نقرتان للمشاهدة'}">
                                                 <local:IconView Data="{StaticResource IconHand}" Width="18" Height="18" />
                                             </Border>
                                             <Border x:Name="IdleBadge" Background="#99000000" CornerRadius="9" Padding="8,2" Margin="0,4,0,0"
@@ -737,12 +738,12 @@
 
                 <TextBlock x:Name="EmptyHint" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center"
                            TextAlignment="Center" FontSize="16" Foreground="#888" LineHeight="28"
-                           Text="لا توجد حواسيب بعد.&#x0a;شغّل برنامج التلميذ على حواسيب القسم وستظهر هنا تلقائياً." />
+                           Text="{sh:T 'لا توجد حواسيب بعد.&#x0a;شغّل برنامج التلميذ على حواسيب القسم وستظهر هنا تلقائياً.'}" />
 
                 <!-- Big picture of the screen under the mouse (the tiles are small on a full room plan) -->
                 <Popup x:Name="HoverPopup" Placement="Mouse" HorizontalOffset="18" VerticalOffset="18" AllowsTransparency="True"
                        StaysOpen="True" IsHitTestVisible="False" PopupAnimation="Fade">
-                    <Border Background="#F0202428" CornerRadius="6" Padding="6" MaxWidth="600" FlowDirection="RightToLeft">
+                    <Border Background="#F0202428" CornerRadius="6" Padding="6" MaxWidth="600" FlowDirection="{x:Static sh:L.Flow}">
                         <StackPanel>
                             <Image Source="{Binding Thumbnail}" MaxWidth="588" MaxHeight="400" Stretch="Uniform"
                                    FlowDirection="LeftToRight" RenderOptions.BitmapScalingMode="HighQuality">
@@ -777,13 +778,13 @@
                 </Popup>
 
                 <StackPanel x:Name="ZoomPanel" Grid.Column="1" Margin="12,6,16,0">
-                    <Button Style="{StaticResource SquareButton}" ToolTip="تكبير" Click="ZoomIn_Click">
+                    <Button Style="{StaticResource SquareButton}" ToolTip="{sh:T 'تكبير'}" Click="ZoomIn_Click">
                         <local:IconView Data="{StaticResource IconZoomIn}" />
                     </Button>
-                    <Button Style="{StaticResource SquareButton}" ToolTip="تصغير" Click="ZoomOut_Click">
+                    <Button Style="{StaticResource SquareButton}" ToolTip="{sh:T 'تصغير'}" Click="ZoomOut_Click">
                         <local:IconView Data="{StaticResource IconZoomOut}" />
                     </Button>
-                    <Button Style="{StaticResource SquareButton}" ToolTip="ملاءمة الشاشة" Click="ZoomFit_Click">
+                    <Button Style="{StaticResource SquareButton}" ToolTip="{sh:T 'ملاءمة الشاشة'}" Click="ZoomFit_Click">
                         <local:IconView Data="{StaticResource IconFit}" />
                     </Button>
                 </StackPanel>

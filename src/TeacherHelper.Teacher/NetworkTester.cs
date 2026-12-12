@@ -153,7 +153,7 @@ sealed class NetworkTester : IDisposable
         var r = new TcpTestResult();
         if (pc.Session is not { } session)
         {
-            r.Error = "غير متصل";
+            r.Error = L.T("غير متصل");
             return r;
         }
         try
@@ -162,7 +162,7 @@ sealed class NetworkTester : IDisposable
         }
         catch (Exception ex)
         {
-            r.Error = "تعذر فتح منفذ الاختبار: " + ex.Message;
+            r.Error = L.T("تعذر فتح منفذ الاختبار: ") + ex.Message;
             return r;
         }
 
@@ -180,7 +180,7 @@ sealed class NetworkTester : IDisposable
             });
             if (!sent)
             {
-                r.Error = "غير متصل";
+                r.Error = L.T("غير متصل");
                 return r;
             }
 
@@ -189,7 +189,7 @@ sealed class NetworkTester : IDisposable
             ct.ThrowIfCancellationRequested();
             if (first != connection.Task)
             {
-                r.Error = first == answer ? answer.Result.Error ?? "فشل الاختبار" : "لا يجيب (برنامج التلميذ قديم؟)";
+                r.Error = first == answer ? answer.Result.Error ?? L.T("فشل الاختبار") : L.T("لا يجيب (برنامج التلميذ قديم؟)");
                 return r;
             }
 
@@ -202,7 +202,7 @@ sealed class NetworkTester : IDisposable
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
-                    r.Error = "انقطع الاتصال أثناء الاختبار";
+                    r.Error = L.T("انقطع الاتصال أثناء الاختبار");
                     Log.Info($"Network test with {pc.PcName} failed: {ex.Message}");
                 }
             }
@@ -216,7 +216,7 @@ sealed class NetworkTester : IDisposable
             }
             else
             {
-                r.Error ??= "لم تصل نتيجة التنزيل";
+                r.Error ??= L.T("لم تصل نتيجة التنزيل");
             }
             return r;
         }
@@ -248,7 +248,7 @@ sealed class NetworkTester : IDisposable
         {
             if (pc.Session is not { } session)
             {
-                results[pc].Error = "غير متصل";
+                results[pc].Error = L.T("غير متصل");
                 continue;
             }
             var token = Crypto.NewNonce();
@@ -260,7 +260,7 @@ sealed class NetworkTester : IDisposable
                 {
                     Id = id, Mode = NetTestMode.Tcp, Host = session.LocalIp.ToString(), Port = Ports.NetTest, Token = token, Seconds = Seconds,
                 }))
-                results[pc].Error = "غير متصل";
+                results[pc].Error = L.T("غير متصل");
         }
 
         var open = new Dictionary<StudentItem, TcpClient>();
@@ -275,7 +275,7 @@ sealed class NetworkTester : IDisposable
                 if (first == pair.Value.Task) open[pair.Key] = pair.Value.Task.Result;
                 else if (results[pair.Key].Error is null)
                     results[pair.Key].Error = first == _waiting[pair.Key].Task
-                        ? _waiting[pair.Key].Task.Result.Error ?? "فشل الاختبار" : "لا يجيب (برنامج التلميذ قديم؟)";
+                        ? _waiting[pair.Key].Task.Result.Error ?? L.T("فشل الاختبار") : L.T("لا يجيب (برنامج التلميذ قديم؟)");
             }
 
             using (ct.Register(() => { foreach (var t in open.Values) try { t.Close(); } catch { } }))
@@ -291,7 +291,7 @@ sealed class NetworkTester : IDisposable
                     }
                     catch (Exception ex)
                     {
-                        if (!ct.IsCancellationRequested) r.Error ??= "انقطع الاتصال أثناء الاختبار";
+                        if (!ct.IsCancellationRequested) r.Error ??= L.T("انقطع الاتصال أثناء الاختبار");
                         Log.Info($"Network test (all at once) with {pair.Key.PcName} failed: {ex.Message}");
                     }
                 }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToList();
@@ -308,7 +308,7 @@ sealed class NetworkTester : IDisposable
             {
                 var answer = _waiting[pc].Task;
                 var r = results[pc];
-                if (!answer.IsCompleted) r.Error ??= "لم تصل نتيجة التنزيل";
+                if (!answer.IsCompleted) r.Error ??= L.T("لم تصل نتيجة التنزيل");
                 else if (answer.Result is { Ok: true, Millis: > 0 } a) r.DownMbps = a.Bytes * 8.0 / a.Millis / 1000;
                 else r.Error ??= answer.Result.Error;
             }

@@ -42,7 +42,7 @@ sealed partial class QuizWindow : Window
     static readonly Brush ClockLow = Frozen(Color.FromRgb(0xD9, 0x53, 0x4F));
 
     /// <summary>Answer letters: with the answers shuffled, the same answer has another letter on the next PC.</summary>
-    static readonly string[] Letters = { "أ", "ب", "ج", "د", "هـ", "و", "ز", "ح" };
+    static string[] Letters => new[] { L.T("أ"), L.T("ب"), L.T("ج"), L.T("د"), L.T("هـ"), L.T("و"), L.T("ز"), L.T("ح") };
 
     readonly QuizStartPayload _quiz;
     readonly List<QuizQuestionPayload> _order;
@@ -111,7 +111,7 @@ sealed partial class QuizWindow : Window
             _choiceOrder[q.Id] = quiz.ShuffleAnswers && string.IsNullOrEmpty(q.Kind) ? q.Answers.OrderBy(_ => random.Next()).ToList() : q.Answers.ToList(); // order / gaps: mixed by the teacher
         SetScale(quiz.FontPercent);
 
-        Title = preview ? "معاينة: كما يراه التلميذ — " + quiz.Title : quiz.Title;
+        Title = preview ? L.T("معاينة: كما يراه التلميذ — ") + quiz.Title : quiz.Title;
         if (preview)
         {
             AllowClose = true;
@@ -124,7 +124,7 @@ sealed partial class QuizWindow : Window
             Topmost = true;
             ShowInTaskbar = false;
         }
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI, Tahoma");
         Foreground = Ink;
         Background = new LinearGradientBrush(Color.FromRgb(0xF0, 0xF4, 0xFA), Color.FromRgb(0xE1, 0xE8, 0xF2), 90);
@@ -185,7 +185,7 @@ sealed partial class QuizWindow : Window
             Orientation = Orientation.Horizontal,
             Children =
             {
-                new TextBlock { Text = "الوقت المتبقي", FontSize = 15, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) },
+                new TextBlock { Text = L.T("الوقت المتبقي"), FontSize = 15, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) },
                 _clockText,
             },
         };
@@ -279,8 +279,8 @@ sealed partial class QuizWindow : Window
     {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(_quiz.Kind)) parts.Add(_quiz.Kind);
-        if (!string.IsNullOrWhiteSpace(_quiz.ClassName)) parts.Add("القسم " + _quiz.ClassName);
-        if (!string.IsNullOrWhiteSpace(_quiz.Group)) parts.Add("الفوج " + _quiz.Group);
+        if (!string.IsNullOrWhiteSpace(_quiz.ClassName)) parts.Add(L.T("القسم ") + _quiz.ClassName);
+        if (!string.IsNullOrWhiteSpace(_quiz.Group)) parts.Add(L.T("الفوج ") + _quiz.Group);
         return string.Join("   •   ", parts);
     }
 
@@ -332,7 +332,7 @@ sealed partial class QuizWindow : Window
         _clockText.Text = t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
         _clockBox.Background = left <= 60 ? ClockLow : ClockNormal;
         _clockBox.Visibility = _clockHidden ? Visibility.Collapsed : Visibility.Visible;
-        ((TextBlock)_clockToggle.Content).Text = _clockHidden ? "إظهار الوقت" : "إخفاء";
+        ((TextBlock)_clockToggle.Content).Text = _clockHidden ? L.T("إظهار الوقت") : L.T("إخفاء");
         _clockPanel.Visibility = Visibility.Visible;
     }
 
@@ -340,7 +340,7 @@ sealed partial class QuizWindow : Window
     public void ShowScore(double points, double outOf)
     {
         // Left-to-right marks: in Arabic text "2.5 / 3" would read "3 / 2.5" (WPF ignores the embedding characters).
-        _score = "نتيجتك: \u200E" + Number(points) + " / " + Number(outOf) + "\u200E";
+        _score = L.T("نتيجتك: \u200E") + Number(points) + " / " + Number(outOf) + "\u200E";
         if (_submitted) _redraw?.Invoke();
     }
 
@@ -372,17 +372,17 @@ sealed partial class QuizWindow : Window
             TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 12, 0, 4),
         });
         var place = new List<string>();
-        if (!string.IsNullOrWhiteSpace(_quiz.ClassName)) place.Add("القسم: " + _quiz.ClassName);
-        if (!string.IsNullOrWhiteSpace(_quiz.Group)) place.Add("الفوج: " + _quiz.Group);
+        if (!string.IsNullOrWhiteSpace(_quiz.ClassName)) place.Add(L.T("القسم: ") + _quiz.ClassName);
+        if (!string.IsNullOrWhiteSpace(_quiz.Group)) place.Add(L.T("الفوج: ") + _quiz.Group);
         if (place.Count > 0)
             body.Children.Add(new TextBlock { Text = string.Join("     ", place), FontSize = F(18), Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Center });
 
         // Questions, points, time
         var stats = new UniformGrid { Rows = 1, Margin = new Thickness(0, 22, 0, 22) };
-        stats.Children.Add(Stat(_quiz.Questions.Count.ToString(), "سؤال"));
-        stats.Children.Add(Stat(Number(_quiz.Questions.Sum(q => q.Points)), "نقطة"));
+        stats.Children.Add(Stat(_quiz.Questions.Count.ToString(), L.T("سؤال")));
+        stats.Children.Add(Stat(Number(_quiz.Questions.Sum(q => q.Points)), L.T("نقطة")));
         var limit = _waiting ? _quiz.Duration : SecondsLeft;
-        stats.Children.Add(limit is { } s ? Stat(((s + 59) / 60).ToString(), "دقيقة") : Stat("—", "بدون وقت محدد"));
+        stats.Children.Add(limit is { } s ? Stat(((s + 59) / 60).ToString(), L.T("دقيقة")) : Stat("—", L.T("بدون وقت محدد")));
         body.Children.Add(stats);
 
         void Accept(string name)
@@ -400,7 +400,7 @@ sealed partial class QuizWindow : Window
         if (_quiz.Questions.Any(q => q.Multiple))
             body.Children.Add(new TextBlock
             {
-                Text = "بعض الأسئلة تقبل أكثر من إجابة صحيحة: ستجد ذلك مكتوباً فوق السؤال.",
+                Text = L.T("بعض الأسئلة تقبل أكثر من إجابة صحيحة: ستجد ذلك مكتوباً فوق السؤال."),
                 FontSize = F(15), Foreground = Amber, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 16, 0, 0),
             });
 
@@ -411,7 +411,7 @@ sealed partial class QuizWindow : Window
     /// <summary>The name typed freely (no class list). Returns what to focus.</summary>
     Action TypedNameInput(StackPanel body, Action<string> accept)
     {
-        body.Children.Add(new TextBlock { Text = "اكتب اسمك ولقبك:", FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        body.Children.Add(new TextBlock { Text = L.T("اكتب اسمك ولقبك:"), FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
         var box = NameBox(out var frame);
         body.Children.Add(frame);
         var start = StartButton();
@@ -449,7 +449,7 @@ sealed partial class QuizWindow : Window
 
     Button StartButton()
     {
-        var start = Primary("ابدأ الاختبار");
+        var start = Primary(L.T("ابدأ الاختبار"));
         start.HorizontalAlignment = HorizontalAlignment.Stretch;
         start.Margin = new Thickness(0, 20, 0, 0);
         return start;
@@ -485,8 +485,8 @@ sealed partial class QuizWindow : Window
 
         if (_quiz.RosterPickOnly)
         {
-            body.Children.Add(new TextBlock { Text = "اختر اسمك من القائمة:", FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) });
-            body.Children.Add(new TextBlock { Text = "اكتب أول حرف من لقبك للوصول إليه بسرعة.", FontSize = F(15), Foreground = Muted });
+            body.Children.Add(new TextBlock { Text = L.T("اختر اسمك من القائمة:"), FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) });
+            body.Children.Add(new TextBlock { Text = L.T("اكتب أول حرف من لقبك للوصول إليه بسرعة."), FontSize = F(15), Foreground = Muted });
             list.IsTextSearchEnabled = true;
             list.MaxHeight = F(22) * 2.05 * 4.5; // half a row shows there is more below
             foreach (var n in roster) list.Items.Add(n);
@@ -499,7 +499,7 @@ sealed partial class QuizWindow : Window
                 // A link, not a big button: the page must fit a 768-px high screen with the list and the start button.
                 var notHere = new TextBlock
                 {
-                    Text = "اسمي غير موجود في القائمة", FontSize = F(16), Foreground = Accent, Cursor = Cursors.Hand,
+                    Text = L.T("اسمي غير موجود في القائمة"), FontSize = F(16), Foreground = Accent, Cursor = Cursors.Hand,
                     TextDecorations = TextDecorations.Underline, Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
                 };
                 bool typed = _typedName.Trim().Length > 0 && InList(_typedName) is null;
@@ -507,7 +507,7 @@ sealed partial class QuizWindow : Window
                 box = typedBox;
                 if (!typed) typedBox.Text = "";
                 var typedPanel = new StackPanel { Visibility = typed ? Visibility.Visible : Visibility.Collapsed, Margin = new Thickness(0, 10, 0, 0) };
-                typedPanel.Children.Add(new TextBlock { Text = "اكتب اسمك ولقبك:", FontSize = F(19), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+                typedPanel.Children.Add(new TextBlock { Text = L.T("اكتب اسمك ولقبك:"), FontSize = F(19), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
                 typedPanel.Children.Add(frame);
                 notHere.MouseLeftButtonUp += (_, _) =>
                 {
@@ -536,7 +536,7 @@ sealed partial class QuizWindow : Window
                     accept(InList(name) ?? name);
                     return;
                 }
-                Fail("اضغط على اسمك في القائمة ثم «ابدأ الاختبار».");
+                Fail(L.T("اضغط على اسمك في القائمة ثم «ابدأ الاختبار»."));
             }
             start.Click += (_, _) => GoPicked();
             list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is not null) GoPicked(); };
@@ -556,7 +556,7 @@ sealed partial class QuizWindow : Window
         }
 
         // Type the first letters, pick among the names that match
-        body.Children.Add(new TextBlock { Text = "اكتب أول حروف اسمك أو لقبك، ثم اختر اسمك:", FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        body.Children.Add(new TextBlock { Text = L.T("اكتب أول حروف اسمك أو لقبك، ثم اختر اسمك:"), FontSize = F(21), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
         var nameBox = NameBox(out var nameFrame);
         body.Children.Add(nameFrame);
         list.Visibility = Visibility.Collapsed;
@@ -577,7 +577,7 @@ sealed partial class QuizWindow : Window
             list.Visibility = list.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (list.Items.Count == 1) list.SelectedIndex = 0;
             if (list.Items.Count == 0)
-                Fail(others ? "لا يوجد اسم يبدأ بهذه الحروف. تأكد من الكتابة، أو اكتب اسمك ولقبك كاملين." : "لا يوجد اسم يبدأ بهذه الحروف. تأكد من الكتابة.");
+                Fail(others ? L.T("لا يوجد اسم يبدأ بهذه الحروف. تأكد من الكتابة، أو اكتب اسمك ولقبك كاملين.") : L.T("لا يوجد اسم يبدأ بهذه الحروف. تأكد من الكتابة."));
         }
         void Pick(string name)
         {
@@ -612,7 +612,7 @@ sealed partial class QuizWindow : Window
                 return;
             }
             nameFrame.BorderBrush = ClockLow;
-            Fail(list.Items.Count > 0 ? "اضغط على اسمك في القائمة." : "اكتب أول حروف اسمك ثم اختره من القائمة. إذا لم تجده فنادِ الأستاذ.");
+            Fail(list.Items.Count > 0 ? L.T("اضغط على اسمك في القائمة.") : L.T("اكتب أول حروف اسمك ثم اختره من القائمة. إذا لم تجده فنادِ الأستاذ."));
             nameBox.Focus();
         }
         nameBox.TextChanged += (_, _) => Filter();
@@ -658,23 +658,27 @@ sealed partial class QuizWindow : Window
         });
         body.Children.Add(new TextBlock
         {
-            Text = "انتظر، سيبدأ الأستاذ الاختبار بعد قليل...", FontSize = F(22), Foreground = Muted,
+            Text = L.T("انتظر، سيبدأ الأستاذ الاختبار بعد قليل..."), FontSize = F(22), Foreground = Muted,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 18, 0, 6),
         });
         var limit = _quiz.Duration;
         body.Children.Add(new TextBlock
         {
-            Text = $"{_order.Count} سؤال" + (limit is { } s ? $" — {(s + 59) / 60} دقيقة تبدأ عند انطلاق الاختبار" : ""),
+            Text = L.T("{0} سؤال", _order.Count) + (limit is { } s ? L.T(" — {0} دقيقة تبدأ عند انطلاق الاختبار", (s + 59) / 60) : ""),
             FontSize = F(16), Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
         });
-        var edit = Secondary("تعديل الاسم");
+        var edit = Secondary(L.T("تعديل الاسم"));
         edit.Margin = new Thickness(0, 24, 0, 0);
         edit.Click += (_, _) => ShowNamePage();
         body.Children.Add(edit);
         _page.Content = Card(body, 700);
     }
+
+    /// <summary>Direction of a question: from its text, else from its first answer with text.</summary>
+    internal static FlowDirection QuestionFlow(QuizQuestionPayload q) =>
+        L.FlowOf(!string.IsNullOrWhiteSpace(q.Text) ? q.Text : q.Answers.Select(c => c.Text).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)));
 
     void ShowQuestion(bool top = false)
     {
@@ -683,18 +687,18 @@ sealed partial class QuizWindow : Window
         var q = _order[_index];
         SetCurrent(q.Id);
         int answered = _order.Count(x => _answers.ContainsKey(x.Id));
-        _header.Text = $"السؤال {_index + 1} من {_order.Count}";
+        _header.Text = L.T("السؤال {0} من {1}", _index + 1, _order.Count);
         UpdateProgress();
         _answers.TryGetValue(q.Id, out var ticked);
 
         var body = new StackPanel();
         var tags = new WrapPanel();
-        tags.Children.Add(Chip($"السؤال {_index + 1}", Accent, Brushes.White, F(15)));
-        tags.Children.Add(Chip(Number(q.Points) + (q.Points == 1 ? " نقطة" : " ن"), Tile, Muted, F(15)));
+        tags.Children.Add(Chip(L.T("السؤال {0}", _index + 1), Accent, Brushes.White, F(15)));
+        tags.Children.Add(Chip(Number(q.Points) + (q.Points == 1 ? L.T(" نقطة") : L.T(" ن")), Tile, Muted, F(15)));
         bool choice = string.IsNullOrEmpty(q.Kind);
-        if (q.Multiple && choice) tags.Children.Add(Chip("اختر كل الإجابات الصحيحة", AmberSoft, Amber, F(15)));
-        if (q.Kind == QuizKinds.Order) tags.Children.Add(Chip("رتّب بالسحب أو بالأسهم", AmberSoft, Amber, F(15)));
-        if (q.Kind == QuizKinds.Gaps) tags.Children.Add(Chip("اسحب كل بطاقة إلى مكانها", AmberSoft, Amber, F(15)));
+        if (q.Multiple && choice) tags.Children.Add(Chip(L.T("اختر كل الإجابات الصحيحة"), AmberSoft, Amber, F(15)));
+        if (q.Kind == QuizKinds.Order) tags.Children.Add(Chip(L.T("رتّب بالسحب أو بالأسهم"), AmberSoft, Amber, F(15)));
+        if (q.Kind == QuizKinds.Gaps) tags.Children.Add(Chip(L.T("اسحب كل بطاقة إلى مكانها"), AmberSoft, Amber, F(15)));
         body.Children.Add(tags);
         if (q.Kind == QuizKinds.Gaps) body.Children.Add(GapsBody(q)); // the text and picture hold the gaps
         else
@@ -719,14 +723,19 @@ sealed partial class QuizWindow : Window
             }
             body.Children.Add(choices);
         }
+        // The question and its answers read in the quiz's own direction (an Arabic quiz in a French program, a
+        // French lesson in the Arabic one); the tags above and the buttons below follow the program.
+        var contentFlow = QuestionFlow(q);
+        foreach (UIElement part in body.Children.Cast<UIElement>().Skip(1))
+            if (part is FrameworkElement fe) fe.FlowDirection = contentFlow;
 
         // Navigation: previous / next, plus one small button per question to jump (answered ones are blue).
         var nav = new DockPanel { Margin = new Thickness(0, 28, 0, 0), LastChildFill = true };
-        var prev = Secondary("السابق");
+        var prev = Secondary(L.T("السابق"));
         prev.IsEnabled = _index > 0;
         prev.Click += (_, _) => { _index--; ShowQuestion(top: true); };
         bool last = _index == _order.Count - 1;
-        var next = last ? Big("إنهاء الاختبار", Green, Green, Brushes.White) : Primary("التالي");
+        var next = last ? Big(L.T("إنهاء الاختبار"), Green, Green, Brushes.White) : Primary(L.T("التالي"));
         next.Click += (_, _) =>
         {
             if (!last)
@@ -741,7 +750,7 @@ sealed partial class QuizWindow : Window
         nav.Children.Add(Docked(next, Dock.Right));
         nav.Children.Add(new TextBlock
         {
-            Text = $"أجبت عن {answered} من {_order.Count}", FontSize = F(16), Foreground = Muted,
+            Text = L.T("أجبت عن {0} من {1}", answered, _order.Count), FontSize = F(16), Foreground = Muted,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         });
         body.Children.Add(nav);
@@ -832,10 +841,9 @@ sealed partial class QuizWindow : Window
         int missing = _order.Count(q => !_answers.ContainsKey(q.Id));
         if (missing > 0 && !timeUp)
         {
-            var text = $"لم تُجب عن {missing} سؤال. هل تريد إنهاء الاختبار؟";
+            var text = L.T("لم تُجب عن {0} سؤال. هل تريد إنهاء الاختبار؟", missing);
             _asking = true;
-            var answer = MessageBox.Show(this, text, Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No,
-                MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            var answer = MsgBox.Show(this, text, Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
             _asking = false;
             if (_submitted || answer != MessageBoxResult.Yes) return; // _submitted: the time ran out meanwhile
         }
@@ -865,13 +873,13 @@ sealed partial class QuizWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             },
         };
-        var close = Secondary("إغلاق");
+        var close = Secondary(L.T("إغلاق"));
         close.Margin = new Thickness(0, 8, 0, 0);
         close.Click += (_, _) => { AllowClose = true; Close(); };
         var body = new StackPanel { Children = { circle } };
         if (TimedOut)
-            body.Children.Add(new TextBlock { Text = "انتهى الوقت", FontSize = F(32), FontWeight = FontWeights.Bold, Foreground = ClockLow, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 6) });
-        body.Children.Add(new TextBlock { Text = _preview ? "انتهت المعاينة (لم يُرسل شيء)" : "تم إرسال إجاباتك إلى الأستاذ", FontSize = F(28), HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+            body.Children.Add(new TextBlock { Text = L.T("انتهى الوقت"), FontSize = F(32), FontWeight = FontWeights.Bold, Foreground = ClockLow, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 6) });
+        body.Children.Add(new TextBlock { Text = _preview ? L.T("انتهت المعاينة (لم يُرسل شيء)") : L.T("تم إرسال إجاباتك إلى الأستاذ"), FontSize = F(28), HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
         if (StudentName is not null)
             body.Children.Add(new TextBlock { Text = StudentName, FontSize = F(18), Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
         body.Children.Add(new TextBlock

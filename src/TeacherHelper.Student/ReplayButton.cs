@@ -36,7 +36,7 @@ sealed class ReplayButton : Window
 
     public ReplayButton(double seconds)
     {
-        Title = "إعادة مشاهدة العرض";
+        Title = L.T("إعادة مشاهدة العرض");
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -45,7 +45,7 @@ sealed class ReplayButton : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         SizeToContent = SizeToContent.WidthAndHeight;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI");
 
         var play = new Path
@@ -67,7 +67,7 @@ sealed class ReplayButton : Window
             Child = new Grid { Children = { play }, Margin = new Thickness(11, 0, 7, 0) },
         };
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0) };
-        text.Children.Add(new TextBlock { Text = "إعادة مشاهدة العرض", Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.SemiBold });
+        text.Children.Add(new TextBlock { Text = L.T("إعادة مشاهدة العرض"), Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.SemiBold });
         text.Children.Add(new TextBlock { Text = Duration(seconds), Foreground = new SolidColorBrush(Color.FromRgb(0xC8, 0xD0, 0xDA)), FontSize = 12 });
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(circle);
@@ -80,7 +80,7 @@ sealed class ReplayButton : Window
             Padding = new Thickness(6, 6, 14, 6),
             Cursor = Cursors.Hand,
             Child = row,
-            ToolTip = "انقر لمشاهدة ما عرضه الأستاذ مرة أخرى.\nالمسافة: إيقاف مؤقت / متابعة — الأسهم: ترجيع / تقديم — نقرتان: ملء الشاشة.\nيمكنك سحب هذا الزر إلى مكان آخر.",
+            ToolTip = L.T("انقر لمشاهدة ما عرضه الأستاذ مرة أخرى.\nالمسافة: إيقاف مؤقت / متابعة — الأسهم: ترجيع / تقديم — نقرتان: ملء الشاشة.\nيمكنك سحب هذا الزر إلى مكان آخر."),
         };
         ToolTipService.SetInitialShowDelay(_pill, 300);
         _text = text;
@@ -187,6 +187,6 @@ sealed class ReplayButton : Window
     static string Duration(double seconds)
     {
         int s = (int)Math.Round(seconds);
-        return s < 60 ? $"{s} ثانية" : $"{s / 60}:{s % 60:00} دقيقة";
+        return s < 60 ? L.T("{0} ثانية", s) : L.T("{0}:{1:00} دقيقة", s / 60, s % 60);
     }
 }

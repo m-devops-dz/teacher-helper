@@ -109,7 +109,7 @@ public sealed class QuizQuestion
 
 public sealed class Quiz
 {
-    public string Title { get; set; } = "اختبار";
+    public string Title { get; set; } = L.T("اختبار");
     public bool ShuffleAnswers { get; set; } = true;
 
     /// <summary>The questions in a different order on each PC (quiz files without this setting: random, as before).</summary>
@@ -139,23 +139,23 @@ public sealed class Quiz
     /// <summary>Returns what is missing before the quiz can be sent, or null.</summary>
     public string? Problem()
     {
-        if (Questions.Count == 0) return "أضف سؤالاً واحداً على الأقل.";
-        if (DurationMinutes < 0 || DurationMinutes > QuizSession.MaxMinutes) return $"مدة الاختبار: من 0 (بدون حد) إلى {QuizSession.MaxMinutes} دقيقة.";
+        if (Questions.Count == 0) return L.T("أضف سؤالاً واحداً على الأقل.");
+        if (DurationMinutes < 0 || DurationMinutes > QuizSession.MaxMinutes) return L.T("مدة الاختبار: من 0 (بدون حد) إلى {0} دقيقة.", QuizSession.MaxMinutes);
         for (int i = 0; i < Questions.Count; i++)
         {
             var q = Questions[i];
-            var n = $"السؤال {i + 1}: ";
-            if (string.IsNullOrWhiteSpace(q.Text) && q.Image is null) return n + "اكتب نص السؤال أو أضف صورة.";
-            if (!QuizQuestion.ValidPoints(q.Points)) return n + "نقاط السؤال: عدد أكبر من 0 بأرباع النقطة (مثال: 0.5 أو 2 أو 4.5).";
+            var n = L.T("السؤال {0}: ", i + 1);
+            if (string.IsNullOrWhiteSpace(q.Text) && q.Image is null) return n + L.T("اكتب نص السؤال أو أضف صورة.");
+            if (!QuizQuestion.ValidPoints(q.Points)) return n + L.T("نقاط السؤال: عدد أكبر من 0 بأرباع النقطة (مثال: 0.5 أو 2 أو 4.5).");
             if (q.Kind != QuizKind.Choice)
             {
                 if (KindProblem(q) is { } p) return n + p;
                 continue;
             }
             var filled = q.Filled();
-            if (filled.Count < 2) return n + "يلزم جوابان على الأقل.";
-            if (q.Multiple && filled.Count(a => a.Correct) == 0) return n + "حدد إجابة صحيحة واحدة على الأقل.";
-            if (!q.Multiple && filled.Count(a => a.Correct) != 1) return n + "حدد جواباً صحيحاً واحداً.";
+            if (filled.Count < 2) return n + L.T("يلزم جوابان على الأقل.");
+            if (q.Multiple && filled.Count(a => a.Correct) == 0) return n + L.T("حدد إجابة صحيحة واحدة على الأقل.");
+            if (!q.Multiple && filled.Count(a => a.Correct) != 1) return n + L.T("حدد جواباً صحيحاً واحداً.");
         }
         return null;
     }
@@ -165,25 +165,25 @@ public sealed class Quiz
         var filled = q.Filled();
         if (q.Kind == QuizKind.Order)
         {
-            if (filled.Count < 2) return "يلزم عنصران على الأقل للترتيب.";
-            if (filled.Count > QuizQuestion.MaxItems) return $"{QuizQuestion.MaxItems} عناصر على الأكثر.";
-            if (filled.Select(a => a.Content).Distinct().Count() < filled.Count) return "عنصران متطابقان: لا يمكن معرفة ترتيبهما.";
+            if (filled.Count < 2) return L.T("يلزم عنصران على الأقل للترتيب.");
+            if (filled.Count > QuizQuestion.MaxItems) return L.T("{0} عناصر على الأكثر.", QuizQuestion.MaxItems);
+            if (filled.Select(a => a.Content).Distinct().Count() < filled.Count) return L.T("عنصران متطابقان: لا يمكن معرفة ترتيبهما.");
             return null;
         }
         var gaps = q.GapNumbers();
-        if (q.GapsOnImage && q.Image is null) return "اختر صورة ثم ارسم عليها الفراغات.";
+        if (q.GapsOnImage && q.Image is null) return L.T("اختر صورة ثم ارسم عليها الفراغات.");
         if (gaps.Count == 0)
-            return q.GapsOnImage ? "ارسم فراغاً واحداً على الأقل على الصورة." : "ضع فراغاً واحداً على الأقل في النص: [1] أو [2]...";
-        if (gaps.Count > QuizQuestion.MaxGaps) return $"{QuizQuestion.MaxGaps} فراغات على الأكثر.";
-        if (filled.Count > QuizQuestion.MaxCards) return $"{QuizQuestion.MaxCards} بطاقات على الأكثر.";
+            return q.GapsOnImage ? L.T("ارسم فراغاً واحداً على الأقل على الصورة.") : L.T("ضع فراغاً واحداً على الأقل في النص: [1] أو [2]...");
+        if (gaps.Count > QuizQuestion.MaxGaps) return L.T("{0} فراغات على الأكثر.", QuizQuestion.MaxGaps);
+        if (filled.Count > QuizQuestion.MaxCards) return L.T("{0} بطاقات على الأكثر.", QuizQuestion.MaxCards);
         foreach (var g in gaps)
         {
             int cards = filled.Count(a => a.Gap == g);
-            if (cards == 0) return $"الفراغ {g} بدون بطاقة: اكتب كلمته أو أضف صورته في البطاقات.";
-            if (cards > 1) return $"للفراغ {g} أكثر من بطاقة: بطاقة واحدة لكل فراغ.";
+            if (cards == 0) return L.T("الفراغ {0} بدون بطاقة: اكتب كلمته أو أضف صورته في البطاقات.", g);
+            if (cards > 1) return L.T("للفراغ {0} أكثر من بطاقة: بطاقة واحدة لكل فراغ.", g);
         }
         if (filled.FirstOrDefault(a => a.Gap != 0 && !gaps.Contains(a.Gap)) is { } lost)
-            return $"بطاقة مرتبطة بالفراغ {lost.Gap} وهو غير موجود.";
+            return L.T("بطاقة مرتبطة بالفراغ {0} وهو غير موجود.", lost.Gap);
         return null;
     }
 
@@ -314,7 +314,12 @@ public sealed class Quiz
 /// <summary>What the teacher enters each time a quiz is sent (not stored in the quiz file).</summary>
 public sealed class QuizSetup
 {
-    public static readonly string[] Kinds = { "فرض", "امتحان", "نشاط" };
+    /// <summary>Saved and compared in Arabic (settings, reports, the marks file); shown with <see cref="KindLabel"/>.</summary>
+    public static readonly string[] Kinds = { "فرض", "امتحان", "نشاط" }; // no-l10n
+
+    /// <summary>A kind in the program's language.</summary>
+    public static string KindLabel(string kind) =>
+        kind == Kinds[0] ? L.T("فرض") : kind == Kinds[1] ? L.T("امتحان") : kind == Kinds[2] ? L.T("نشاط") : kind;
     public static readonly int[] FontChoices = { 60, 70, 80, 90, 100, 115, 130, 150 };
 
     public string Kind { get; set; } = Kinds[0];
@@ -344,7 +349,7 @@ public sealed class QuizSetup
 
     /// <summary>"فرض — 3 م 2 — الفوج 1"</summary>
     public string Describe() =>
-        string.Join(" — ", new[] { Kind, ClassName, Group.Length == 0 ? "" : "الفوج " + Group }.Where(x => x.Length > 0));
+        string.Join(" — ", new[] { KindLabel(Kind), ClassName, Group.Length == 0 ? "" : L.T("الفوج ") + Group }.Where(x => x.Length > 0));
 }
 
 /// <summary>
@@ -579,14 +584,14 @@ public sealed class QuizRow : ObservableObject
     public bool Duplicate { get => _duplicate; internal set { if (Set(ref _duplicate, value)) Raise(nameof(Status)); } }
     bool _duplicate;
 
-    public string Status => (Duplicate ? "اسم مكرر! — " : "") + PlainStatus;
+    public string Status => (Duplicate ? L.T("اسم مكرر! — ") : "") + PlainStatus;
 
     string PlainStatus =>
-        Submitted ? (TimedOut ? "انتهى وقته" : "أنهى")
-        : !Pc.Online ? "غير متصل"
-        : Name is null ? "يكتب اسمه..."
-        : Waiting ? "جاهز، ينتظر البدء"
-        : $"يجيب ({Answers.Count}/{Cells.Count})";
+        Submitted ? (TimedOut ? L.T("انتهى وقته") : L.T("أنهى"))
+        : !Pc.Online ? L.T("غير متصل")
+        : Name is null ? L.T("يكتب اسمه...")
+        : Waiting ? L.T("جاهز، ينتظر البدء")
+        : L.T("يجيب ({0}/{1})", Answers.Count, Cells.Count);
 
     /// <summary>The quiz has not been started by the teacher yet (see <see cref="QuizSetup.WaitForStart"/>).</summary>
     internal bool Waiting
@@ -727,7 +732,7 @@ public sealed class QuizSession
         p.Waiting = Waiting;
         p.Duration = Waiting && Quiz.DurationMinutes > 0 ? Quiz.DurationMinutes * 60 : null;
         p.Reset = reset;
-        p.Kind = Setup.Kind;
+        p.Kind = QuizSetup.KindLabel(Setup.Kind); // shown to the students only
         p.ClassName = Setup.ClassName;
         p.Group = Setup.Group;
         p.Acks = true;
@@ -833,10 +838,10 @@ public sealed class QuizSession
         var sb = new StringBuilder();
         sb.Append(Clean(Quiz.Title)).Append('\t').Append(Clean(Setup.Describe())).Append('\t')
             .Append(StartedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)).Append("\r\n");
-        sb.Append("الحاسوب\tالاسم");
+        sb.Append(L.T("الحاسوب\tالاسم"));
         for (int i = 0; i < Quiz.Questions.Count; i++)
-            sb.Append("\tس").Append(i + 1).Append(" (").Append(QuizText.Number(Quiz.Questions[i].Points)).Append(')');
-        sb.Append("\tالنتيجة\tمن\tعلى 20\r\n");
+            sb.Append(L.T("\tس")).Append(i + 1).Append(" (").Append(QuizText.Number(Quiz.Questions[i].Points)).Append(')');
+        sb.Append(L.T("\tالنتيجة\tمن\tعلى 20\r\n"));
         foreach (var r in Rows)
         {
             sb.Append(Clean(r.Pc.PcLabel)).Append('\t').Append(Clean(r.Name ?? ""));
@@ -864,9 +869,9 @@ static class QuizText
     /// <summary>" — ترتيب", " — عدة إجابات صحيحة"... ("" for a plain multiple choice).</summary>
     public static string KindNote(QuizQuestion q) => q.Kind switch
     {
-        QuizKind.Order => " — ترتيب",
-        QuizKind.Gaps => " — ملء الفراغات",
-        _ => q.Multiple ? " — عدة إجابات صحيحة" : "",
+        QuizKind.Order => L.T(" — ترتيب"),
+        QuizKind.Gaps => L.T(" — ملء الفراغات"),
+        _ => q.Multiple ? L.T(" — عدة إجابات صحيحة") : "",
     };
 
     /// <summary>The mark on the usual /20 scale.</summary>

@@ -158,27 +158,25 @@ public sealed class TeacherController : ObservableObject
     public string Activity { get => _activity; set => Set(ref _activity, value); }
 
     public int OnlineCount => Students.Count(s => s.Online);
-    public string CountText => $"المتصلون: {OnlineCount} / {Students.Count}";
+    public string CountText => L.T("المتصلون: {0} / {1}", OnlineCount, Students.Count);
 
     /// <summary>Students waiting for help (status bar).</summary>
     public int HelpCount => Students.Count(s => s.Online && s.HelpRaised);
-    public string HelpText => HelpCount == 0 ? "" : $"طلبات المساعدة: {HelpCount}";
+    public string HelpText => HelpCount == 0 ? "" : L.T("طلبات المساعدة: {0}", HelpCount);
 
     /// <summary>PCs turned away lately because their class password differs from ours.</summary>
     public int WrongPasswordCount => Students.Count(s => s.State == StudentStateKind.WrongPassword);
 
     public string WrongPasswordText =>
         WrongPasswordCount == 0 ? ""
-        : (WrongPasswordCount == 1 ? "حاسوب واحد" : $"{WrongPasswordCount} حواسيب") + " بكلمة سر قسم مختلفة"
-          + (OnlineCount == 0 && WrongPasswordCount >= 2 ? " — ربما كلمة سرك هي المختلفة (الإعدادات)" : "");
+        : (WrongPasswordCount == 1 ? L.T("حاسوب واحد") : L.T("{0} حواسيب", WrongPasswordCount)) + L.T(" بكلمة سر قسم مختلفة")
+          + (OnlineCount == 0 && WrongPasswordCount >= 2 ? L.T(" — ربما كلمة سرك هي المختلفة (الإعدادات)") : "");
 
     public string WrongPasswordHint => WrongPasswordCount == 0 ? "" : WrongPasswordNote
-        + "\n\nإذا كانت كل الحواسيب كذلك فالأرجح أن كلمة سر الأستاذ هي المختلفة: غيّرها من الإعدادات ← كلمة سر القسم ثم أعد تشغيل البرنامج.";
+        + L.T("\n\nإذا كانت كل الحواسيب كذلك فالأرجح أن كلمة سر الأستاذ هي المختلفة: غيّرها من الإعدادات ← كلمة سر القسم ثم أعد تشغيل البرنامج.");
 
-    const string WrongPasswordNote =
-        "كلمة سر القسم على هذا الحاسوب تختلف عن كلمة سرك (ليست مشكلة جدار حماية). "
-        + "على حاسوب التلميذ: انقر بالزر الأيمن على أيقونة قاعتي قرب الساعة ← «إدخال كلمة سر القسم الصحيحة» واكتب كلمة سرك، "
-        + "أو أعد تثبيت برنامج التلميذ بكلمة السر الصحيحة.";
+    static string WrongPasswordNote =>
+        L.T("كلمة سر القسم على هذا الحاسوب تختلف عن كلمة سرك (ليست مشكلة جدار حماية). على حاسوب التلميذ: انقر بالزر الأيمن على أيقونة قاعتي قرب الساعة ← «إدخال كلمة سر القسم الصحيحة» واكتب كلمة سرك، أو أعد تثبيت برنامج التلميذ بكلمة السر الصحيحة.");
 
     /// <summary>The student retries every 30 s while turned away; without a new try for this long the tile is just offline.</summary>
     static readonly TimeSpan WrongPasswordExpiry = TimeSpan.FromSeconds(95);
@@ -191,23 +189,23 @@ public sealed class TeacherController : ObservableObject
         get
         {
             var ips = NetUtil.LocalAddresses().Select(u => u.Address.ToString()).Distinct().ToList();
-            return ips.Count == 0 ? "لا توجد شبكة" : "عنوان الأستاذ: " + string.Join("، ", ips);
+            return ips.Count == 0 ? L.T("لا توجد شبكة") : L.T("عنوان الأستاذ: ") + string.Join(L.T("، "), ips);
         }
     }
 
     public bool CasterOk => ScreenCaster.FfmpegPath is not null;
 
     public string CasterText =>
-        ScreenCaster.FfmpegPath is null ? "ffmpeg.exe غير موجود — أعد التثبيت"
-        : _detecting ? "فحص كرت الشاشة..."
-        : "عرض الشاشة: " + EncoderLabel(Settings.Encoder) + (Settings.Multicast ? " · جماعي" : " · فردي");
+        ScreenCaster.FfmpegPath is null ? L.T("ffmpeg.exe غير موجود — أعد التثبيت")
+        : _detecting ? L.T("فحص كرت الشاشة...")
+        : L.T("عرض الشاشة: ") + EncoderLabel(Settings.Encoder) + (Settings.Multicast ? L.T(" · جماعي") : L.T(" · فردي"));
 
     static string EncoderLabel(string? encoder) => encoder switch
     {
         "h264_qsv" => "Intel Quick Sync",
         "h264_amf" => "AMD",
         "h264_nvenc" => "NVIDIA",
-        _ => "المعالج",
+        _ => L.T("المعالج"),
     };
 
     /// <summary>Starts listening; <paramref name="portWait"/>: how long to retry while the port is still taken.</summary>
@@ -231,18 +229,18 @@ public sealed class TeacherController : ObservableObject
         var macs = targets.Where(t => !t.Online && t.Mac is not null).Select(t => t.Mac).Distinct().ToList();
         if (macs.Count == 0)
         {
-            if (!quiet) Activity = "لا يوجد حاسوب مطفأ معروف العنوان (MAC) لتشغيله";
+            if (!quiet) Activity = L.T("لا يوجد حاسوب مطفأ معروف العنوان (MAC) لتشغيله");
             return;
         }
         try
         {
             int sent = await WakeOnLan.WakeAsync(macs);
-            Activity = $"أُرسل أمر التشغيل (Wake-on-LAN) إلى {sent} حاسوب";
+            Activity = L.T("أُرسل أمر التشغيل (Wake-on-LAN) إلى {0} حاسوب", sent);
         }
         catch (Exception ex)
         {
             Log.Error("Wake-on-LAN failed", ex);
-            if (!quiet) Activity = "تعذر إرسال أمر التشغيل: " + ex.Message;
+            if (!quiet) Activity = L.T("تعذر إرسال أمر التشغيل: ") + ex.Message;
         }
     }
 
@@ -323,7 +321,7 @@ public sealed class TeacherController : ObservableObject
             // push each other off every 2 s. The one already here stays; the other is told to wait (30 s retries).
             Log.Info($"{item.PcLabel}: session {hello.Session} uses the same account ({hello.User}) as session {live.Hello.Session}; turned away");
             item.Note = DuplicateNotePrefix + $" ({hello.User}): " +
-                        "اجعل لكل مقعد حساباً خاصاً به، وإلا يظهر مقعد واحد فقط.";
+                        L.T("اجعل لكل مقعد حساباً خاصاً به، وإلا يظهر مقعد واحد فقط.");
             item.DuplicateAt = DateTime.Now;
             _ = TurnAwayAsync(s);
             return;
@@ -518,7 +516,7 @@ public sealed class TeacherController : ObservableObject
             int sent = Students.Count(s => s.HasSentFiles);
             if (sent == 0) return "";
             int total = Students.Count(s => s.Online || s.HasSentFiles);
-            return $"أرسل الملفات: {sent} من {total}";
+            return L.T("أرسل الملفات: {0} من {1}", sent, total);
         }
     }
 
@@ -531,7 +529,7 @@ public sealed class TeacherController : ObservableObject
             Settings.AllowStudentFiles = value;
             Settings.Save();
             Raise(nameof(AllowStudentFiles));
-            Activity = value ? "استقبال ملفات التلاميذ: مفعّل" : "استقبال ملفات التلاميذ: متوقف";
+            Activity = value ? L.T("استقبال ملفات التلاميذ: مفعّل") : L.T("استقبال ملفات التلاميذ: متوقف");
         }
     }
 
@@ -563,7 +561,7 @@ public sealed class TeacherController : ObservableObject
     {
         foreach (var s in Students) s.ClearSentFiles();
         Raise(nameof(AnyStudentSentFiles), nameof(SentFilesSummary));
-        Activity = "تم مسح علامات إرسال الملفات";
+        Activity = L.T("تم مسح علامات إرسال الملفات");
     }
 
     /// <summary>A new user on a multiseat PC was put on a guessed seat: ask the teacher which screen it is.</summary>
@@ -586,7 +584,7 @@ public sealed class TeacherController : ObservableObject
         q.Session.Close();
     }
 
-    const string DuplicateNotePrefix = "مقعدان على هذا الحاسوب يستعملان نفس حساب ويندوز";
+    static string DuplicateNotePrefix => L.T("مقعدان على هذا الحاسوب يستعملان نفس حساب ويندوز");
 
     /// <summary>Another Windows session than the connection already open (0 = an agent before 1.3.8: unknown).</summary>
     static bool OtherSession(HelloPayload a, HelloPayload b) => a.Session != 0 && b.Session != 0 && a.Session != b.Session;
@@ -759,7 +757,7 @@ public sealed class TeacherController : ObservableObject
                     if (!r.Ok && r.Command == MsgType.ViewStart && _viewWindow?.Item == item)
                     {
                         _viewer.Stop();
-                        _viewWindow.OnEnded(r.Message ?? "تعذر عرض شاشة التلميذ");
+                        _viewWindow.OnEnded(r.Message ?? L.T("تعذر عرض شاشة التلميذ"));
                     }
                     if (r.Command == MsgType.Upgrade) OnUpgradeResult(item, r);
                     if (r.Command == MsgType.FreezInstall) OnFreezInstallResult(item, r);
@@ -898,14 +896,14 @@ public sealed class TeacherController : ObservableObject
     {
         foreach (var t in targets) t.DesiredLocked = true;
         await Task.WhenAll(targets.Where(t => t.Online).Select(SendLockAsync));
-        Activity = $"تم قفل {targets.Count(t => t.Online)} حاسوب";
+        Activity = L.T("تم قفل {0} حاسوب", targets.Count(t => t.Online));
     }
 
     public async Task UnlockAsync(IReadOnlyList<StudentItem> targets)
     {
         foreach (var t in targets) t.DesiredLocked = false;
         await Task.WhenAll(targets.Where(t => t.Online).Select(t => Send(t, MsgType.Unlock)));
-        Activity = $"تم فتح {targets.Count(t => t.Online)} حاسوب";
+        Activity = L.T("تم فتح {0} حاسوب", targets.Count(t => t.Online));
     }
 
     async Task SendLockAsync(StudentItem item)
@@ -972,7 +970,7 @@ public sealed class TeacherController : ObservableObject
     public async Task<string?> StartShareAsync(IReadOnlyList<StudentItem> targets)
     {
         if (Settings.UseRdp) return await StartRdpShareAsync(targets);
-        if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود بجانب برنامج الأستاذ — أعد التثبيت.";
+        if (ScreenCaster.FfmpegPath is null) return L.T("ffmpeg.exe غير موجود بجانب برنامج الأستاذ — أعد التثبيت.");
         _separateCursor = Settings.SeparateCursor && targets.Where(t => t.Online).All(CanDrawCursor);
         _cursorPeers.Clear();
         try
@@ -982,7 +980,7 @@ public sealed class TeacherController : ObservableObject
         catch (Exception ex)
         {
             Log.Error("Screen capture could not start", ex);
-            return "تعذر بدء التقاط الشاشة: " + ex.Message;
+            return L.T("تعذر بدء التقاط الشاشة: ") + ex.Message;
         }
 
         ShareAllowClose = false; // every share starts locked
@@ -990,7 +988,7 @@ public sealed class TeacherController : ObservableObject
         foreach (var t in targets) t.DesiredViewing = true;
         var online = targets.Where(t => t.Online).ToList();
         await Task.WhenAll(online.Select(SendShareAsync));
-        Activity = $"شاشتك معروضة على {online.Count} حاسوب";
+        Activity = L.T("شاشتك معروضة على {0} حاسوب", online.Count);
         return null;
     }
 
@@ -1007,7 +1005,7 @@ public sealed class TeacherController : ObservableObject
         catch (Exception ex)
         {
             Log.Error("RDP share could not start", ex);
-            return "تعذر بدء العرض عبر RDP: " + ex.Message;
+            return L.T("تعذر بدء العرض عبر RDP: ") + ex.Message;
         }
 
         ShareAllowClose = false; // every share starts locked
@@ -1015,7 +1013,7 @@ public sealed class TeacherController : ObservableObject
         foreach (var t in targets) t.DesiredViewing = true;
         var online = targets.Where(t => t.Online).ToList();
         await Task.WhenAll(online.Select(SendShareAsync));
-        Activity = $"شاشتك معروضة على {online.Count} حاسوب (RDP تجريبي)";
+        Activity = L.T("شاشتك معروضة على {0} حاسوب (RDP تجريبي)", online.Count);
         return null;
     }
 
@@ -1051,7 +1049,7 @@ public sealed class TeacherController : ObservableObject
                 Log.Error("Restart failed", ex);
             }
         }
-        Activity = "توقف التقاط الشاشة: " + error;
+        Activity = L.T("توقف التقاط الشاشة: ") + error;
     }
 
     Task<bool> SendShareAsync(StudentItem item)
@@ -1086,7 +1084,7 @@ public sealed class TeacherController : ObservableObject
         if (!IsSharing) return;
         var viewers = Students.Where(s => s.DesiredViewing && s.Online).ToList();
         await Task.WhenAll(viewers.Select(s => Send(s, MsgType.ShareAllowClose, new ShareAllowClosePayload { Allow = allow })));
-        Activity = allow ? "يمكن للتلاميذ الآن إغلاق العرض" : "لم يعد إغلاق العرض مسموحاً: يعود العرض عند من أغلقه";
+        Activity = allow ? L.T("يمكن للتلاميذ الآن إغلاق العرض") : L.T("لم يعد إغلاق العرض مسموحاً: يعود العرض عند من أغلقه");
     }
 
     /// <summary>Removes the "watch the share again" button from these PCs (a new share replaces it anyway).</summary>
@@ -1094,7 +1092,7 @@ public sealed class TeacherController : ObservableObject
     {
         var online = targets.Where(t => t.Online).ToList();
         await Task.WhenAll(online.Select(t => Send(t, MsgType.ReplayClear)));
-        Activity = $"أُزيل زر إعادة مشاهدة العرض من {online.Count} حاسوب";
+        Activity = L.T("أُزيل زر إعادة مشاهدة العرض من {0} حاسوب", online.Count);
     }
 
     // ---------------------------------------------------------------- mouse pointer while sharing
@@ -1104,8 +1102,8 @@ public sealed class TeacherController : ObservableObject
 
     static bool CanDrawCursor(StudentItem s) => System.Version.TryParse(s.Version, out var v) && v >= SeparateCursorSince;
 
-    public const string OldStudentsCursorNote =
-        "بعض الحواسيب عليها برنامج تلميذ قديم: يبقى مؤشر الفأرة داخل الصورة. حدّث برنامج التلميذ لحركة أنعم.";
+    public static string OldStudentsCursorNote =>
+        L.T("بعض الحواسيب عليها برنامج تلميذ قديم: يبقى مؤشر الفأرة داخل الصورة. حدّث برنامج التلميذ لحركة أنعم.");
 
     /// <summary>The share in progress sends the pointer apart from the video.</summary>
     public bool SeparateCursorActive => IsSharing && _separateCursor;
@@ -1134,7 +1132,7 @@ public sealed class TeacherController : ObservableObject
         catch (Exception ex)
         {
             Log.Error("Screen capture could not restart", ex);
-            Activity = "تعذر إعادة تشغيل التقاط الشاشة: " + ex.Message;
+            Activity = L.T("تعذر إعادة تشغيل التقاط الشاشة: ") + ex.Message;
             return note;
         }
         await Task.WhenAll(viewers.Select(SendShareAsync));
@@ -1192,8 +1190,8 @@ public sealed class TeacherController : ObservableObject
     /// </summary>
     public async Task<string?> ExhibitAsync(StudentItem item)
     {
-        if (!item.Online || item.Session is null) return "هذا الحاسوب غير متصل.";
-        if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود — أعد تثبيت برنامج الأستاذ.";
+        if (!item.Online || item.Session is null) return L.T("هذا الحاسوب غير متصل.");
+        if (ScreenCaster.FfmpegPath is null) return L.T("ffmpeg.exe غير موجود — أعد تثبيت برنامج الأستاذ.");
         if (IsSharing) await StopShareAsync();
 
         _separateCursor = false; // the student's FFmpeg draws its pointer into the picture
@@ -1206,7 +1204,7 @@ public sealed class TeacherController : ObservableObject
         catch (Exception ex)
         {
             Log.Error("Relay could not start", ex);
-            return "تعذر بدء العرض: " + ex.Message;
+            return L.T("تعذر بدء العرض: ") + ex.Message;
         }
         Exhibited = item;
         IsSharing = true;
@@ -1226,7 +1224,7 @@ public sealed class TeacherController : ObservableObject
             return error;
         }
         Log.Info($"Showing {item.PcLabel}'s screen to {online.Count} PCs");
-        Activity = $"شاشة {item.DisplayName} معروضة على {online.Count} حاسوب";
+        Activity = L.T("شاشة {0} معروضة على {1} حاسوب", item.DisplayName, online.Count);
         return null;
     }
 
@@ -1243,7 +1241,7 @@ public sealed class TeacherController : ObservableObject
         _cursorPeers.Clear();
         _caster.Stop();
         _rdp.Stop();
-        Activity = "توقف عرض الشاشة";
+        Activity = L.T("توقف عرض الشاشة");
         // Still watching that PC: back to the sharper viewer stream.
         if (exhibit is not null && _viewWindow?.Item == exhibit && exhibit.Online) await WatchAsync(exhibit);
     }
@@ -1260,7 +1258,7 @@ public sealed class TeacherController : ObservableObject
         var online = targets.Where(t => t.Online).ToList();
         await Task.WhenAll(online.Select(t => Send(t, MsgType.Clean, request)));
         if (Settings.LockAfterClean) await LockAsync(targets);
-        Activity = $"تم إرسال أمر التنظيف إلى {online.Count} حاسوب";
+        Activity = L.T("تم إرسال أمر التنظيف إلى {0} حاسوب", online.Count);
     }
 
     // ---------------------------------------------------------------- list management
@@ -1281,7 +1279,7 @@ public sealed class TeacherController : ObservableObject
     /// <summary>The group in the lab now: the one the teacher picked, or the one whose hours are now.</summary>
     public SchoolClass? CurrentClass { get => _currentClass; private set { if (Set(ref _currentClass, value)) Raise(nameof(ClassText)); } }
 
-    public string ClassText => CurrentClass is null ? "" : "الفوج: " + CurrentClass.Name;
+    public string ClassText => CurrentClass is null ? "" : L.T("الفوج: ") + CurrentClass.Name;
 
     /// <summary>Picked by the teacher: null = by the timetable, "" = no group. Kept until the lesson ends (2 h at most).</summary>
     public string? ClassChoice
@@ -1350,7 +1348,7 @@ public sealed class TeacherController : ObservableObject
         record.Absent = cls.Students.Where(s => !ids.Contains(s.Id)).Select(s => s.Id).ToList();
         if (CurrentClass != cls) ClassChoice = cls.Id;
         OnClassesChanged();
-        Activity = $"الحضور: {record.Present.Count} حاضر، {record.Absent.Count} غائب ({cls.Name})";
+        Activity = L.T("الحضور: {0} حاضر، {1} غائب ({2})", record.Present.Count, record.Absent.Count, cls.Name);
     }
 
     // ---------------------------------------------------------------- groups: registration on the student PCs
@@ -1375,7 +1373,7 @@ public sealed class TeacherController : ObservableObject
         var online = targets.Where(t => t.Online).ToList();
         Log.Info($"Registration for {cls.Name} started on {online.Count} of {targets.Count} PCs");
         await Task.WhenAll(online.Select(SendRegisterAsync));
-        Activity = $"تسجيل التلاميذ ({cls.Name}) على {online.Count} حاسوب";
+        Activity = L.T("تسجيل التلاميذ ({0}) على {1} حاسوب", cls.Name, online.Count);
         return online.Count;
     }
 
@@ -1528,7 +1526,7 @@ public sealed class TeacherController : ObservableObject
             return;
         }
         await Task.WhenAll(online.Select(t => Send(t, MsgType.Run, run)));
-        Activity = $"تم التشغيل على {online.Count} حاسوب";
+        Activity = L.T("تم التشغيل على {0} حاسوب", online.Count);
     }
 
     // ---------------------------------------------------------------- administrator actions (teacher key)
@@ -1553,7 +1551,7 @@ public sealed class TeacherController : ObservableObject
             var seat = pc.OrderBy(t => t.Admin == AdminMode.Elevated ? 0 : t.Admin == AdminMode.Key ? 1 : 2).First();
             if (seat.Admin is null)
             {
-                seat.Note = "برنامج التلميذ على هذا الحاسوب قديم: حدّثه أولاً لتشغيل أوامر المسؤول";
+                seat.Note = L.T("برنامج التلميذ على هذا الحاسوب قديم: حدّثه أولاً لتشغيل أوامر المسؤول");
                 continue;
             }
             pcs++;
@@ -1567,7 +1565,7 @@ public sealed class TeacherController : ObservableObject
         }
         Settings.Save();
         await Task.WhenAll(sends);
-        Activity = $"أُرسل أمر المسؤول إلى {pcs} حاسوب";
+        Activity = L.T("أُرسل أمر المسؤول إلى {0} حاسوب", pcs);
     }
 
     public async Task PowerAsync(IReadOnlyList<StudentItem> targets, string action)
@@ -1581,11 +1579,11 @@ public sealed class TeacherController : ObservableObject
         await Task.WhenAll(online.Select(t => Send(t, MsgType.Power, new PowerPayload { Action = action })));
         var verb = action switch
         {
-            PowerAction.Restart => "إعادة تشغيل",
-            PowerAction.Logoff => "تسجيل خروج",
-            _ => "إيقاف تشغيل",
+            PowerAction.Restart => L.T("إعادة تشغيل"),
+            PowerAction.Logoff => L.T("تسجيل خروج"),
+            _ => L.T("إيقاف تشغيل"),
         };
-        Activity = $"{verb} {online.Count} حاسوب";
+        Activity = L.T("{0} {1} حاسوب", verb, online.Count);
     }
 
     /// <summary>Screen resolution of the online PCs (0×0: native); each answers with the mode it took.</summary>
@@ -1594,7 +1592,7 @@ public sealed class TeacherController : ObservableObject
         var online = targets.Where(t => t.Online).ToList();
         var payload = new ResolutionPayload { Width = width, Height = height, Keep = keep };
         await Task.WhenAll(online.Select(t => Send(t, MsgType.Resolution, payload)));
-        Activity = $"دقة الشاشة {(width > 0 ? $"{width}×{height}" : "الأصلية")}{(keep ? " (مثبّتة)" : "")}: {online.Count} حاسوب";
+        Activity = L.T("دقة الشاشة {0}{1}: {2} حاسوب", (width > 0 ? $"{width}×{height}" : L.T("الأصلية")), (keep ? L.T(" (مثبّتة)") : ""), online.Count);
     }
 
     /// <summary>Thaw (frozen=false) or re-freeze (frozen=true) Deep Freeze on the online PCs, then they restart.</summary>
@@ -1607,7 +1605,7 @@ public sealed class TeacherController : ObservableObject
             t.DesiredViewing = false;
         }
         await Task.WhenAll(online.Select(t => Send(t, MsgType.DeepFreeze, new DeepFreezePayload { Frozen = frozen, Password = password })));
-        Activity = $"{(frozen ? "إعادة التشغيل مع التجميد" : "إعادة التشغيل بدون تجميد")} {online.Count} حاسوب";
+        Activity = L.T("{0} {1} حاسوب", (frozen ? L.T("إعادة التشغيل مع التجميد") : L.T("إعادة التشغيل بدون تجميد")), online.Count);
     }
 
     // ---------------------------------------------------------------- "تجميد قاعتي" (Freez, 1.3.66+)
@@ -1659,22 +1657,22 @@ public sealed class TeacherController : ObservableObject
             var seat = pc.Seat;
             if (!AgentAtLeast(seat, FreezMinVersion))
             {
-                seat.Note = $"برنامج التلميذ على هذا الحاسوب قديم: حدّثه أولاً ({FreezMinVersion} أو أحدث)";
+                seat.Note = L.T("برنامج التلميذ على هذا الحاسوب قديم: حدّثه أولاً ({0} أو أحدث)", FreezMinVersion);
                 continue;
             }
             if (seat.Freez == "frozen")
             {
-                seat.Note = "✓ تجميد قاعتي مثبّت والحاسوب مجمّد";
+                seat.Note = L.T("✓ تجميد قاعتي مثبّت والحاسوب مجمّد");
                 continue;
             }
             if (seat.Freez is null && seat.DeepFreeze is not null)
             {
-                seat.Note = "Deep Freeze مثبّت على هذا الحاسوب، فلا يُثبَّت عليه تجميد قاعتي";
+                seat.Note = L.T("Deep Freeze مثبّت على هذا الحاسوب، فلا يُثبَّت عليه تجميد قاعتي");
                 continue;
             }
             if (seat.Admin != AdminMode.Elevated && seat.AdminKeyId != TeacherKey.Id)
             {
-                seat.Note = "لا يمكن التثبيت عن بعد: حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ";
+                seat.Note = L.T("لا يمكن التثبيت عن بعد: حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ");
                 continue;
             }
             pcs++;
@@ -1682,7 +1680,7 @@ public sealed class TeacherController : ObservableObject
             seat.FreezInstallSent = true;
             seat.FreezInstallStarted = null;
             seat.FreezInstallBaseline = SetupKey(seat.Reported);
-            seat.Progress = "إرسال تجميد قاعتي...";
+            seat.Progress = L.T("إرسال تجميد قاعتي...");
             var request = seat.Admin == AdminMode.Elevated ? null : SignFor(seat, AdminKind.Setup, FreezSetupArguments, sha);
             sends.Add(Send(seat, MsgType.FreezInstall, new UpgradePayload
             {
@@ -1693,7 +1691,7 @@ public sealed class TeacherController : ObservableObject
         }
         Settings.Save();
         await Task.WhenAll(sends);
-        Activity = $"تثبيت تجميد قاعتي على {pcs} حاسوب";
+        Activity = L.T("تثبيت تجميد قاعتي على {0} حاسوب", pcs);
         return pcs;
     }
 
@@ -1702,11 +1700,11 @@ public sealed class TeacherController : ObservableObject
         if (!item.FreezInstallSent) return;
         if (!r.Ok)
         {
-            EndFreezInstall(item, r.Message ?? "تعذّر تثبيت تجميد قاعتي");
+            EndFreezInstall(item, r.Message ?? L.T("تعذّر تثبيت تجميد قاعتي"));
             return;
         }
         item.FreezInstallStarted = DateTime.UtcNow;
-        item.Progress = "تثبيت تجميد قاعتي...";
+        item.Progress = L.T("تثبيت تجميد قاعتي...");
     }
 
     static void EndFreezInstall(StudentItem item, string? note)
@@ -1733,12 +1731,12 @@ public sealed class TeacherController : ObservableObject
             var all = pc.All;
             if (seat.Freez is null)
             {
-                seat.Note = seat.DeepFreeze is not null ? "هذا الحاسوب يستعمل Deep Freeze" : "تجميد قاعتي غير مثبّت على هذا الحاسوب";
+                seat.Note = seat.DeepFreeze is not null ? L.T("هذا الحاسوب يستعمل Deep Freeze") : L.T("تجميد قاعتي غير مثبّت على هذا الحاسوب");
                 continue;
             }
             if (!AgentAtLeast(seat, FreezMinVersion))
             {
-                seat.Note = $"برنامج التلميذ على هذا الحاسوب قديم: حدّثه أولاً ({FreezMinVersion} أو أحدث)";
+                seat.Note = L.T("برنامج التلميذ على هذا الحاسوب قديم: حدّثه أولاً ({0} أو أحدث)", FreezMinVersion);
                 continue;
             }
             string a = action;
@@ -1768,12 +1766,12 @@ public sealed class TeacherController : ObservableObject
         await Task.WhenAll(sends);
         Activity = action switch
         {
-            FreezAction.Freeze => "إعادة التشغيل مع التجميد",
-            FreezAction.Thaw => "إعادة التشغيل بدون تجميد",
-            FreezAction.ThawOnce => "إعادة تشغيل واحدة بدون تجميد",
-            FreezAction.Password => "كلمة سر لوحة التجميد",
-            _ => "إزالة تجميد قاعتي",
-        } + $" (تجميد قاعتي): {pcs} حاسوب";
+            FreezAction.Freeze => L.T("إعادة التشغيل مع التجميد"),
+            FreezAction.Thaw => L.T("إعادة التشغيل بدون تجميد"),
+            FreezAction.ThawOnce => L.T("إعادة تشغيل واحدة بدون تجميد"),
+            FreezAction.Password => L.T("كلمة سر لوحة التجميد"),
+            _ => L.T("إزالة تجميد قاعتي"),
+        } + L.T(" (تجميد قاعتي): {0} حاسوب", pcs);
     }
 
     Task<bool> SendFreez(StudentItem seat, string action, int boots, bool restart, string password, byte[] classKey)
@@ -1803,7 +1801,7 @@ public sealed class TeacherController : ObservableObject
             {
                 item.FreezRequested = false;
                 var parts = answer.Split(new[] { '|' }, 3);
-                if (parts.Length == 3) item.Note = (parts[1] == "1" ? "✓ " : "") + "تجميد قاعتي: " + parts[2];
+                if (parts.Length == 3) item.Note = (parts[1] == "1" ? "✓ " : "") + L.T("تجميد قاعتي: ") + parts[2];
             }
         }
 
@@ -1820,17 +1818,17 @@ public sealed class TeacherController : ObservableObject
         switch (s.FreezSetup)
         {
             case "done" when s.Freez == "frozen":
-                EndFreezInstall(item, "✓ تجميد قاعتي مثبّت، والحاسوب مجمّد");
+                EndFreezInstall(item, L.T("✓ تجميد قاعتي مثبّت، والحاسوب مجمّد"));
                 break;
             case "secure-boot":
-                EndFreezInstall(item, "تجميد قاعتي: عطّل Secure Boot في BIOS هذا الحاسوب ثم أعد التثبيت");
+                EndFreezInstall(item, L.T("تجميد قاعتي: عطّل Secure Boot في BIOS هذا الحاسوب ثم أعد التثبيت"));
                 break;
             case "deep-freeze":
             case "error":
-                EndFreezInstall(item, "تجميد قاعتي: " + (s.FreezSetupMessage ?? "تعذّر التثبيت"));
+                EndFreezInstall(item, L.T("تجميد قاعتي: ") + (s.FreezSetupMessage ?? L.T("تعذّر التثبيت")));
                 break;
             default:
-                item.Progress = "تجميد قاعتي: " + (string.IsNullOrEmpty(s.FreezSetupMessage) ? "جارٍ التثبيت..." : s.FreezSetupMessage);
+                item.Progress = L.T("تجميد قاعتي: ") + (string.IsNullOrEmpty(s.FreezSetupMessage) ? L.T("جارٍ التثبيت...") : s.FreezSetupMessage);
                 break;
         }
     }
@@ -1840,8 +1838,8 @@ public sealed class TeacherController : ObservableObject
     /// <summary>Per file offer: the PCs it went to (their "received" tags stay until all of them are done).</summary>
     readonly Dictionary<string, List<StudentItem>> _fileSends = new();
 
-    const string FilesReceivedText = "✓ تم استلام الملفات";
-    const string FilesExistedText = "✓ الملفات موجودة مسبقاً";
+    static string FilesReceivedText => L.T("✓ تم استلام الملفات");
+    static string FilesExistedText => L.T("✓ الملفات موجودة مسبقاً");
 
     sealed class FileSend
     {
@@ -1853,7 +1851,7 @@ public sealed class TeacherController : ObservableObject
 
     FileSend? _lastSend;
 
-    const string FilesFailedPrefix = "فشل إرسال الملفات";
+    static string FilesFailedPrefix => L.T("فشل إرسال الملفات");
 
     /// <summary>The PCs of the last sending that did not get the files.</summary>
     public List<StudentItem> FailedFileTargets() =>
@@ -1872,7 +1870,7 @@ public sealed class TeacherController : ObservableObject
     public async Task SendFilesAsync(IReadOnlyList<StudentItem> targets, IReadOnlyList<string> paths, string destination, bool overwrite,
         bool closeUsers = false)
     {
-        Activity = "تجهيز الملفات...";
+        Activity = L.T("تجهيز الملفات...");
         _lastSend = new FileSend
         {
             Targets = targets.ToList(), Paths = paths.ToList(), Destination = destination, Overwrite = overwrite, CloseUsers = closeUsers,
@@ -1887,11 +1885,11 @@ public sealed class TeacherController : ObservableObject
         {
             t.PendingFiles[offer.Id] = offer;
             t.Note = null;
-            t.Progress = t.Online ? "إرسال الملفات..." : "الملفات في الانتظار (غير متصل)";
+            t.Progress = t.Online ? L.T("إرسال الملفات...") : L.T("الملفات في الانتظار (غير متصل)");
         }
         await Task.WhenAll(targets.Where(t => t.Online).Select(t => SendOfferAsync(t, offer)));
         long size = offer.Files.Sum(f => f.Size);
-        Activity = $"إرسال {offer.Files.Count} ملف ({size / 1048576.0:0.#} م.ب) إلى {targets.Count} حاسوب";
+        Activity = L.T("إرسال {0} ملف ({1:0.#} م.ب) إلى {2} حاسوب", offer.Files.Count, size / 1048576.0, targets.Count);
     }
 
     Task<bool> SendOfferAsync(StudentItem item, FileOfferPayload offer)
@@ -1917,8 +1915,8 @@ public sealed class TeacherController : ObservableObject
         if (OnResultsProgress(item, p)) return;
         if (item.PendingUpgrade?.Offer.Id == p.Id)
         {
-            if (p.Error is not null) EndUpgrade(item, "لم يُستلم التحديث: " + p.Error);
-            else item.Progress = p.Done ? "تثبيت التحديث..." : $"تحميل التحديث {p.Percent}%";
+            if (p.Error is not null) EndUpgrade(item, L.T("لم يُستلم التحديث: ") + p.Error);
+            else item.Progress = p.Done ? L.T("تثبيت التحديث...") : L.T("تحميل التحديث {0}%", p.Percent);
             return;
         }
         if (!item.PendingFiles.TryGetValue(p.Id, out var offer)) return;
@@ -1935,13 +1933,13 @@ public sealed class TeacherController : ObservableObject
             if (item.PendingFiles.Count == 0)
             {
                 item.Progress = p.Existed >= offer.Files.Count ? FilesExistedText
-                    : p.Existed > 0 ? $"{FilesReceivedText} ({p.Existed} منها موجودة مسبقاً)"
+                    : p.Existed > 0 ? L.T("{0} ({1} منها موجودة مسبقاً)", FilesReceivedText, p.Existed)
                     : FilesReceivedText;
             }
         }
         else
         {
-            item.Progress = $"استلام الملفات {p.Percent}%";
+            item.Progress = L.T("استلام الملفات {0}%", p.Percent);
             return;
         }
         EndFileSendIfDone(p.Id);
@@ -1956,7 +1954,7 @@ public sealed class TeacherController : ObservableObject
         if (!_fileSends.TryGetValue(offerId, out var pcs) || pcs.Any(t => t.PendingFiles.ContainsKey(offerId))) return;
         _fileSends.Remove(offerId);
         int failed = pcs.Count(t => t.Note?.StartsWith(FilesFailedPrefix, StringComparison.Ordinal) == true);
-        Activity = $"انتهى إرسال الملفات: استلمها {pcs.Count - failed} من {pcs.Count} حاسوب" + (failed > 0 ? $"، فشل {failed}" : "");
+        Activity = L.T("انتهى إرسال الملفات: استلمها {0} من {1} حاسوب", pcs.Count - failed, pcs.Count) + (failed > 0 ? L.T("، فشل {0}", failed) : "");
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         timer.Tick += (_, _) =>
         {
@@ -1973,7 +1971,7 @@ public sealed class TeacherController : ObservableObject
         {
             await Send(item, MsgType.StudentFileAck, new StudentFileAckPayload
             {
-                Id = req.Id ?? "", Accepted = false, Error = "لم تُحدَّد أي ملفات",
+                Id = req.Id ?? "", Accepted = false, Error = L.T("لم تُحدَّد أي ملفات"),
             });
             return;
         }
@@ -1981,7 +1979,7 @@ public sealed class TeacherController : ObservableObject
         {
             await Send(item, MsgType.StudentFileAck, new StudentFileAckPayload
             {
-                Id = req.Id, Accepted = false, Error = "الأستاذ أوقف استقبال الملفات حالياً",
+                Id = req.Id, Accepted = false, Error = L.T("الأستاذ أوقف استقبال الملفات حالياً"),
             });
             return;
         }
@@ -1989,7 +1987,7 @@ public sealed class TeacherController : ObservableObject
         {
             await Send(item, MsgType.StudentFileAck, new StudentFileAckPayload
             {
-                Id = req.Id, Accepted = false, Error = "بيانات الملف غير صالحة",
+                Id = req.Id, Accepted = false, Error = L.T("بيانات الملف غير صالحة"),
             });
             return;
         }
@@ -1999,21 +1997,21 @@ public sealed class TeacherController : ObservableObject
             await Send(item, MsgType.StudentFileAck, new StudentFileAckPayload
             {
                 Id = req.Id, Accepted = false,
-                Error = $"حجم الملفات ({total / 1048576.0:0.#} م.ب) يتجاوز الحد المسموح ({Settings.StudentFilesMaxMb} م.ب)",
+                Error = L.T("حجم الملفات ({0:0.#} م.ب) يتجاوز الحد المسموح ({1} م.ب)", total / 1048576.0, Settings.StudentFilesMaxMb),
             });
             return;
         }
 
         var studentDir = Path.Combine(Settings.EffectiveStudentFilesFolder, TodayFolderName, SafeFolderName(item.DisplayName));
         item.Note = null;
-        item.Progress = "يرسل ملفات للأستاذ...";
-        Activity = $"استقبال {req.Files.Count} ملف من {item.DisplayName}...";
+        item.Progress = L.T("يرسل ملفات للأستاذ...");
+        Activity = L.T("استقبال {0} ملف من {1}...", req.Files.Count, item.DisplayName);
 
         var token = _files.AcceptUpload(req.Id, studentDir, req.Files,
             pct => _ui.BeginInvoke(new Action(() =>
             {
                 if (item.Progress?.StartsWith("✓", StringComparison.Ordinal) != true)
-                    item.Progress = $"يرسل للأستاذ {pct}%";
+                    item.Progress = L.T("يرسل للأستاذ {0}%", pct);
             })),
             (ok, error, saved) => _ui.BeginInvoke(new Action(() =>
                 OnStudentUploadDone(item, req.Id, studentDir, ok, error, saved))));
@@ -2035,8 +2033,8 @@ public sealed class TeacherController : ObservableObject
             item.RecordSentFiles(saved);
             foreach (var s in Students) s.SetShowPendingFiles(true);
             Raise(nameof(AnyStudentSentFiles), nameof(SentFilesSummary));
-            item.Progress = $"✓ أرسل {saved.Count} ملف";
-            Activity = $"استُلم {saved.Count} ملف من {item.DisplayName} في {studentDir}";
+            item.Progress = L.T("✓ أرسل {0} ملف", saved.Count);
+            Activity = L.T("استُلم {0} ملف من {1} في {2}", saved.Count, item.DisplayName, studentDir);
             StudentFilesReceived?.Invoke(item, studentDir, saved);
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
             timer.Tick += (_, _) =>
@@ -2050,8 +2048,8 @@ public sealed class TeacherController : ObservableObject
         else
         {
             item.Progress = null;
-            item.Note = "فشل استلام ملفات: " + (error ?? "خطأ غير معروف");
-            Activity = $"فشل استلام ملفات من {item.DisplayName}";
+            item.Note = L.T("فشل استلام ملفات: ") + (error ?? L.T("خطأ غير معروف"));
+            Activity = L.T("فشل استلام ملفات من {0}", item.DisplayName);
         }
     }
 
@@ -2097,7 +2095,7 @@ public sealed class TeacherController : ObservableObject
             t.PendingUpgrade = upgrade;
             t.UpgradeStarted = t.UpgradeSent = false;
             t.Note = null;
-            t.Progress = t.Online ? "إرسال التحديث..." : "التحديث في الانتظار (غير متصل)";
+            t.Progress = t.Online ? L.T("إرسال التحديث...") : L.T("التحديث في الانتظار (غير متصل)");
         }
         var sends = new List<Task<bool>>();
         foreach (var t in wanted.Where(t => t.Online))
@@ -2106,11 +2104,11 @@ public sealed class TeacherController : ObservableObject
             else sends.Add(SendUpgradeAsync(t, upgrade)); // marks it sent at once, before the next seat is looked at
         }
         await Task.WhenAll(sends);
-        Activity = $"تحديث برنامج التلميذ{(version is null ? "" : " إلى " + version)} على {wanted.Count} حاسوب";
+        Activity = L.T("تحديث برنامج التلميذ{0} على {1} حاسوب", (version is null ? "" : L.T(" إلى ") + version), wanted.Count);
         return wanted.Count;
     }
 
-    const string OtherSeatText = "التحديث عبر مقعد آخر من نفس الحاسوب...";
+    static string OtherSeatText => L.T("التحديث عبر مقعد آخر من نفس الحاسوب...");
 
     /// <summary>How the SYSTEM task starts the setup (the student PC fills in %ProgramData%).</summary>
     const string SetupArguments = @"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=""%ProgramData%\TeacherHelper\upgrade-setup.log""";
@@ -2154,13 +2152,13 @@ public sealed class TeacherController : ObservableObject
                                                     && o.PendingUpgrade == upgrade && !o.UpgradeSent);
             if (next is not null && !OtherSeatUpgrading(next))
             {
-                next.Progress = "إرسال التحديث...";
+                next.Progress = L.T("إرسال التحديث...");
                 _ = SendUpgradeAsync(next, upgrade!);
             }
             return;
         }
         item.UpgradeStarted = true;
-        item.Progress = "تثبيت التحديث...";
+        item.Progress = L.T("تثبيت التحديث...");
     }
 
     /// <summary>On every hello: the new version means done; the old one after the setup started means it failed.</summary>
@@ -2171,11 +2169,11 @@ public sealed class TeacherController : ObservableObject
         {
             if (item.UpgradeSent && item.Mac is not null && Students.Any(o => o != item && o.Mac == item.Mac))
                 CheckSeatsLater(item);
-            EndUpgrade(item, "تم التحديث إلى " + upgrade.Version);
+            EndUpgrade(item, L.T("تم التحديث إلى ") + upgrade.Version);
         }
         else if (item.UpgradeStarted)
-            EndUpgrade(item, upgrade.Version is null ? "انتهى التحديث"
-                : @"لم يكتمل التحديث (السجل على الحاسوب: C:\ProgramData\TeacherHelper\upgrade-setup.log)");
+            EndUpgrade(item, upgrade.Version is null ? L.T("انتهى التحديث")
+                : L.T(@"لم يكتمل التحديث (السجل على الحاسوب: C:\ProgramData\TeacherHelper\upgrade-setup.log)"));
     }
 
     // ---- multiseat PCs after an update: the setup closed the agent in every seat, but only the seat that ran it
@@ -2183,8 +2181,8 @@ public sealed class TeacherController : ObservableObject
     // restart of these PCs.
 
     // MultiSeat's "Stop" only disconnects a seat, so stopping and starting it again is not a new sign-in.
-    const string SeatRestartNote = "تم تحديث البرنامج على هذا الحاسوب. يعود إلى هذا المقعد بعد إعادة تشغيل الحاسوب أو تسجيل الخروج ثم الدخول " +
-                                   "(إيقاف المقعد وتشغيله لا يكفي).";
+    static string SeatRestartNote =>
+        L.T("تم تحديث البرنامج على هذا الحاسوب. يعود إلى هذا المقعد بعد إعادة تشغيل الحاسوب أو تسجيل الخروج ثم الدخول (إيقاف المقعد وتشغيله لا يكفي).");
     readonly HashSet<StudentItem> _updatedMultiseat = new();
     DispatcherTimer? _seatCheckTimer;
 
@@ -2222,7 +2220,7 @@ public sealed class TeacherController : ObservableObject
         }
         _updatedMultiseat.Clear();
         if (restart.Count == 0) return;
-        Activity = "حواسيب متعددة المقاعد تحتاج إعادة تشغيل بعد التحديث: " + string.Join("، ", restart.Select(p => p.PcName));
+        Activity = L.T("حواسيب متعددة المقاعد تحتاج إعادة تشغيل بعد التحديث: ") + string.Join(L.T("، "), restart.Select(p => p.PcName));
         MultiseatRestartSuggested?.Invoke(restart);
     }
 
@@ -2266,6 +2264,7 @@ public sealed class TeacherController : ObservableObject
             WifiReturnSeconds = Settings.WifiReturnSeconds,
             BlockAirplaneMode = Settings.BlockAirplaneMode,
             ResolutionAddon = Settings.AddonResolution,
+            Language = L.Lang,
         });
 
     // ---------------------------------------------------------------- Wi-Fi
@@ -2281,8 +2280,8 @@ public sealed class TeacherController : ObservableObject
     void OnWifiEvent(StudentItem item, WifiEventPayload e)
     {
         var at = e.At.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        var from = string.IsNullOrEmpty(e.FromSsid) ? "قطع الواي فاي" : $"غيّر الشبكة إلى «{e.FromSsid}»";
-        item.Note = e.Returned ? $"{from} ({at}) — أُرجع تلقائياً" : $"{from} ({at}) — لم يُرجع";
+        var from = string.IsNullOrEmpty(e.FromSsid) ? L.T("قطع الواي فاي") : L.T("غيّر الشبكة إلى «{0}»", e.FromSsid);
+        item.Note = e.Returned ? L.T("{0} ({1}) — أُرجع تلقائياً", from, at) : L.T("{0} ({1}) — لم يُرجع", from, at);
         Activity = $"{item.DisplayName}: {item.Note}";
         Log.Info($"Wi-Fi event from {item.PcName}: from '{e.FromSsid}' at {e.At:O}, returned {e.Returned}");
     }
@@ -2296,7 +2295,7 @@ public sealed class TeacherController : ObservableObject
         RefreshStatus();
         if (raised && !wasRaised)
         {
-            Activity = $"{item.DisplayName} يطلب المساعدة";
+            Activity = L.T("{0} يطلب المساعدة", item.DisplayName);
             System.Media.SystemSounds.Asterisk.Play();
         }
     }
@@ -2321,8 +2320,8 @@ public sealed class TeacherController : ObservableObject
     /// <summary>Opens (or switches) the viewer on this PC, controlling it at once if asked. Returns an error message, or null.</summary>
     public async Task<string?> WatchAsync(StudentItem item, bool control = false)
     {
-        if (!item.Online || item.Session is null) return "هذا الحاسوب غير متصل.";
-        if (ScreenCaster.FfmpegPath is null) return "ffmpeg.exe غير موجود — أعد تثبيت برنامج الأستاذ.";
+        if (!item.Online || item.Session is null) return L.T("هذا الحاسوب غير متصل.");
+        if (ScreenCaster.FfmpegPath is null) return L.T("ffmpeg.exe غير موجود — أعد تثبيت برنامج الأستاذ.");
 
         if (_exhibit is not null && _exhibit != item) await StopShareAsync(); // the class sees the watched PC only
         if (_viewWindow?.Item is { } previous && previous != item && previous.Online)
@@ -2335,7 +2334,7 @@ public sealed class TeacherController : ObservableObject
         catch (Exception ex)
         {
             Log.Error("Viewer could not start", ex);
-            return "تعذر فتح منفذ المشاهدة: " + ex.Message;
+            return L.T("تعذر فتح منفذ المشاهدة: ") + ex.Message;
         }
 
         if (_viewWindow is null)
@@ -2367,8 +2366,8 @@ public sealed class TeacherController : ObservableObject
             ShowNotice = Settings.ShowViewNotice,
             AllowControl = true,
         });
-        if (!sent) return "تعذر الاتصال بالحاسوب.";
-        Activity = $"مشاهدة شاشة {item.DisplayName}";
+        if (!sent) return L.T("تعذر الاتصال بالحاسوب.");
+        Activity = L.T("مشاهدة شاشة {0}", item.DisplayName);
         return null;
     }
 
@@ -2413,7 +2412,7 @@ public sealed class TeacherController : ObservableObject
         SaveQuizAsync();
         var online = targets.Where(t => t.Online).ToList();
         await Task.WhenAll(online.Select(t => SendQuizStart(session, session.RowFor(t)!)));
-        Activity = $"تم إرسال الاختبار إلى {online.Count} حاسوب" + (session.Waiting ? " (ينتظر كتابة الأسماء ثم البدء)" : "");
+        Activity = L.T("تم إرسال الاختبار إلى {0} حاسوب", online.Count) + (session.Waiting ? L.T(" (ينتظر كتابة الأسماء ثم البدء)") : "");
     }
 
     /// <summary>The teacher starts a quiz that waited for the names: the questions show and the clock starts everywhere.</summary>
@@ -2426,7 +2425,7 @@ public sealed class TeacherController : ObservableObject
         var rows = quiz.Rows.Where(r => r.Pc.Online && !r.Submitted).ToList();
         Log.Info($"Quiz '{quiz.Quiz.Title}' started by the teacher: {quiz.Rows.Count(r => r.Name is not null)} of {quiz.Rows.Count} names typed");
         await Task.WhenAll(rows.Select(r => SendQuizBegin(quiz, r.Pc)));
-        Activity = $"بدأ الاختبار عند {rows.Count} حاسوب";
+        Activity = L.T("بدأ الاختبار عند {0} حاسوب", rows.Count);
     }
 
     Task<bool> SendQuizBegin(QuizSession quiz, StudentItem item) =>
@@ -2487,19 +2486,19 @@ public sealed class TeacherController : ObservableObject
         if (!row.Duplicate || quiz != Quiz) return;
         if (quiz.MovedFrom(row) is not { } from)
         {
-            Activity = $"تنبيه: الاسم «{row.Name}» مكرر في الاختبار ({row.Pc.PcLabel})";
+            Activity = L.T("تنبيه: الاسم «{0}» مكرر في الاختبار ({1})", row.Name, row.Pc.PcLabel);
             return;
         }
         if (!_askedMoves.Add(Tuple.Create(from, row))) return;
         Log.Info($"{row.Pc.PcLabel}: quiz name already on {from.Pc.PcLabel} ({from.Answers.Count} answers, {(from.Pc.Online ? "online" : "offline")}): asking the teacher");
         _ui.BeginInvoke(new Action(async () =>
         {
-            var state = from.Pc.Online ? "متصل" : "غير متصل";
+            var state = from.Pc.Online ? L.T("متصل") : L.T("غير متصل");
             bool move = Dialogs.Confirm(
-                $"«{row.Name}» اختار اسمه على {row.Pc.PcLabel}، وهذا الاسم موجود أيضاً على {from.Pc.PcLabel} ({state}، أجاب عن {from.Answers.Count} سؤال).\n\n" +
-                $"هل انتقل التلميذ من {from.Pc.PcLabel} إلى {row.Pc.PcLabel} (توقف الحاسوب)؟\n\n" +
-                $"نعم: تنتقل إجاباته إلى {row.Pc.PcLabel} ويكمل الاختبار هناك بالوقت المتبقي، ويُغلق الاختبار على {from.Pc.PcLabel}.\n" +
-                "لا: يبقى الحاسوبان في النتائج، مع تنبيه «اسم مكرر» (يمكنك «من البداية» لتصحيح الاسم).");
+                L.T("«{0}» اختار اسمه على {1}، وهذا الاسم موجود أيضاً على {2} ({3}، أجاب عن {4} سؤال).\n\n", row.Name, row.Pc.PcLabel, from.Pc.PcLabel, state, from.Answers.Count) +
+                L.T("هل انتقل التلميذ من {0} إلى {1} (توقف الحاسوب)؟\n\n", from.Pc.PcLabel, row.Pc.PcLabel) +
+                L.T("نعم: تنتقل إجاباته إلى {0} ويكمل الاختبار هناك بالوقت المتبقي، ويُغلق الاختبار على {1}.\n", row.Pc.PcLabel, from.Pc.PcLabel) +
+                L.T("لا: يبقى الحاسوبان في النتائج، مع تنبيه «اسم مكرر» (يمكنك «من البداية» لتصحيح الاسم)."));
             // Things may have changed while the question was shown.
             if (!move || Quiz != quiz || !quiz.Rows.Contains(from) || !quiz.Rows.Contains(row) || from.Submitted || row.Submitted
                 || from.Name is null || row.Name is null || !QuizNames.Same(from.Name, row.Name)) return;
@@ -2508,7 +2507,7 @@ public sealed class TeacherController : ObservableObject
             SaveQuizAsync();
             _quizSyncs.Remove(from.Pc);
             Log.Info($"Quiz moved from {from.Pc.PcLabel} to {row.Pc.PcLabel} ({row.Answers.Count} answers) by the teacher");
-            Activity = $"انتقل «{row.Name}» من {from.Pc.PcLabel} إلى {row.Pc.PcLabel} مع إجاباته";
+            Activity = L.T("انتقل «{0}» من {1} إلى {2} مع إجاباته", row.Name, from.Pc.PcLabel, row.Pc.PcLabel);
             if (from.Pc.Online) await Send(from.Pc, MsgType.QuizStop, new QuizSubmitPayload { QuizId = quiz.Id });
             await SendQuizStart(quiz, row);
         }));
@@ -2546,7 +2545,7 @@ public sealed class TeacherController : ObservableObject
         if (removed > 0)
         {
             SaveQuizAsync();
-            Activity = $"تم حذف {removed} حاسوب غير متصل من الاختبار";
+            Activity = L.T("تم حذف {0} حاسوب غير متصل من الاختبار", removed);
         }
         return removed;
     }
@@ -2561,7 +2560,7 @@ public sealed class TeacherController : ObservableObject
         SaveQuizAsync();
         var font = new QuizFontPayload { QuizId = quiz.Id, FontPercent = percent };
         await Task.WhenAll(quiz.Rows.Where(r => r.Pc.Online && !r.Submitted).Select(r => Send(r.Pc, MsgType.QuizFont, font)));
-        Activity = $"حجم الخط عند التلاميذ: {percent}%";
+        Activity = L.T("حجم الخط عند التلاميذ: {0}%", percent);
     }
 
     /// <summary>
@@ -2587,7 +2586,7 @@ public sealed class TeacherController : ObservableObject
             else if (!row.Submitted) sends.Add(Send(row.Pc, MsgType.QuizTime, time));
         }
         await Task.WhenAll(sends);
-        Activity = $"تمت إضافة {minutes} دقيقة للاختبار";
+        Activity = L.T("تمت إضافة {0} دقيقة للاختبار", minutes);
     }
 
     // Quiz messages from the teacher (start, time) are not confirmed one by one: instead each PC reports the quiz it
@@ -2685,7 +2684,7 @@ public sealed class TeacherController : ObservableObject
         RefreshTodo();
         var sent = await Task.WhenAll(targets.Where(t => t.Online).Select(t => Send(t, MsgType.TodoStart, todo.PayloadFor(t))));
         int offline = targets.Count(t => !t.Online);
-        Activity = $"أُرسلت قائمة المهام إلى {sent.Count(ok => ok)} حاسوب" + (offline > 0 ? $" (و{offline} غير متصل تصله عند الاتصال)" : "");
+        Activity = L.T("أُرسلت قائمة المهام إلى {0} حاسوب", sent.Count(ok => ok)) + (offline > 0 ? L.T(" (و{0} غير متصل تصله عند الاتصال)", offline) : "");
         Log.Info($"To-do list '{title}' sent ({lines.Count} tasks) to {sent.Count(ok => ok)} PC(s), {offline} offline");
     }
 
@@ -2706,7 +2705,7 @@ public sealed class TeacherController : ObservableObject
         RefreshTodo();
         var online = todo.Targets.Where(t => t.Online).ToList();
         await Task.WhenAll(online.Select(t => Send(t, MsgType.TodoStart, todo.PayloadFor(t))));
-        Activity = $"تم تحديث قائمة المهام على {online.Count} حاسوب";
+        Activity = L.T("تم تحديث قائمة المهام على {0} حاسوب", online.Count);
         Log.Info($"To-do list '{title}' updated ({lines.Count} tasks)");
     }
 
@@ -2719,7 +2718,7 @@ public sealed class TeacherController : ObservableObject
         foreach (var t in todo.Targets) t.SetTodo(0, 0, false, null, null);
         TodoChanged?.Invoke();
         await Task.WhenAll(todo.Targets.Where(t => t.Online).Select(t => Send(t, MsgType.TodoStop, new TodoStopPayload { Id = todo.Id })));
-        Activity = "تم إنهاء قائمة المهام";
+        Activity = L.T("تم إنهاء قائمة المهام");
     }
 
     void OnTodoProgress(StudentItem item, TodoProgressPayload p)
@@ -2758,8 +2757,8 @@ public sealed class TeacherController : ObservableObject
             bool behind = t.Online && total > 0 && done < total && (stalled || late);
             string? hint = !behind ? null : string.Join("\n", new[]
             {
-                stalled ? (moved ? "لم يتقدّم منذ " : "لم يُنجز أي مهمة منذ ") + (int)idle.TotalMinutes + " دقيقة" : null,
-                late ? $"متأخر عن القسم: أنجز {done} وأغلب التلاميذ {median}" : null,
+                stalled ? (moved ? L.T("لم يتقدّم منذ ") : L.T("لم يُنجز أي مهمة منذ ")) + (int)idle.TotalMinutes + L.T(" دقيقة") : null,
+                late ? L.T("متأخر عن القسم: أنجز {0} وأغلب التلاميذ {1}", done, median) : null,
             }.Where(x => x is not null));
             t.SetTodo(done, total, behind, hint, moved ? at.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null);
         }
@@ -2824,7 +2823,7 @@ public sealed class TeacherController : ObservableObject
                 Log.Error($"{row.Pc.PcLabel}: quiz correction not sent", ex);
             }
         }
-        Activity = $"تم إرسال التصحيح إلى {sent} تلميذ";
+        Activity = L.T("تم إرسال التصحيح إلى {0} تلميذ", sent);
         return sent;
     }
 
@@ -2839,7 +2838,9 @@ public sealed class TeacherController : ObservableObject
     public static bool CanTakeResults(StudentItem item) =>
         Version.TryParse(item.Version ?? "", out var v) && v >= ResultsStartPayload.Since;
 
-    public const string NoResultsSupport = "لا يدعم توزيع النتائج: حدّث برنامج التلميذ";
+    static string DownloadingResult => L.T("تحميل النتيجة");
+
+    public static string NoResultsSupport => L.T("لا يدعم توزيع النتائج: حدّث برنامج التلميذ");
 
     /// <summary>Shows the "pick your class and name" page on the PCs; returns on how many it opened.</summary>
     public async Task<int> StartResultsAsync(ResultsQuiz quiz, IReadOnlyList<StudentItem> targets)
@@ -2857,7 +2858,7 @@ public sealed class TeacherController : ObservableObject
         }
         var sent = await Task.WhenAll(ready.Select(t => Send(t, MsgType.ResultsStart, run.Payload)));
         int count = sent.Count(ok => ok);
-        Activity = $"توزيع نتائج «{quiz.Title}» على {count} حاسوب";
+        Activity = L.T("توزيع نتائج «{0}» على {1} حاسوب", quiz.Title, count);
         Log.Info($"Results of '{quiz.Title}' handed out: {quiz.Entries.Count} reports, page shown on {count} PCs");
         ResultsChanged?.Invoke();
         return count;
@@ -2870,12 +2871,12 @@ public sealed class TeacherController : ObservableObject
         Results = null;
         foreach (var t in run.Targets)
         {
-            if (t.Progress is { } p && (p == ResultsRun.WaitingText || p.StartsWith(ResultsRun.ReceivedPrefix, StringComparison.Ordinal) || p.StartsWith("تحميل النتيجة", StringComparison.Ordinal))) t.Progress = null;
+            if (t.Progress is { } p && (p == ResultsRun.WaitingText || p.StartsWith(ResultsRun.ReceivedPrefix, StringComparison.Ordinal) || p.StartsWith(DownloadingResult, StringComparison.Ordinal))) t.Progress = null;
             if (t.Note == NoResultsSupport || t.Note?.StartsWith(ResultsRun.MissingPrefix, StringComparison.Ordinal) == true) t.Note = null;
         }
         await Task.WhenAll(run.Targets.Where(t => t.Online && CanTakeResults(t))
             .Select(t => Send(t, MsgType.ResultsStop, new ResultsStopPayload { Id = run.Id })));
-        Activity = $"انتهى توزيع النتائج: استلم {run.Received.Count} تلميذ";
+        Activity = L.T("انتهى توزيع النتائج: استلم {0} تلميذ", run.Received.Count);
         Log.Info($"Results hand-out ended: {run.Received.Count} reports taken");
         ResultsChanged?.Invoke();
     }
@@ -2886,10 +2887,10 @@ public sealed class TeacherController : ObservableObject
         var run = Results;
         var entry = run is not null && run.Id == request.Id ? run.Quiz.Find(request.ClassName, request.Name) : null;
         if (run is null || run.Id != request.Id)
-            reply.Error = "انتهى توزيع النتائج.";
+            reply.Error = L.T("انتهى توزيع النتائج.");
         else if (entry is null || item.Session is null)
         {
-            reply.Error = "لا يوجد تقرير بهذا الاسم. راجع الأستاذ.";
+            reply.Error = L.T("لا يوجد تقرير بهذا الاسم. راجع الأستاذ.");
             item.Note = ResultsRun.MissingPrefix + request.Name;
             run.Missing.Add(new ResultsRun.Taken(item, request.ClassName, request.Name));
         }
@@ -2902,12 +2903,12 @@ public sealed class TeacherController : ObservableObject
                 offer.Files[0].Name = QuizStore.SafeName($"{run.Quiz.Title} - {entry.Name}", "report") + ".pdf";
                 reply.Offer = OfferFor(item.Session, offer);
                 run.Offers[offer.Id] = new ResultsRun.Taken(item, entry.ClassName, entry.Name);
-                item.Progress = "تحميل النتيجة...";
+                item.Progress = DownloadingResult + "...";
             }
             catch (Exception ex)
             {
                 Log.Error($"Could not offer {entry.Pdf}", ex);
-                reply.Error = "تعذّرت قراءة التقرير عند الأستاذ. راجع الأستاذ.";
+                reply.Error = L.T("تعذّرت قراءة التقرير عند الأستاذ. راجع الأستاذ.");
                 item.Note = ResultsRun.MissingPrefix + request.Name;
             }
         }
@@ -2923,7 +2924,7 @@ public sealed class TeacherController : ObservableObject
         {
             run.Offers.Remove(p.Id);
             item.Progress = null;
-            item.Note = $"لم تصل نتيجة {taken.Name}: {p.Error}";
+            item.Note = L.T("لم تصل نتيجة {0}: {1}", taken.Name, p.Error);
             Log.Info($"{item.PcLabel}: report of {taken.Name} not received: {p.Error}");
         }
         else if (p.Done)
@@ -2931,13 +2932,13 @@ public sealed class TeacherController : ObservableObject
             run.Offers.Remove(p.Id);
             run.Received.Add(new ResultsRun.Taken(item, taken.ClassName, taken.Name));
             var here = run.Received.Where(t => t.Pc == item).Select(t => t.Name).Distinct();
-            item.Progress = ResultsRun.ReceivedPrefix + string.Join("، ", here);
+            item.Progress = ResultsRun.ReceivedPrefix + string.Join(L.T("، "), here);
             if (item.Note?.StartsWith(ResultsRun.MissingPrefix, StringComparison.Ordinal) == true) item.Note = null;
             Log.Info($"{item.PcLabel}: report of {taken.Name} ({taken.ClassName}) received");
         }
         else
         {
-            item.Progress = $"تحميل النتيجة {p.Percent}%";
+            item.Progress = DownloadingResult + $" {p.Percent}%";
             return true;
         }
         ResultsChanged?.Invoke();
@@ -2953,7 +2954,7 @@ public sealed class TeacherController : ObservableObject
         var online = quiz.Rows.Where(r => r.Pc.Online).ToList();
         var results = await Task.WhenAll(online.Select(r => Send(r.Pc, MsgType.QuizReviewClose, new QuizSubmitPayload { QuizId = quiz.Id })));
         int closed = results.Count(ok => ok);
-        Activity = $"أُغلق التصحيح على {closed} حاسوب";
+        Activity = L.T("أُغلق التصحيح على {0} حاسوب", closed);
         return closed;
     }
 
@@ -2981,11 +2982,11 @@ public sealed class TeacherController : ObservableObject
         {
             // Still in _endedQuizzes: a PC off the Wi-Fi gets its quiz closed when it is back; its late answers are dropped.
             await session.Report.DiscardAsync();
-            Activity = "حُذفت جلسة الاختبار القصيرة (في سلة المهملات)";
+            Activity = L.T("حُذفت جلسة الاختبار القصيرة (في سلة المهملات)");
             Log.Info($"Quiz '{session.Quiz.Title}' ended early with nobody handed in: report discarded");
             return true;
         }
-        Activity = "انتهى الاختبار";
+        Activity = L.T("انتهى الاختبار");
         _ = session.Report.SaveNow();
         return false;
     }
@@ -3050,8 +3051,8 @@ public sealed class TeacherController : ObservableObject
         Quiz = session;
         _quizSaveTimer.Start();
         Activity = fellBack
-            ? $"تم استعادة الاختبار «{session.Quiz.Title}» من النسخة الاحتياطية"
-            : $"تم استعادة الاختبار «{session.Quiz.Title}»";
+            ? L.T("تم استعادة الاختبار «{0}» من النسخة الاحتياطية", session.Quiz.Title)
+            : L.T("تم استعادة الاختبار «{0}»", session.Quiz.Title);
         Log.Info($"Resumed active quiz '{session.Quiz.Title}' ({session.Rows.Count} PCs, {session.Rows.Sum(r => r.Answers.Count)} answers)" +
                  (fellBack ? " from backup slot" : ""));
     }

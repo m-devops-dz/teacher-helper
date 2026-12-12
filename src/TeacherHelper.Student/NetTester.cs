@@ -20,7 +20,7 @@ static class NetTester
         {
             if (test.Mode == NetTestMode.Tcp)
             {
-                var host = IPAddress.TryParse(test.Host, out var h) ? h : teacher ?? throw new InvalidOperationException("عنوان الأستاذ غير معروف");
+                var host = IPAddress.TryParse(test.Host, out var h) ? h : teacher ?? throw new InvalidOperationException(L.T("عنوان الأستاذ غير معروف"));
                 Tcp(test, host, result);
             }
             else
@@ -28,7 +28,7 @@ static class NetTester
                 Multicast(test, result);
             }
             result.Ok = result.Bytes > 0;
-            if (!result.Ok) result.Error ??= "لم تصل أي بيانات";
+            if (!result.Ok) result.Error ??= L.T("لم تصل أي بيانات");
         }
         catch (Exception ex)
         {
@@ -86,7 +86,7 @@ static class NetTester
             result.Bytes += data.Length;
         }
         result.Millis = first < 0 ? 0 : last - first;
-        if (result.Bytes == 0) result.Error = "لم يصل البث المتعدد إلى هذا الحاسوب";
+        if (result.Bytes == 0) result.Error = L.T("لم يصل البث المتعدد إلى هذا الحاسوب");
     }
 
     static void Tcp(NetTestPayload test, IPAddress teacher, NetTestResultPayload result)
@@ -105,7 +105,7 @@ static class NetTester
         while (true)
         {
             int b = stream.ReadByte();
-            if (b < 0) throw new EndOfStreamException("انقطع الاتصال");
+            if (b < 0) throw new EndOfStreamException(L.T("انقطع الاتصال"));
             if (b == 'D') break;
             stream.WriteByte((byte)b);
         }

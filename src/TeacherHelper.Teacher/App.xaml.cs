@@ -64,7 +64,7 @@ public partial class App : Application
         catch (SocketException ex)
         {
             Log.Error("Server could not start", ex);
-            Dialogs.Warn($"تعذر فتح المنفذ {Ports.Control}. ربما برنامج الأستاذ يعمل على حساب آخر.\n\n{ex.Message}");
+            Dialogs.Warn(L.T("تعذر فتح المنفذ {0}. ربما برنامج الأستاذ يعمل على حساب آخر.\n\n{1}", Ports.Control, ex.Message));
         }
 
         Log.Info("Teacher app started");
@@ -90,9 +90,9 @@ public partial class App : Application
         };
         controller.StudentFilesReceived += (item, dir, saved) =>
         {
-            var names = string.Join("، ", saved.Take(3).Select(Path.GetFileName));
+            var names = string.Join(L.T("، "), saved.Take(3).Select(Path.GetFileName));
             if (saved.Count > 3) names += $" (+{saved.Count - 3})";
-            _tray.ShowBalloon($"ملفات من {item.DisplayName}:\n{names}", () =>
+            _tray.ShowBalloon(L.T("ملفات من {0}:\n{1}", item.DisplayName, names), () =>
             {
                 try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true }); } catch { }
             });

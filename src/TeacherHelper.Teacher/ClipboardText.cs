@@ -1,3 +1,4 @@
+using TeacherHelper.Shared;
 using System.Threading;
 using System.Windows;
 
@@ -43,7 +44,7 @@ static class ClipboardText
             last = ex;
         }
         if (Holds(text)) return;
-        throw new InvalidOperationException("الحافظة مشغولة ببرنامج آخر. أعد المحاولة بعد لحظة.", last);
+        throw new InvalidOperationException(L.T("الحافظة مشغولة ببرنامج آخر. أعد المحاولة بعد لحظة."), last);
     }
 
     /// <summary>The text on the clipboard, or null when there is none or it stays busy.</summary>

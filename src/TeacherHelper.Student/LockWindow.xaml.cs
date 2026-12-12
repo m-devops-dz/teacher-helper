@@ -36,6 +36,8 @@ public partial class LockWindow : Window
     {
         var text = info.Text;
         if (Message.Text != text) Message.Text = text;
+        // The teacher's own words: their direction, not the program's.
+        Message.FlowDirection = L.FlowOf(text);
         double size = info.FontSize > 8 ? info.FontSize : 64;
         if (Message.FontSize != size) Message.FontSize = size;
         SetImage(image);

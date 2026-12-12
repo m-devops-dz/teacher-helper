@@ -11,10 +11,8 @@ namespace TeacherHelper.Teacher;
 /// </summary>
 static class WiredTip
 {
-    public const string Text =
-        "تنبيه: من الأحسن استخدام خيط شبكة (كابل) وليس الواي فاي مع حاسوب الأستاذ لأداء أفضل.\n\n" +
-        "كل ما يصل إلى التلاميذ (عرض الشاشة، الملفات، الصور المصغرة، الاختبارات) يمرّ عبر اتصال حاسوب الأستاذ، " +
-        "فوصله بالموزّع (Router / Switch) بخيط شبكة يجعل القسم كله أسرع وأكثر ثباتاً.";
+    public static string Text =>
+        L.T("تنبيه: من الأحسن استخدام خيط شبكة (كابل) وليس الواي فاي مع حاسوب الأستاذ لأداء أفضل.\n\nكل ما يصل إلى التلاميذ (عرض الشاشة، الملفات، الصور المصغرة، الاختبارات) يمرّ عبر اتصال حاسوب الأستاذ، فوصله بالموزّع (Router / Switch) بخيط شبكة يجعل القسم كله أسرع وأكثر ثباتاً.");
 
     /// <summary>True when the tip should show now; it is then recorded as shown today.</summary>
     public static bool Due(TeacherSettings s)

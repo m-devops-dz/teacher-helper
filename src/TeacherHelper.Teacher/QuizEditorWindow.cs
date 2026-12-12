@@ -31,17 +31,17 @@ sealed class QuizEditorWindow : Window
     readonly TextBlock _info = new() { Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
 
     // Settings tab
-    readonly CheckBox _shuffleQuestions = new() { Content = "ترتيب الأسئلة عشوائي (يختلف من حاسوب لآخر)", Margin = new Thickness(0, 4, 0, 4) };
-    readonly CheckBox _shuffle = new() { Content = "ترتيب الأجوبة عشوائي (يختلف من حاسوب لآخر)", Margin = new Thickness(0, 4, 0, 4) };
-    readonly CheckBox _showScore = new() { Content = "إظهار النتيجة للتلميذ في النهاية", Margin = new Thickness(0, 4, 0, 4) };
-    readonly CheckBox _prefillName = new() { Content = "كتابة اسم التلميذ تلقائياً (من قائمة القسم) ليؤكده فقط", Margin = new Thickness(0, 4, 0, 4) };
+    readonly CheckBox _shuffleQuestions = new() { Content = L.T("ترتيب الأسئلة عشوائي (يختلف من حاسوب لآخر)"), Margin = new Thickness(0, 4, 0, 4) };
+    readonly CheckBox _shuffle = new() { Content = L.T("ترتيب الأجوبة عشوائي (يختلف من حاسوب لآخر)"), Margin = new Thickness(0, 4, 0, 4) };
+    readonly CheckBox _showScore = new() { Content = L.T("إظهار النتيجة للتلميذ في النهاية"), Margin = new Thickness(0, 4, 0, 4) };
+    readonly CheckBox _prefillName = new() { Content = L.T("كتابة اسم التلميذ تلقائياً (من قائمة القسم) ليؤكده فقط"), Margin = new Thickness(0, 4, 0, 4) };
     readonly TextBox _duration = new() { Width = 54, Padding = new Thickness(4, 2, 4, 2), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    readonly RadioButton _missingZero = Choice("missing", "لا تُحتسب النقطة (0)");
-    readonly RadioButton _missingHalf = Choice("missing", "تُحتسب نصف العلامة");
-    readonly RadioButton _wrongHalf = Choice("wrong", "تُحتسب نصف العلامة");
-    readonly RadioButton _wrongZero = Choice("wrong", "لا تُحتسب العلامة (0)");
-    readonly RadioButton _partsShare = Choice("parts", "جزء من العلامة لكل جزء صحيح");
-    readonly RadioButton _partsAll = Choice("parts", "العلامة كاملة أو صفر");
+    readonly RadioButton _missingZero = Choice("missing", L.T("لا تُحتسب النقطة (0)"));
+    readonly RadioButton _missingHalf = Choice("missing", L.T("تُحتسب نصف العلامة"));
+    readonly RadioButton _wrongHalf = Choice("wrong", L.T("تُحتسب نصف العلامة"));
+    readonly RadioButton _wrongZero = Choice("wrong", L.T("لا تُحتسب العلامة (0)"));
+    readonly RadioButton _partsShare = Choice("parts", L.T("جزء من العلامة لكل جزء صحيح"));
+    readonly RadioButton _partsAll = Choice("parts", L.T("العلامة كاملة أو صفر"));
     readonly TextBlock _totals = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Accent, Margin = new Thickness(0, 4, 0, 0) };
 
     readonly IReadOnlyList<StudentItem> _targetPcs;
@@ -49,7 +49,7 @@ sealed class QuizEditorWindow : Window
     public QuizEditorWindow(Window owner, string targets, TeacherSettings settings, IReadOnlyList<StudentItem>? targetPcs = null)
     {
         _targetPcs = targetPcs ?? new List<StudentItem>();
-        Title = "منشئ الاختبارات";
+        Title = L.T("منشئ الاختبارات");
         Owner = owner;
         _settings = settings;
         _targets = targets;
@@ -57,7 +57,7 @@ sealed class QuizEditorWindow : Window
         Width = Math.Min(1100, SystemParameters.WorkArea.Width - 20);
         Height = Math.Min(760, SystemParameters.WorkArea.Height - 20);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
         Background = new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF4));
@@ -65,7 +65,7 @@ sealed class QuizEditorWindow : Window
         // --- top bar
         var sendBtn = new Button
         {
-            Content = "إرسال إلى: " + targets,
+            Content = L.T("إرسال إلى: ") + targets,
             Padding = new Thickness(16, 6, 16, 6),
             Background = Accent,
             Foreground = Brushes.White,
@@ -79,21 +79,22 @@ sealed class QuizEditorWindow : Window
         {
             Children =
             {
-                new TextBlock { Text = "العنوان:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) },
+                new TextBlock { Text = L.T("العنوان:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) },
                 _title,
                 new Border { Width = 16 },
-                Small("جديد", (_, _) => { if (ConfirmDiscard()) Load(NewQuiz(), null); }),
-                Small("فتح...", (_, _) => Open()),
-                Small("حفظ", (_, _) => Save()),
-                Small("معاينة", (_, _) => QuizPreview.Show(this, _quiz, _current, PreviewFont), "الاختبار كما يراه التلميذ على شاشته، من السؤال المعروض (لا يُرسل شيء)"),
+                Small(L.T("جديد"), (_, _) => { if (ConfirmDiscard()) Load(NewQuiz(), null); }),
+                Small(L.T("فتح..."), (_, _) => Open()),
+                Small(L.T("حفظ"), (_, _) => Save()),
+                Small(L.T("معاينة"), (_, _) => QuizPreview.Show(this, _quiz, _current, PreviewFont), L.T("الاختبار كما يراه التلميذ على شاشته، من السؤال المعروض (لا يُرسل شيء)")),
                 new Border { Width = 12 },
-                Small("استيراد أسئلة...", (_, _) => Import(), "إضافة أسئلة من اختبار آخر إلى هذا الاختبار"),
-                Small("أسئلة من الذكاء الاصطناعي...", (_, _) => ImportAi(), "ChatGPT أو Claude ينشئ أسئلة من درسك (نص أو ملف Word) وتضيفها هنا"),
-                Small("تصدير أسئلة...", (_, _) => Export(), "حفظ بعض أسئلة هذا الاختبار في ملف جديد"),
-                Small("التقارير السابقة", (_, _) => OpenReports(), "التقارير المحفوظة تلقائياً: PDF لكل تلميذ (A4)، صورة القسم، ملف Excel"),
+                Small(L.T("استيراد أسئلة..."), (_, _) => Import(), L.T("إضافة أسئلة من اختبار آخر إلى هذا الاختبار")),
+                Small(L.T("أسئلة من الذكاء الاصطناعي..."), (_, _) => ImportAi(), L.T("ChatGPT أو Claude ينشئ أسئلة من درسك (نص أو ملف Word) وتضيفها هنا")),
+                Small(L.T("تصدير أسئلة..."), (_, _) => Export(), L.T("حفظ بعض أسئلة هذا الاختبار في ملف جديد")),
+                Small(L.T("التقارير السابقة"), (_, _) => OpenReports(), L.T("التقارير المحفوظة تلقائياً: PDF لكل تلميذ (A4)، صورة القسم، ملف Excel")),
             },
         });
         _title.TextChanged += (_, _) => _quiz.Title = _title.Text;
+        L.FollowText(_title);
 
         // --- questions tab: list on the side, the question being edited beside it
         _list.SelectionChanged += (_, _) =>
@@ -107,10 +108,10 @@ sealed class QuizEditorWindow : Window
             Margin = new Thickness(0, 6, 0, 0),
             Children =
             {
-                Small("+ سؤال", (_, _) => AddQuestion()),
-                Small("حذف السؤال", (_, _) => DeleteQuestion()),
-                Small("▲ للأعلى", (_, _) => MoveQuestion(-1)),
-                Small("▼ للأسفل", (_, _) => MoveQuestion(1)),
+                Small(L.T("+ سؤال"), (_, _) => AddQuestion()),
+                Small(L.T("حذف السؤال"), (_, _) => DeleteQuestion()),
+                Small(L.T("▲ للأعلى"), (_, _) => MoveQuestion(-1)),
+                Small(L.T("▼ للأسفل"), (_, _) => MoveQuestion(1)),
             },
         };
         var side = new DockPanel { Width = 280, Margin = new Thickness(0, 8, 0, 8) };
@@ -126,8 +127,8 @@ sealed class QuizEditorWindow : Window
         });
 
         var tabs = new TabControl { Margin = new Thickness(12, 10, 12, 12), Padding = new Thickness(8, 0, 8, 0) };
-        tabs.Items.Add(new TabItem { Header = Header("الأسئلة"), Content = questions });
-        tabs.Items.Add(new TabItem { Header = Header("إعدادات الاختبار"), Content = SettingsPage() });
+        tabs.Items.Add(new TabItem { Header = Header(L.T("الأسئلة")), Content = questions });
+        tabs.Items.Add(new TabItem { Header = Header(L.T("إعدادات الاختبار")), Content = SettingsPage() });
 
         var root = new DockPanel();
         root.Children.Add(Docked(new Border { Background = Brushes.White, BorderBrush = Brushes.Gainsboro, BorderThickness = new Thickness(0, 0, 0, 1), Child = top }, Dock.Top));
@@ -183,31 +184,37 @@ sealed class QuizEditorWindow : Window
     void RefreshList(int select)
     {
         _list.Items.Clear();
+        // The list reads in the quiz's own direction (an Arabic quiz in a French program and the other way round).
+        _list.FlowDirection = QuizFlow;
         for (int i = 0; i < _quiz.Questions.Count; i++) _list.Items.Add(ListText(i));
         _list.SelectedIndex = Math.Max(0, Math.Min(select, _quiz.Questions.Count - 1));
-        UpdateInfo(_path is null ? " — غير محفوظ" : "");
+        UpdateInfo(_path is null ? L.T(" — غير محفوظ") : "");
     }
 
     void UpdateInfo(string suffix)
     {
-        var totals = $"{_quiz.Questions.Count} سؤال — {QuizText.Number(_quiz.MaxPoints)} نقطة";
+        var totals = L.T("{0} سؤال — {1} نقطة", _quiz.Questions.Count, QuizText.Number(_quiz.MaxPoints));
         _info.Text = totals + suffix;
         int multiple = _quiz.Questions.Count(q => q.Multiple);
-        _totals.Text = "المجموع: " + totals + (multiple > 0 ? $" — {multiple} منها بعدة إجابات صحيحة" : "");
+        _totals.Text = L.T("المجموع: ") + totals + (multiple > 0 ? L.T(" — {0} منها بعدة إجابات صحيحة", multiple) : "");
     }
+
+    FlowDirection QuizFlow =>
+        L.FlowOf(_quiz.Questions.Select(q => q.Text).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)) ?? _quiz.Title);
 
     string ListText(int i)
     {
         var q = _quiz.Questions[i];
         var text = q.Text.Replace('\n', ' ').Replace('\r', ' ').Trim();
-        if (text.Length == 0) text = q.Image is not null ? "(صورة)" : "(فارغ)";
+        if (text.Length == 0) text = q.Image is not null ? L.T("(صورة)") : L.T("(فارغ)");
         if (text.Length > 34) text = text.Substring(0, 34) + "…";
-        var tags = q.Points != 1 ? $"  [{QuizText.Number(q.Points)} ن]" : "";
+        var tags = q.Points != 1 ? L.T("  [{0} ن]", QuizText.Number(q.Points)) : "";
         if (q.Multiple && q.Kind == QuizKind.Choice) tags += "  ☑";
-        if (q.Kind == QuizKind.Order) tags += "  [ترتيب]";
-        if (q.Kind == QuizKind.Gaps) tags += "  [فراغات]";
-        if (!string.IsNullOrWhiteSpace(q.ImageHint) && q.Image is null) tags += "  [صورة؟]";
-        return $"{i + 1}. {text}\u200F{tags}"; // right-to-left mark: "LAN." at the end of the text garbled the tags
+        if (q.Kind == QuizKind.Order) tags += L.T("  [ترتيب]");
+        if (q.Kind == QuizKind.Gaps) tags += L.T("  [فراغات]");
+        if (!string.IsNullOrWhiteSpace(q.ImageHint) && q.Image is null) tags += L.T("  [صورة؟]");
+        // Direction mark: "LAN." at the end of a right-to-left text garbled the tags.
+        return $"{i + 1}. {text}{(QuizFlow == FlowDirection.RightToLeft ? "\u200F" : "\u200E")}{tags}";
     }
 
     /// <summary>Rewrites one list entry without rebuilding the editor (focus would be lost).</summary>
@@ -237,7 +244,7 @@ sealed class QuizEditorWindow : Window
             // Not a number: -1, which Quiz.Problem() reports when sending.
             _quiz.DurationMinutes = text.Length == 0 ? 0 : int.TryParse(text, out int minutes) ? minutes : -1;
         };
-        _duration.ToolTip = "يظهر الوقت المتبقي عند التلميذ؛ عند انتهائه تُرسل إجاباته تلقائياً. يمكنك إضافة وقت أثناء الاختبار.";
+        _duration.ToolTip = L.T("يظهر الوقت المتبقي عند التلميذ؛ عند انتهائه تُرسل إجاباته تلقائياً. يمكنك إضافة وقت أثناء الاختبار.");
         _missingHalf.Checked += (_, _) => { if (!_loading) _quiz.HalfIfMissing = true; };
         _missingZero.Checked += (_, _) => { if (!_loading) _quiz.HalfIfMissing = false; };
         _wrongHalf.Checked += (_, _) => { if (!_loading) _quiz.HalfIfWrong = true; };
@@ -246,49 +253,45 @@ sealed class QuizEditorWindow : Window
         _partsAll.Checked += (_, _) => { if (!_loading) _quiz.AllOrNothing = true; };
 
         var page = new StackPanel { Margin = new Thickness(20, 16, 20, 16), MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-        page.Children.Add(Section("عام"));
+        page.Children.Add(Section(L.T("عام")));
         page.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4),
             Children =
             {
-                new TextBlock { Text = "مدة الاختبار:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
+                new TextBlock { Text = L.T("مدة الاختبار:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
                 _duration,
-                new TextBlock { Text = "دقيقة (0 = بدون وقت محدد)", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) },
+                new TextBlock { Text = L.T("دقيقة (0 = بدون وقت محدد)"), Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) },
             },
         });
         page.Children.Add(_shuffleQuestions);
         page.Children.Add(_shuffle);
         page.Children.Add(_showScore);
         page.Children.Add(_prefillName);
-        page.Children.Add(Note("بدون ترتيب عشوائي تظهر الأسئلة بترتيبها هنا. يُطلب نوع الاختبار (فرض، امتحان، نشاط) والقسم والفوج وحجم الخط عند الإرسال."));
+        page.Children.Add(Note(L.T("بدون ترتيب عشوائي تظهر الأسئلة بترتيبها هنا. يُطلب نوع الاختبار (فرض، امتحان، نشاط) والقسم والفوج وحجم الخط عند الإرسال.")));
 
-        page.Children.Add(Section("الأسئلة ذات عدة إجابات صحيحة"));
-        page.Children.Add(Question("إذا اختار التلميذ بعض الإجابات الصحيحة فقط (نسي إجابة صحيحة) دون أي إجابة خاطئة:"));
+        page.Children.Add(Section(L.T("الأسئلة ذات عدة إجابات صحيحة")));
+        page.Children.Add(Question(L.T("إذا اختار التلميذ بعض الإجابات الصحيحة فقط (نسي إجابة صحيحة) دون أي إجابة خاطئة:")));
         page.Children.Add(Row(_missingZero, _missingHalf));
-        page.Children.Add(Question("إذا اختار كل الإجابات الصحيحة وأضاف معها إجابة خاطئة:"));
+        page.Children.Add(Question(L.T("إذا اختار كل الإجابات الصحيحة وأضاف معها إجابة خاطئة:")));
         page.Children.Add(Row(_wrongHalf, _wrongZero));
-        page.Children.Add(Note("كل الإجابات الصحيحة ولا شيء غيرها: العلامة كاملة. نسيان إجابة صحيحة وإضافة خاطئة معاً، أو اختيار كل الأجوبة: صفر. " +
-                               "الأسئلة ذات الإجابة الواحدة: العلامة كاملة أو صفر."));
+        page.Children.Add(Note(L.T("كل الإجابات الصحيحة ولا شيء غيرها: العلامة كاملة. نسيان إجابة صحيحة وإضافة خاطئة معاً، أو اختيار كل الأجوبة: صفر. الأسئلة ذات الإجابة الواحدة: العلامة كاملة أو صفر.")));
 
-        page.Children.Add(Section("أسئلة الترتيب وملء الفراغات"));
-        page.Children.Add(Question("إذا كان الجواب صحيحاً في جزء منه فقط:"));
+        page.Children.Add(Section(L.T("أسئلة الترتيب وملء الفراغات")));
+        page.Children.Add(Question(L.T("إذا كان الجواب صحيحاً في جزء منه فقط:")));
         page.Children.Add(Row(_partsShare, _partsAll));
-        page.Children.Add(Note("الترتيب: كل رابط صحيح جزءٌ صحيح: بداية القائمة ← العنصر الأول، كل عنصر ← الذي يليه، العنصر الأخير ← النهاية " +
-                               "(5 عناصر = 6 روابط؛ خطأ واحد، تبديل عنصرين متجاورين أو نقل عنصر، = نصف العلامة تقريباً؛ الترتيب المعكوس = 0). " +
-                               "الفراغات: كل فراغ فيه البطاقة الصحيحة جزءٌ صحيح. العلامة الجزئية تُدوَّر نحو الأسفل إلى ربع نقطة " +
-                               "(مثلاً 3 فراغات صحيحة من 4 في سؤال بنقطتين = 1.5)."));
+        page.Children.Add(Note(L.T("الترتيب: كل رابط صحيح جزءٌ صحيح: بداية القائمة ← العنصر الأول، كل عنصر ← الذي يليه، العنصر الأخير ← النهاية (5 عناصر = 6 روابط؛ خطأ واحد، تبديل عنصرين متجاورين أو نقل عنصر، = نصف العلامة تقريباً؛ الترتيب المعكوس = 0). الفراغات: كل فراغ فيه البطاقة الصحيحة جزءٌ صحيح. العلامة الجزئية تُدوَّر نحو الأسفل إلى ربع نقطة (مثلاً 3 فراغات صحيحة من 4 في سؤال بنقطتين = 1.5).")));
 
-        page.Children.Add(Section("النقاط"));
-        page.Children.Add(Note("نقاط كل سؤال (0.5 أو 1 أو 1.5 أو 2، أو عدد آخر) تُختار في صفحة السؤال. التقرير يعطي النتيجة على المجموع وعلى 20."));
+        page.Children.Add(Section(L.T("النقاط")));
+        page.Children.Add(Note(L.T("نقاط كل سؤال (0.5 أو 1 أو 1.5 أو 2، أو عدد آخر) تُختار في صفحة السؤال. التقرير يعطي النتيجة على المجموع وعلى 20.")));
         page.Children.Add(_totals);
 
         // Not a setting of the quiz file: of this teacher's reports.
-        page.Children.Add(Section("التقرير"));
+        page.Children.Add(Section(L.T("التقرير")));
         var pictures = new CheckBox
         {
-            Content = "حفظ صورة طويلة (PNG) لكل تلميذ أيضاً", IsChecked = _settings.QuizReportPictures, Margin = new Thickness(0, 4, 0, 4),
-            ToolTip = "مع ملف PDF. الصورة يصعب طبعها إذا كثرت الأسئلة.",
+            Content = L.T("حفظ صورة طويلة (PNG) لكل تلميذ أيضاً"), IsChecked = _settings.QuizReportPictures, Margin = new Thickness(0, 4, 0, 4),
+            ToolTip = L.T("مع ملف PDF. الصورة يصعب طبعها إذا كثرت الأسئلة."),
         };
         pictures.Click += (_, _) =>
         {
@@ -296,8 +299,7 @@ sealed class QuizEditorWindow : Window
             _settings.Save();
         };
         page.Children.Add(pictures);
-        page.Children.Add(Note("يُحفظ لكل تلميذ ملف PDF جاهز للطباعة على ورق A4 (الأسئلة في عمودين)، يُرسم مرة واحدة عند تسليمه. " +
-                               "يسري هذا الخيار على الاختبارات القادمة."));
+        page.Children.Add(Note(L.T("يُحفظ لكل تلميذ ملف PDF جاهز للطباعة على ورق A4 (الأسئلة في عمودين)، يُرسم مرة واحدة عند تسليمه. يسري هذا الخيار على الاختبارات القادمة.")));
 
         return new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Border { Background = Brushes.White, Margin = new Thickness(0, 8, 0, 8), Child = page } };
 
@@ -330,9 +332,9 @@ sealed class QuizEditorWindow : Window
 
     static readonly KindChoice[] Kinds =
     {
-        new(QuizKind.Choice, "اختيار من متعدد", "جواب صحيح واحد أو عدة أجوبة صحيحة"),
-        new(QuizKind.Order, "ترتيب", "التلميذ يرتب الجمل أو الصور بالسحب (تصله مخلوطة)"),
-        new(QuizKind.Gaps, "ملء الفراغات بالسحب", "التلميذ يسحب كلمات أو صوراً (أيقونات Excel وWord وScratch...) إلى مكانها في نص أو على صورة"),
+        new(QuizKind.Choice, L.T("اختيار من متعدد"), L.T("جواب صحيح واحد أو عدة أجوبة صحيحة")),
+        new(QuizKind.Order, L.T("ترتيب"), L.T("التلميذ يرتب الجمل أو الصور بالسحب (تصله مخلوطة)")),
+        new(QuizKind.Gaps, L.T("ملء الفراغات بالسحب"), L.T("التلميذ يسحب كلمات أو صوراً (أيقونات Excel وWord وScratch...) إلى مكانها في نص أو على صورة")),
     };
 
     void Edit(QuizQuestion q)
@@ -343,19 +345,19 @@ sealed class QuizEditorWindow : Window
         bool gaps = q.Kind == QuizKind.Gaps, textGaps = gaps && !q.GapsOnImage;
 
         var head = new DockPanel();
-        var preview = Small("معاينة كما يراه التلميذ", (_, _) => QuizPreview.Show(this, _quiz, q, PreviewFont),
-            "هذا السؤال على شاشة التلميذ كما سيظهر له تماماً؛ جرّب الإجابة (لا يُرسل شيء)");
+        var preview = Small(L.T("معاينة كما يراه التلميذ"), (_, _) => QuizPreview.Show(this, _quiz, q, PreviewFont),
+            L.T("هذا السؤال على شاشة التلميذ كما سيظهر له تماماً؛ جرّب الإجابة (لا يُرسل شيء)"));
         preview.Background = Accent;
         preview.Foreground = Brushes.White;
         preview.FontWeight = FontWeights.SemiBold;
         preview.Padding = new Thickness(14, 4, 14, 5);
         head.Children.Add(Docked(preview, Dock.Right));
-        head.Children.Add(new TextBlock { Text = $"السؤال {index + 1}", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = L.T("السؤال {0}", index + 1), FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center });
         _editor.Children.Add(head);
 
         // Kind of question
         var kinds = new WrapPanel { Margin = new Thickness(0, 8, 0, 4) };
-        kinds.Children.Add(new TextBlock { Text = "نوع السؤال:", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+        kinds.Children.Add(new TextBlock { Text = L.T("نوع السؤال:"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
         foreach (var k in Kinds)
         {
             var kind = k.Kind;
@@ -369,7 +371,7 @@ sealed class QuizEditorWindow : Window
                 if (q.Kind == kind) return;
                 SetKind(q, kind);
                 RenameEntry(index);
-                UpdateInfo(_path is null ? " — غير محفوظ" : "");
+                UpdateInfo(_path is null ? L.T(" — غير محفوظ") : "");
                 Edit(q);
             };
             kinds.Children.Add(radio);
@@ -379,13 +381,13 @@ sealed class QuizEditorWindow : Window
         if (gaps)
         {
             var mode = new WrapPanel { Margin = new Thickness(0, 4, 0, 4) };
-            mode.Children.Add(new TextBlock { Text = "مكان الفراغات:", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+            mode.Children.Add(new TextBlock { Text = L.T("مكان الفراغات:"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             foreach (var onImage in new[] { false, true })
             {
                 var value = onImage;
                 var radio = new RadioButton
                 {
-                    Content = onImage ? "على صورة (مثلاً: شريط أدوات Excel)" : "داخل نص", GroupName = "gapmode" + q.Id, IsChecked = q.GapsOnImage == onImage,
+                    Content = onImage ? L.T("على صورة (مثلاً: شريط أدوات Excel)") : L.T("داخل نص"), GroupName = "gapmode" + q.Id, IsChecked = q.GapsOnImage == onImage,
                     FontSize = 14, Margin = new Thickness(0, 0, 18, 0), VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
                 };
                 radio.Click += (_, _) =>
@@ -401,9 +403,9 @@ sealed class QuizEditorWindow : Window
             {
                 var keep = new CheckBox
                 {
-                    Content = "إبقاء الأزرار ظاهرة: يرى التلميذ الزر ويضع عليه اسمه (يعرف دوره لا مكانه)", IsChecked = q.GapsKeepPicture,
+                    Content = L.T("إبقاء الأزرار ظاهرة: يرى التلميذ الزر ويضع عليه اسمه (يعرف دوره لا مكانه)"), IsChecked = q.GapsKeepPicture,
                     FontSize = 14, Margin = new Thickness(0, 2, 0, 4), VerticalContentAlignment = VerticalAlignment.Center,
-                    ToolTip = "بدون هذا الخيار يُغطّى كل فراغ بمربع أبيض، فيتذكر التلميذ مكان الزر.",
+                    ToolTip = L.T("بدون هذا الخيار يُغطّى كل فراغ بمربع أبيض، فيتذكر التلميذ مكان الزر."),
                 };
                 keep.Click += (_, _) =>
                 {
@@ -416,13 +418,13 @@ sealed class QuizEditorWindow : Window
 
         _editor.Children.Add(Hint(q.Kind switch
         {
-            QuizKind.Order => "اكتب التعليمة (مثلاً: رتّب خطوات حفظ ملف). العناصر تُكتب أسفله بالترتيب الصحيح.",
+            QuizKind.Order => L.T("اكتب التعليمة (مثلاً: رتّب خطوات حفظ ملف). العناصر تُكتب أسفله بالترتيب الصحيح."),
             _ => "",
         }));
         if (gaps)
-            _editor.Children.Add(Step(textGaps ? "① اكتب الجملة كاملة بكل كلماتها (الكلمات التي ستصبح فراغات أيضاً):"
-                : q.GapsKeepPicture ? "① اكتب التعليمة للتلميذ (مثلاً: ضع اسم كل زر عليه):"
-                : "① اكتب التعليمة للتلميذ (مثلاً: اسحب كل زر إلى مكانه):"));
+            _editor.Children.Add(Step(textGaps ? L.T("① اكتب الجملة كاملة بكل كلماتها (الكلمات التي ستصبح فراغات أيضاً):")
+                : q.GapsKeepPicture ? L.T("① اكتب التعليمة للتلميذ (مثلاً: ضع اسم كل زر عليه):")
+                : L.T("① اكتب التعليمة للتلميذ (مثلاً: اسحب كل زر إلى مكانه):")));
 
         StackPanel? cards = null;
         var sentence = new Border(); // text gaps: the sentence as the student reads it, with the right answer in each gap
@@ -432,6 +434,7 @@ sealed class QuizEditorWindow : Window
         }
         var gapsNow = string.Join(",", q.GapNumbers());
         var text = new TextBox { Text = q.Text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60, FontSize = 16, Margin = new Thickness(0, 6, 0, 6) };
+        L.FollowText(text);
         text.TextChanged += (_, _) =>
         {
             q.Text = text.Text;
@@ -446,8 +449,8 @@ sealed class QuizEditorWindow : Window
         _editor.Children.Add(text);
         if (textGaps)
         {
-            _editor.Children.Add(Step("② حدد بالفأرة كلمة (أو كلمات) في الجملة، ثم اضغط:"));
-            var make = Small("اجعل المحدد فراغاً", (_, _) => MakeTextGap(q, text, word: true), "الكلمة أو الكلمات المحددة تصبح فراغاً، وتصير هي جوابه");
+            _editor.Children.Add(Step(L.T("② حدد بالفأرة كلمة (أو كلمات) في الجملة، ثم اضغط:")));
+            var make = Small(L.T("اجعل المحدد فراغاً"), (_, _) => MakeTextGap(q, text, word: true), L.T("الكلمة أو الكلمات المحددة تصبح فراغاً، وتصير هي جوابه"));
             make.FontWeight = FontWeights.SemiBold;
             make.BorderBrush = Orange;
             _editor.Children.Add(new WrapPanel
@@ -455,10 +458,10 @@ sealed class QuizEditorWindow : Window
                 Children =
                 {
                     make,
-                    Small("فراغ تملؤه صورة", (_, _) => MakeTextGap(q, text, word: false), "فراغ مكان المؤشر، جوابه صورة (أيقونة تلتقطها من الشاشة)"),
+                    Small(L.T("فراغ تملؤه صورة"), (_, _) => MakeTextGap(q, text, word: false), L.T("فراغ مكان المؤشر، جوابه صورة (أيقونة تلتقطها من الشاشة)")),
                     new TextBlock
                     {
-                        Text = "(يُكتب الفراغ في النص هكذا: [1]، [2]...)", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center,
+                        Text = L.T("(يُكتب الفراغ في النص هكذا: [1]، [2]...)"), Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center,
                         Margin = new Thickness(10, 0, 0, 0),
                     },
                 },
@@ -476,8 +479,8 @@ sealed class QuizEditorWindow : Window
                 CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 4, 0, 2),
             };
             var line = new DockPanel();
-            line.Children.Add(Docked(Small("تجاهل", (_, _) => { q.ImageHint = null; RenameEntry(index); Edit(q); }, "حذف هذه الملاحظة"), Dock.Right));
-            line.Children.Add(new TextBlock { Text = "صورة مقترحة: " + q.ImageHint, Foreground = Orange, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+            line.Children.Add(Docked(Small(L.T("تجاهل"), (_, _) => { q.ImageHint = null; RenameEntry(index); Edit(q); }, L.T("حذف هذه الملاحظة")), Dock.Right));
+            line.Children.Add(new TextBlock { Text = L.T("صورة مقترحة: ") + q.ImageHint, Foreground = Orange, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
             hint.Child = line;
             _editor.Children.Add(hint);
         }
@@ -492,20 +495,20 @@ sealed class QuizEditorWindow : Window
         }
         if (gaps && q.GapsOnImage)
         {
-            _editor.Children.Add(Step("② اختر صورة أو التقطها من الشاشة، ثم ارسم بالفأرة مستطيلاً حول كل زر أو كلمة يصبح فراغاً:"));
+            _editor.Children.Add(Step(L.T("② اختر صورة أو التقطها من الشاشة، ثم ارسم بالفأرة مستطيلاً حول كل زر أو كلمة يصبح فراغاً:")));
             _editor.Children.Add(GapPicture(q));
         }
         else _editor.Children.Add(ImageRow(() => q.Image, v => q.Image = v, 200, PictureChanged));
 
         // Points and "several correct answers"
         var options = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        options.Children.Add(new TextBlock { Text = "النقاط:", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        options.Children.Add(new TextBlock { Text = L.T("النقاط:"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
         bool custom = !QuizQuestion.PointChoices.Contains(q.Points);
         var other = new TextBox
         {
             Text = custom ? QuizText.Number(q.Points) : "", Width = 52, FontSize = 14, Padding = new Thickness(2, 1, 2, 1),
             VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center,
-            ToolTip = "نقاط أخرى، مثلاً 4.5 أو 0.75 (بأرباع النقطة)",
+            ToolTip = L.T("نقاط أخرى، مثلاً 4.5 أو 0.75 (بأرباع النقطة)"),
         };
         var radios = new List<RadioButton>();
         bool settingRadio = false;
@@ -524,12 +527,12 @@ sealed class QuizEditorWindow : Window
                 other.Text = "";
                 other.Background = Brushes.White;
                 RenameEntry(index);
-                UpdateInfo(_path is null ? " — غير محفوظ" : "");
+                UpdateInfo(_path is null ? L.T(" — غير محفوظ") : "");
             };
             radios.Add(radio);
             options.Children.Add(radio);
         }
-        options.Children.Add(new TextBlock { Text = "أخرى:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+        options.Children.Add(new TextBlock { Text = L.T("أخرى:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
         other.TextChanged += (_, _) =>
         {
             if (other.Text.Trim().Length == 0)
@@ -549,16 +552,16 @@ sealed class QuizEditorWindow : Window
             foreach (var r in radios) r.IsChecked = QuizQuestion.PointChoices.Contains(value) && (string)r.Content == QuizText.Number(value);
             settingRadio = false;
             RenameEntry(index);
-            UpdateInfo(_path is null ? " — غير محفوظ" : "");
+            UpdateInfo(_path is null ? L.T(" — غير محفوظ") : "");
         };
         options.Children.Add(other);
         if (q.Kind == QuizKind.Choice)
         {
             var multiple = new CheckBox
             {
-                Content = "عدة إجابات صحيحة", IsChecked = q.Multiple, FontSize = 14, Margin = new Thickness(24, 0, 0, 0),
+                Content = L.T("عدة إجابات صحيحة"), IsChecked = q.Multiple, FontSize = 14, Margin = new Thickness(24, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "التلميذ يختار كل الإجابات الصحيحة بالمربعات. طريقة التنقيط في «إعدادات الاختبار».",
+                ToolTip = L.T("التلميذ يختار كل الإجابات الصحيحة بالمربعات. طريقة التنقيط في «إعدادات الاختبار»."),
             };
             multiple.Click += (_, _) =>
             {
@@ -570,7 +573,7 @@ sealed class QuizEditorWindow : Window
                     foreach (var a in q.Answers) a.Correct = a == first;
                 }
                 RenameEntry(index);
-                UpdateInfo(_path is null ? " — غير محفوظ" : "");
+                UpdateInfo(_path is null ? L.T(" — غير محفوظ") : "");
                 Edit(q);
             };
             options.Children.Add(multiple);
@@ -638,7 +641,7 @@ sealed class QuizEditorWindow : Window
     {
         _editor.Children.Add(new TextBlock
         {
-            Text = q.Multiple ? "الأجوبة (حدد كل الإجابات الصحيحة بالمربعات):" : "الأجوبة (اختر الجواب الصحيح بالدائرة):",
+            Text = q.Multiple ? L.T("الأجوبة (حدد كل الإجابات الصحيحة بالمربعات):") : L.T("الأجوبة (اختر الجواب الصحيح بالدائرة):"),
             FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 6),
             Foreground = q.Multiple ? Orange : Brushes.Black,
         });
@@ -648,16 +651,17 @@ sealed class QuizEditorWindow : Window
             ToggleButton correct;
             if (q.Multiple)
             {
-                correct = new CheckBox { IsChecked = a.Correct, VerticalAlignment = VerticalAlignment.Center, ToolTip = "إجابة صحيحة" };
+                correct = new CheckBox { IsChecked = a.Correct, VerticalAlignment = VerticalAlignment.Center, ToolTip = L.T("إجابة صحيحة") };
                 correct.Checked += (_, _) => choice.Correct = true;
                 correct.Unchecked += (_, _) => choice.Correct = false;
             }
             else
             {
-                correct = new RadioButton { GroupName = "correct" + q.Id, IsChecked = a.Correct, VerticalAlignment = VerticalAlignment.Center, ToolTip = "الجواب الصحيح" };
+                correct = new RadioButton { GroupName = "correct" + q.Id, IsChecked = a.Correct, VerticalAlignment = VerticalAlignment.Center, ToolTip = L.T("الجواب الصحيح") };
                 correct.Checked += (_, _) => { foreach (var other in q.Answers) other.Correct = other == choice; };
             }
             var box = new TextBox { Text = a.Text, FontSize = 15, Margin = new Thickness(8, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
+            L.FollowText(box);
             box.TextChanged += (_, _) => choice.Text = box.Text;
             var remove = Small("×", (_, _) =>
             {
@@ -665,7 +669,7 @@ sealed class QuizEditorWindow : Window
                 q.Answers.Remove(choice);
                 if (!q.Answers.Any(x => x.Correct)) q.Answers[0].Correct = true;
                 Edit(q);
-            }, "حذف الجواب");
+            }, L.T("حذف الجواب"));
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
             row.Children.Add(Docked(correct, Dock.Left));
             row.Children.Add(Docked(remove, Dock.Right));
@@ -675,7 +679,7 @@ sealed class QuizEditorWindow : Window
         }
         if (q.Answers.Count < MaxAnswers)
         {
-            var add = Small("+ جواب", (_, _) =>
+            var add = Small(L.T("+ جواب"), (_, _) =>
             {
                 q.Answers.Add(new QuizChoice());
                 Edit(q);
@@ -690,7 +694,7 @@ sealed class QuizEditorWindow : Window
     {
         _editor.Children.Add(new TextBlock
         {
-            Text = "العناصر بالترتيب الصحيح (يراها التلميذ مخلوطة ويرتبها بالسحب):",
+            Text = L.T("العناصر بالترتيب الصحيح (يراها التلميذ مخلوطة ويرتبها بالسحب):"),
             FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 6),
         });
         for (int i = 0; i < q.Answers.Count; i++)
@@ -699,6 +703,7 @@ sealed class QuizEditorWindow : Window
             int at = i;
             var number = new TextBlock { Text = (i + 1) + ".", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Accent, Width = 26, VerticalAlignment = VerticalAlignment.Center };
             var box = new TextBox { Text = item.Text, FontSize = 15, Margin = new Thickness(4, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
+            L.FollowText(box);
             box.TextChanged += (_, _) => item.Text = box.Text;
             void Move(int delta)
             {
@@ -708,16 +713,16 @@ sealed class QuizEditorWindow : Window
                 q.Answers.Insert(to, item);
                 Edit(q);
             }
-            var up = Small("▲", (_, _) => Move(-1), "للأعلى");
+            var up = Small("▲", (_, _) => Move(-1), L.T("للأعلى"));
             up.IsEnabled = i > 0;
-            var down = Small("▼", (_, _) => Move(1), "للأسفل");
+            var down = Small("▼", (_, _) => Move(1), L.T("للأسفل"));
             down.IsEnabled = i < q.Answers.Count - 1;
             var remove = Small("×", (_, _) =>
             {
                 if (q.Answers.Count <= 2) return;
                 q.Answers.Remove(item);
                 Edit(q);
-            }, "حذف العنصر");
+            }, L.T("حذف العنصر"));
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
             row.Children.Add(Docked(number, Dock.Left));
             row.Children.Add(Docked(remove, Dock.Right));
@@ -729,7 +734,7 @@ sealed class QuizEditorWindow : Window
         }
         if (q.Answers.Count < QuizQuestion.MaxItems)
         {
-            var add = Small("+ عنصر", (_, _) =>
+            var add = Small(L.T("+ عنصر"), (_, _) =>
             {
                 q.Answers.Add(new QuizChoice());
                 Edit(q);
@@ -756,36 +761,36 @@ sealed class QuizEditorWindow : Window
             changed();
         }
 
-        host.Children.Add(Step("③ جواب كل فراغ: الكلمة أو الصورة الصحيحة (يجدها التلميذ بطاقةً يسحبها إلى الفراغ):"));
+        host.Children.Add(Step(L.T("③ جواب كل فراغ: الكلمة أو الصورة الصحيحة (يجدها التلميذ بطاقةً يسحبها إلى الفراغ):")));
         if (gaps.Count == 0)
-            host.Children.Add(Hint(q.GapsOnImage ? "لا يوجد فراغ بعد: ارسم مستطيلاً على الصورة." : "لا يوجد فراغ بعد: حدد كلمة في الجملة واضغط «اجعل المحدد فراغاً»."));
+            host.Children.Add(Hint(q.GapsOnImage ? L.T("لا يوجد فراغ بعد: ارسم مستطيلاً على الصورة.") : L.T("لا يوجد فراغ بعد: حدد كلمة في الجملة واضغط «اجعل المحدد فراغاً».")));
         foreach (var g in gaps)
         {
             int gap = g;
             foreach (var card in q.Answers.Where(a => a.Gap == gap).ToList()) // one, unless the file was edited by hand
             {
-                var remove = Small("إلغاء الفراغ", (_, _) => RemoveGap(q, gap), q.GapsOnImage ? "حذف هذا الفراغ من الصورة" : "تعود الكلمة إلى مكانها في الجملة");
-                host.Children.Add(CardRow(card, Badge("الفراغ " + gap, Orange), remove, changed));
+                var remove = Small(L.T("إلغاء الفراغ"), (_, _) => RemoveGap(q, gap), q.GapsOnImage ? L.T("حذف هذا الفراغ من الصورة") : L.T("تعود الكلمة إلى مكانها في الجملة"));
+                host.Children.Add(CardRow(card, Badge(L.T("الفراغ ") + gap, Orange), remove, changed));
             }
         }
         foreach (var lost in q.Answers.Where(a => a.Gap != 0 && !gaps.Contains(a.Gap)).ToList())
         {
             var card = lost;
-            var keep = Small("اجعلها زائدة", (_, _) => { card.Gap = 0; Again(); }, "تبقى بطاقة للتمويه");
-            var remove = Small("×", (_, _) => { q.Answers.Remove(card); Again(); }, "حذف البطاقة");
+            var keep = Small(L.T("اجعلها زائدة"), (_, _) => { card.Gap = 0; Again(); }, L.T("تبقى بطاقة للتمويه"));
+            var remove = Small("×", (_, _) => { q.Answers.Remove(card); Again(); }, L.T("حذف البطاقة"));
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { keep, remove } };
-            host.Children.Add(CardRow(card, Badge($"الفراغ {card.Gap} محذوف", Brushes.IndianRed), buttons, changed));
+            host.Children.Add(CardRow(card, Badge(L.T("الفراغ {0} محذوف", card.Gap), Brushes.IndianRed), buttons, changed));
         }
 
-        host.Children.Add(Step("④ بطاقات زائدة للتمويه (اختياري): كلمات أو صور لا مكان لها، تصعّب التخمين:"));
+        host.Children.Add(Step(L.T("④ بطاقات زائدة للتمويه (اختياري): كلمات أو صور لا مكان لها، تصعّب التخمين:")));
         foreach (var extra in q.Answers.Where(a => a.Gap == 0).ToList())
         {
             var card = extra;
-            host.Children.Add(CardRow(card, Badge("زائدة", Brushes.Gray), Small("×", (_, _) => { q.Answers.Remove(card); Again(); }, "حذف البطاقة"), changed));
+            host.Children.Add(CardRow(card, Badge(L.T("زائدة"), Brushes.Gray), Small("×", (_, _) => { q.Answers.Remove(card); Again(); }, L.T("حذف البطاقة")), changed));
         }
         if (q.Answers.Count < QuizQuestion.MaxCards)
         {
-            var add = Small("+ بطاقة زائدة", (_, _) =>
+            var add = Small(L.T("+ بطاقة زائدة"), (_, _) =>
             {
                 q.Answers.Add(new QuizChoice());
                 Again();
@@ -793,8 +798,8 @@ sealed class QuizEditorWindow : Window
             add.HorizontalAlignment = HorizontalAlignment.Left;
             host.Children.Add(add);
         }
-        host.Children.Add(Hint($"الحد: {QuizQuestion.MaxGaps} فراغات و{QuizQuestion.MaxCards} بطاقات في السؤال (مع الزائدة). " +
-                               "اضغط «معاينة كما يراه التلميذ» أعلاه لتجرب السؤال."));
+        host.Children.Add(Hint(L.T("الحد: {0} فراغات و{1} بطاقات في السؤال (مع الزائدة). ", QuizQuestion.MaxGaps, QuizQuestion.MaxCards) +
+                               L.T("اضغط «معاينة كما يراه التلميذ» أعلاه لتجرب السؤال.")));
     }
 
     /// <summary>A card: its badge (which gap, or extra), the word, the picture buttons, and what removes it.</summary>
@@ -803,8 +808,9 @@ sealed class QuizEditorWindow : Window
         var box = new TextBox
         {
             Text = card.Text, FontSize = 15, Margin = new Thickness(8, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center,
-            ToolTip = "الكلمة (أو اتركها فارغة واستعمل صورة)",
+            ToolTip = L.T("الكلمة (أو اتركها فارغة واستعمل صورة)"),
         };
+        L.FollowText(box);
         box.TextChanged += (_, _) =>
         {
             card.Text = box.Text;
@@ -858,7 +864,7 @@ sealed class QuizEditorWindow : Window
                 inside.Children.Add(new Image { Source = img, Height = 22, Stretch = Stretch.Uniform, FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(0, 0, 4, 0) });
             inside.Children.Add(new TextBlock
             {
-                Text = empty ? "؟ بدون جواب" : card!.Text.Trim(), Foreground = empty ? Brushes.IndianRed : Brushes.SeaGreen,
+                Text = empty ? L.T("؟ بدون جواب") : card!.Text.Trim(), Foreground = empty ? Brushes.IndianRed : Brushes.SeaGreen,
                 FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
             });
             line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(new Border
@@ -873,7 +879,7 @@ sealed class QuizEditorWindow : Window
         {
             Children =
             {
-                new TextBlock { Text = "الجملة بفراغاتها (الجواب الصحيح بالأخضر؛ التلميذ يرى الفراغ فارغاً):", Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 4) },
+                new TextBlock { Text = L.T("الجملة بفراغاتها (الجواب الصحيح بالأخضر؛ التلميذ يرى الفراغ فارغاً):"), Foreground = Brushes.Gray, Margin = new Thickness(0, 0, 0, 4) },
                 line,
             },
         };
@@ -890,12 +896,12 @@ sealed class QuizEditorWindow : Window
         var used = q.GapNumbers();
         if (used.Count >= QuizQuestion.MaxGaps)
         {
-            Dialogs.Info($"{QuizQuestion.MaxGaps} فراغات على الأكثر في السؤال.");
+            Dialogs.Info(L.T("{0} فراغات على الأكثر في السؤال.", QuizQuestion.MaxGaps));
             return null;
         }
         for (int n = 1; n <= 9; n++)
             if (!used.Contains(n) && !q.Answers.Any(a => a.Gap == n)) return n;
-        Dialogs.Info("احذف البطاقات المرتبطة بفراغات غير موجودة أولاً.");
+        Dialogs.Info(L.T("احذف البطاقات المرتبطة بفراغات غير موجودة أولاً."));
         return null;
     }
 
@@ -922,13 +928,13 @@ sealed class QuizEditorWindow : Window
         while (length > 0 && char.IsWhiteSpace(picked[picked.Length - 1])) { length--; picked = picked.Substring(0, picked.Length - 1); }
         if (word && length == 0)
         {
-            Dialogs.Info("حدد بالفأرة الكلمة (أو الكلمات) التي تصبح فراغاً، ثم اضغط الزر.");
+            Dialogs.Info(L.T("حدد بالفأرة الكلمة (أو الكلمات) التي تصبح فراغاً، ثم اضغط الزر."));
             text.Focus();
             return;
         }
         if (picked.Contains("[") || picked.Contains("]"))
         {
-            Dialogs.Info("التحديد يحتوي فراغاً آخر.");
+            Dialogs.Info(L.T("التحديد يحتوي فراغاً آخر."));
             return;
         }
         if (FreeGap(q) is not { } n) return;
@@ -945,7 +951,7 @@ sealed class QuizEditorWindow : Window
         text.Text = value.Remove(start, length).Insert(start, marker); // the cards follow (TextChanged)
         text.Focus();
         text.CaretIndex = start + marker.Length;
-        if (!word) Dialogs.Info($"أُضيف الفراغ {n.ToString()}. أضف صورته في بطاقته أسفله («صورة...» أو «التقاط»).");
+        if (!word) Dialogs.Info(L.T("أُضيف الفراغ {0}. أضف صورته في بطاقته أسفله («صورة...» أو «التقاط»).", n.ToString()));
     }
 
     /// <summary>
@@ -959,11 +965,10 @@ sealed class QuizEditorWindow : Window
         var img = QuizImages.Decode(q.Image);
         if (img is null)
         {
-            panel.Children.Add(Hint("اختر صورة أو التقط جزءاً من الشاشة (مثلاً شريط أدوات Excel أو Word، أو مقطع Scratch)."));
+            panel.Children.Add(Hint(L.T("اختر صورة أو التقط جزءاً من الشاشة (مثلاً شريط أدوات Excel أو Word، أو مقطع Scratch).")));
             return panel;
         }
-        panel.Children.Add(Hint("ارسم بالفأرة مستطيلاً حول كل زر أو كلمة: يصبح فراغاً يغطيه مربع أبيض عند التلميذ، وما بداخله يصير بطاقته تلقائياً. " +
-                                "يمكنك بعدها تغيير البطاقة (كلمة بدل الصورة) أو إضافة بطاقات زائدة."));
+        panel.Children.Add(Hint(L.T("ارسم بالفأرة مستطيلاً حول كل زر أو كلمة: يصبح فراغاً يغطيه مربع أبيض عند التلميذ، وما بداخله يصير بطاقته تلقائياً. يمكنك بعدها تغيير البطاقة (كلمة بدل الصورة) أو إضافة بطاقات زائدة.")));
         double scale = Math.Min(2, Math.Min(640.0 / img.PixelWidth, 420.0 / img.PixelHeight));
         double w = img.PixelWidth * scale, h = img.PixelHeight * scale;
         var canvas = new Canvas { Width = w, Height = h, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Cross, ClipToBounds = true };
@@ -982,7 +987,7 @@ sealed class QuizEditorWindow : Window
             var tag = new Border
             {
                 Background = Orange, CornerRadius = new CornerRadius(3), Padding = new Thickness(4, 0, 3, 1), Cursor = System.Windows.Input.Cursors.Hand,
-                ToolTip = "حذف هذا الفراغ وبطاقته",
+                ToolTip = L.T("حذف هذا الفراغ وبطاقته"),
                 Child = new TextBlock { Text = g.Number + " ×", Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.Bold },
             };
             tag.MouseLeftButtonDown += (_, e) =>
@@ -1052,9 +1057,9 @@ sealed class QuizEditorWindow : Window
     {
         var image = new Image { Height = height, MaxWidth = height * 2, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 8, 0), FlowDirection = FlowDirection.LeftToRight };
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
-        var choose = Small("صورة...", null);
-        var capture = Small("التقاط", null, "التقاط جزء من الشاشة: زر أو أيقونة من Excel أو Word، كتلة Scratch، جزء من نافذة...");
-        var remove = Small("بدون صورة", null);
+        var choose = Small(L.T("صورة..."), null);
+        var capture = Small(L.T("التقاط"), null, L.T("التقاط جزء من الشاشة: زر أو أيقونة من Excel أو Word، كتلة Scratch، جزء من نافذة..."));
+        var remove = Small(L.T("بدون صورة"), null);
         void Show()
         {
             image.Source = preview ? QuizImages.Decode(get()) : null;
@@ -1063,10 +1068,10 @@ sealed class QuizEditorWindow : Window
         }
         choose.Click += (_, _) =>
         {
-            var dlg = new OpenFileDialog { Filter = "صور|*.jpg;*.jpeg;*.png;*.bmp;*.gif" };
+            var dlg = new OpenFileDialog { Filter = L.T("صور|*.jpg;*.jpeg;*.png;*.bmp;*.gif") };
             if (dlg.ShowDialog(this) != true) return;
             try { set(QuizImages.Load(dlg.FileName)); }
-            catch (Exception ex) { Dialogs.Warn("تعذر فتح الصورة: " + ex.Message); }
+            catch (Exception ex) { Dialogs.Warn(L.T("تعذر فتح الصورة: ") + ex.Message); }
             Show();
             changed?.Invoke();
         };
@@ -1074,7 +1079,7 @@ sealed class QuizEditorWindow : Window
         {
             if (ScreenCapture.Pick(this) is not { } part) return;
             try { set(QuizImages.FromBitmap(part)); }
-            catch (Exception ex) { Dialogs.Warn("تعذر حفظ الصورة الملتقطة: " + ex.Message); }
+            catch (Exception ex) { Dialogs.Warn(L.T("تعذر حفظ الصورة الملتقطة: ") + ex.Message); }
             Show();
             changed?.Invoke();
         };
@@ -1120,7 +1125,7 @@ sealed class QuizEditorWindow : Window
     void Open()
     {
         var folder = StartFolder;
-        var dlg = new OpenFileDialog { InitialDirectory = folder, Filter = "اختبارات|*.quiz" };
+        var dlg = new OpenFileDialog { InitialDirectory = folder, Filter = L.T("اختبارات|*.quiz") };
         if (_path is not null && Path.GetDirectoryName(_path) == folder) dlg.FileName = Path.GetFileName(_path);
         if (dlg.ShowDialog(this) != true) return;
         _settings.LastQuizFolder = Path.GetDirectoryName(dlg.FileName);
@@ -1131,7 +1136,7 @@ sealed class QuizEditorWindow : Window
     /// <summary>Questions ticked in another quiz file, added after the question being edited (with new ids).</summary>
     void Import()
     {
-        var dlg = new OpenFileDialog { InitialDirectory = StartFolder, Filter = "اختبارات|*.quiz", Title = "استيراد أسئلة من اختبار آخر" };
+        var dlg = new OpenFileDialog { InitialDirectory = StartFolder, Filter = L.T("اختبارات|*.quiz"), Title = L.T("استيراد أسئلة من اختبار آخر") };
         if (dlg.ShowDialog(this) != true) return;
         Quiz other;
         try
@@ -1141,22 +1146,22 @@ sealed class QuizEditorWindow : Window
         catch (Exception ex)
         {
             Log.Error($"Quiz {dlg.FileName} could not be opened for import", ex);
-            Dialogs.Warn("تعذر فتح الاختبار: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر فتح الاختبار: ") + ex.Message);
             return;
         }
         if (other.Questions.Count == 0)
         {
-            Dialogs.Info("لا توجد أسئلة في هذا الملف.");
+            Dialogs.Info(L.T("لا توجد أسئلة في هذا الملف."));
             return;
         }
-        var picked = QuestionPicker.Pick(this, $"استيراد أسئلة من «{other.Title}»", other.Questions, "استيراد");
+        var picked = QuestionPicker.Pick(this, L.T("استيراد أسئلة من «{0}»", other.Title), other.Questions, L.T("استيراد"));
         if (picked is null) return;
         // A new quiz still holding its one empty question: the imported ones take its place.
         if (_quiz.Questions.Count == 1 && IsBlank(_quiz.Questions[0])) _quiz.Questions.Clear();
         int at = _current is null || !_quiz.Questions.Contains(_current) ? _quiz.Questions.Count : _quiz.Questions.IndexOf(_current) + 1;
         _quiz.Questions.InsertRange(at, picked.Select(q => q.Clone()));
         RefreshList(at);
-        UpdateInfo($" — أُضيف {picked.Count} سؤال (غير محفوظ)");
+        UpdateInfo(L.T(" — أُضيف {0} سؤال (غير محفوظ)", picked.Count));
     }
 
     /// <summary>Questions written by an AI assistant from a lesson, added after the question being edited.</summary>
@@ -1169,31 +1174,31 @@ sealed class QuizEditorWindow : Window
         _quiz.Questions.InsertRange(at, picked);
         RefreshList(at);
         int pictures = picked.Count(q => !string.IsNullOrWhiteSpace(q.ImageHint));
-        UpdateInfo($" — أُضيف {picked.Count} سؤال (غير محفوظ)");
-        if (pictures > 0) Dialogs.Info($"أُضيف {picked.Count} سؤال. {pictures} منها تقترح صورة (علامة [صورة؟] في القائمة): أضفها أو اضغط «تجاهل».");
+        UpdateInfo(L.T(" — أُضيف {0} سؤال (غير محفوظ)", picked.Count));
+        if (pictures > 0) Dialogs.Info(L.T("أُضيف {0} سؤال. {1} منها تقترح صورة (علامة [صورة؟] في القائمة): أضفها أو اضغط «تجاهل».", picked.Count, pictures));
     }
 
     /// <summary>Questions ticked in this quiz, saved as a quiz file of their own.</summary>
     void Export()
     {
-        var picked = QuestionPicker.Pick(this, "تصدير أسئلة إلى ملف جديد", _quiz.Questions, "تصدير");
+        var picked = QuestionPicker.Pick(this, L.T("تصدير أسئلة إلى ملف جديد"), _quiz.Questions, L.T("تصدير"));
         if (picked is null) return;
         var dlg = new SaveFileDialog
         {
             InitialDirectory = QuizStore.Folder,
-            FileName = QuizStore.SafeName(_quiz.Title, "quiz") + " - أسئلة مختارة.quiz",
-            Filter = "اختبارات|*.quiz",
-            Title = "تصدير أسئلة",
+            FileName = QuizStore.SafeName(_quiz.Title, "quiz") + L.T(" - أسئلة مختارة.quiz"),
+            Filter = L.T("اختبارات|*.quiz"),
+            Title = L.T("تصدير أسئلة"),
         };
         if (dlg.ShowDialog(this) != true) return;
         try
         {
             QuizStore.Export(_quiz, picked, dlg.FileName);
-            Dialogs.Info($"تم تصدير {picked.Count} سؤال إلى:\n{dlg.FileName}");
+            Dialogs.Info(L.T("تم تصدير {0} سؤال إلى:\n{1}", picked.Count, dlg.FileName));
         }
         catch (Exception ex)
         {
-            Dialogs.Warn("تعذر الحفظ: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر الحفظ: ") + ex.Message);
         }
     }
 
@@ -1206,7 +1211,7 @@ sealed class QuizEditorWindow : Window
         }
         catch (Exception ex)
         {
-            Dialogs.Warn("تعذر فتح مجلد التقارير: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر فتح مجلد التقارير: ") + ex.Message);
         }
     }
 
@@ -1226,7 +1231,7 @@ sealed class QuizEditorWindow : Window
         catch (Exception ex)
         {
             Log.Error($"Quiz {path} could not be opened", ex);
-            Dialogs.Warn("تعذر فتح الاختبار: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر فتح الاختبار: ") + ex.Message);
             Load(NewQuiz(), null);
             return false;
         }
@@ -1237,18 +1242,18 @@ sealed class QuizEditorWindow : Window
         try
         {
             _path = QuizStore.Save(_quiz, _path);
-            UpdateInfo(" — محفوظ");
+            UpdateInfo(L.T(" — محفوظ"));
             Remember();
             return true;
         }
         catch (Exception ex)
         {
-            Dialogs.Warn("تعذر الحفظ: " + ex.Message);
+            Dialogs.Warn(L.T("تعذر الحفظ: ") + ex.Message);
             return false;
         }
     }
 
-    bool ConfirmDiscard() => Dialogs.Confirm("سيُغلق الاختبار الحالي. هل حفظته؟\n\nنعم: متابعة    لا: رجوع");
+    bool ConfirmDiscard() => Dialogs.Confirm(L.T("سيُغلق الاختبار الحالي. هل حفظته؟\n\nنعم: متابعة    لا: رجوع"));
 
     void Send()
     {
@@ -1264,9 +1269,9 @@ sealed class QuizEditorWindow : Window
             var old = _targetPcs.Where(p => p.Online && (!Version.TryParse(p.Version ?? "", out var v) || v < QuizQuestion.KindsSince))
                 .Select(p => p.PcLabel).ToList();
             if (old.Count > 0 && !Dialogs.Confirm(
-                    $"أسئلة الترتيب وملء الفراغات تحتاج برنامج التلميذ {QuizQuestion.KindsSince} أو أحدث. " +
-                    $"هذه الحواسيب لها إصدار أقدم ولن تعرض هذه الأسئلة كما يجب:\n\n{string.Join("، ", old.Take(15))}{(old.Count > 15 ? "..." : "")}\n\n" +
-                    "حدّث برنامج التلميذ فيها أولاً. هل تريد الإرسال رغم ذلك؟"))
+                    L.T("أسئلة الترتيب وملء الفراغات تحتاج برنامج التلميذ {0} أو أحدث. ", QuizQuestion.KindsSince) +
+                    L.T("هذه الحواسيب لها إصدار أقدم ولن تعرض هذه الأسئلة كما يجب:\n\n{0}{1}\n\n", string.Join(L.T("، "), old.Take(15)), (old.Count > 15 ? "..." : "")) +
+                    L.T("حدّث برنامج التلميذ فيها أولاً. هل تريد الإرسال رغم ذلك؟")))
                 return;
         }
         var setup = QuizStartDialog.Ask(this, _quiz, _targets, _settings);

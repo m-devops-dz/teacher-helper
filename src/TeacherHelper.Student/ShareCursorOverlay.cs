@@ -56,7 +56,7 @@ sealed class ShareCursorOverlay : Window
     /// </param>
     public ShareCursorOverlay(bool topmost = true)
     {
-        Title = AppInfo.Name;
+        Title = L.AppName;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;

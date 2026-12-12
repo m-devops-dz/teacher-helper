@@ -1,3 +1,4 @@
+using TeacherHelper.Shared;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -27,7 +28,7 @@ sealed class ResolutionDialog : Window
 
     static readonly Choice[] Choices =
     {
-        new(0, 0, "الدقة الأصلية للشاشة (الموصى بها)"),
+        new(0, 0, L.T("الدقة الأصلية للشاشة (الموصى بها)")),
         new(1024, 768, "1024 × 768"),
         new(1280, 720, "1280 × 720"),
         new(1280, 800, "1280 × 800"),
@@ -45,12 +46,12 @@ sealed class ResolutionDialog : Window
     ResolutionDialog(Window owner, TeacherController ctl, IReadOnlyList<StudentItem> targets, string description)
     {
         Owner = owner;
-        Title = "دقة الشاشة";
+        Title = L.T("دقة الشاشة");
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
         Background = Brushes.White;
@@ -62,9 +63,9 @@ sealed class ResolutionDialog : Window
             .Select(g => $"{g.Key} ({g.Count()})");
 
         var box = new ComboBox { ItemsSource = Choices, SelectedIndex = _lastChoice, Width = 280, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 8) };
-        var keep = new CheckBox { Content = "إرجاعها تلقائياً إن غيّرها التلميذ", IsChecked = _lastKeep, Margin = new Thickness(0, 4, 0, 4) };
-        var apply = new Button { Content = "تطبيق", Width = 100, Padding = new Thickness(0, 5, 0, 5), IsDefault = true, IsEnabled = online.Count > 0 };
-        var cancel = new Button { Content = "إلغاء", Width = 100, Padding = new Thickness(0, 5, 0, 5), IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        var keep = new CheckBox { Content = L.T("إرجاعها تلقائياً إن غيّرها التلميذ"), IsChecked = _lastKeep, Margin = new Thickness(0, 4, 0, 4) };
+        var apply = new Button { Content = L.T("تطبيق"), Width = 100, Padding = new Thickness(0, 5, 0, 5), IsDefault = true, IsEnabled = online.Count > 0 };
+        var cancel = new Button { Content = L.T("إلغاء"), Width = 100, Padding = new Thickness(0, 5, 0, 5), IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         apply.Click += async (_, _) =>
         {
             var c = (Choice)box.SelectedItem;
@@ -79,14 +80,14 @@ sealed class ResolutionDialog : Window
             MaxWidth = 460,
             Children =
             {
-                new TextBlock { Text = $"{description} ({online.Count} متصل)", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) },
-                new TextBlock { Text = "الدقة الحالية: " + (online.Count == 0 ? "لا يوجد حاسوب متصل" : string.Join("، ", now)), Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap },
-                new TextBlock { Text = "الدقة الجديدة:", Margin = new Thickness(0, 12, 0, 0) },
+                new TextBlock { Text = L.T("{0} ({1} متصل)", description, online.Count), FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) },
+                new TextBlock { Text = L.T("الدقة الحالية: ") + (online.Count == 0 ? L.T("لا يوجد حاسوب متصل") : string.Join(L.T("، "), now)), Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = L.T("الدقة الجديدة:"), Margin = new Thickness(0, 12, 0, 0) },
                 box,
                 keep,
                 new TextBlock
                 {
-                    Text = "إن لم تدعم شاشة حاسوب هذه الدقة تُستعمل أقرب دقة لها. تبقى الدقة بعد إعادة التشغيل وبعد إلغاء تثبيت برنامج التلميذ؛ للرجوع اختر «الدقة الأصلية».",
+                    Text = L.T("إن لم تدعم شاشة حاسوب هذه الدقة تُستعمل أقرب دقة لها. تبقى الدقة بعد إعادة التشغيل وبعد إلغاء تثبيت برنامج التلميذ؛ للرجوع اختر «الدقة الأصلية»."),
                     Foreground = Brushes.Gray, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
                 },
                 new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0), Children = { apply, cancel } },

@@ -98,8 +98,20 @@ public partial class App : Application
     const string AdminInstanceMutex = @"Local\TeacherHelper.Student.Admin";
 
     bool _locked;
-    LockPayload _lockInfo = new() { Text = "تابع مع الأستاذ", FontSize = 64 };
+    LockPayload _lockInfo = new() { FontSize = 64 };
     DateTime? _disconnectedSince = DateTime.Now;
+
+    /// <summary>Switches to this language (empty: the setup's pick, else Arabic). True when it changed.</summary>
+    bool ApplyLanguage(string? code)
+    {
+        var before = L.Lang;
+        var wanted = L.Normalize(code);
+        L.Set(wanted != "" ? wanted : L.MachineDefault());
+        if (_lockInfo.Text is "" or null || _lockInfo.Text == _defaultLockText) _lockInfo.Text = _defaultLockText = L.T("تابع مع الأستاذ");
+        return L.Lang != before;
+    }
+
+    string _defaultLockText = "";
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -139,6 +151,9 @@ public partial class App : Application
             Shutdown();
             return;
         }
+
+        // The language the teacher chose last time (else the one picked in the setup), for every window and message.
+        try { ApplyLanguage(LocalState.Load().Restrictions.Language); } catch { }
 
         // Windows Explorer "Send to -> الأستاذ (قاعتي)" invocation: forward paths to the running agent and exit.
         if (e.Args.Length > 0 && e.Args[0] == "--send-to")
@@ -283,7 +298,7 @@ public partial class App : Application
         {
             _disconnectedSince = null;
             _tray.SetPasswordFix(false);
-            _tray.SetStatus($"متصل بالأستاذ ({_link.TeacherAddress})", true);
+            _tray.SetStatus(L.T("متصل بالأستاذ ({0})", _link.TeacherAddress), true);
             ResyncQuiz();
             RetryQuiz(skipQuiz: _quiz?.QuizId);
             ResendNames();
@@ -296,16 +311,16 @@ public partial class App : Application
             _disconnectedSince = DateTime.Now;
             _thumbs.Stop(); // the teacher asks again after reconnecting
             EndWatch();
-            _tray.SetStatus("غير متصل بالأستاذ", false);
+            _tray.SetStatus(L.T("غير متصل بالأستاذ"), false);
         };
         _link.CommandReceived += OnCommand;
         _link.Rejected += teacher =>
         {
             _tray.SetPasswordFix(true);
-            _tray.SetStatus($"كلمة سر القسم تختلف عن الأستاذ «{teacher}»", false);
+            _tray.SetStatus(L.T("كلمة سر القسم تختلف عن الأستاذ «{0}»", teacher), false);
             if (_rejectionShown) return;
             _rejectionShown = true;
-            _tray.ShowWarning($"كلمة سر القسم على هذا الحاسوب تختلف عن كلمة سر الأستاذ «{teacher}».\nانقر بالزر الأيمن على هذه الأيقونة ← «إدخال كلمة سر القسم الصحيحة».");
+            _tray.ShowWarning(L.T("كلمة سر القسم على هذا الحاسوب تختلف عن كلمة سر الأستاذ «{0}».\nانقر بالزر الأيمن على هذه الأيقونة ← «إدخال كلمة سر القسم الصحيحة».", teacher));
         };
         _link.Start();
 
@@ -448,7 +463,7 @@ public partial class App : Application
 
                 case MsgType.Clean:
                     int n = await DesktopCleaner.CleanAsync(env.Data<CleanPayload>());
-                    Reply(MsgType.Clean, true, $"أُغلق {n}");
+                    Reply(MsgType.Clean, true, L.T("أُغلق {0}", n));
                     break;
 
                 case MsgType.Run:
@@ -468,7 +483,7 @@ public partial class App : Application
                     _state.Save();
                     var resError = ScreenResolution.Apply(res.Width, res.Height);
                     var now = ScreenResolution.Current;
-                    Reply(MsgType.Resolution, resError is null, resError ?? $"الدقة: {now.Width}×{now.Height}");
+                    Reply(MsgType.Resolution, resError is null, resError ?? L.T("الدقة: {0}×{1}", now.Width, now.Height));
                     _link.Send(MsgType.Status, CurrentState());
                     return;
 
@@ -482,14 +497,14 @@ public partial class App : Application
                     catch (Exception ex)
                     {
                         Log.Error("Deep Freeze request failed", ex);
-                        Reply(MsgType.DeepFreeze, false, "تعذّر تنفيذ أمر Deep Freeze");
+                        Reply(MsgType.DeepFreeze, false, L.T("تعذّر تنفيذ أمر Deep Freeze"));
                     }
                     return;
 
                 case MsgType.Freez:
                     try
                     {
-                        if (Freez.Read() is null) throw new InvalidOperationException("تجميد قاعتي غير مثبّت على هذا الحاسوب");
+                        if (Freez.Read() is null) throw new InvalidOperationException(L.T("تجميد قاعتي غير مثبّت على هذا الحاسوب"));
                         Freez.Send(env.Data<FreezPayload>(), _classKey);
                         Reply(MsgType.Freez, true, null);
                         WatchFreez(TimeSpan.FromMinutes(2));
@@ -497,7 +512,7 @@ public partial class App : Application
                     catch (Exception ex)
                     {
                         Log.Error("Freez request failed", ex);
-                        Reply(MsgType.Freez, false, ex is InvalidOperationException ? ex.Message : "تعذّر تنفيذ أمر تجميد قاعتي");
+                        Reply(MsgType.Freez, false, ex is InvalidOperationException ? ex.Message : L.T("تعذّر تنفيذ أمر تجميد قاعتي"));
                     }
                     return;
 
@@ -581,8 +596,17 @@ public partial class App : Application
                     break;
 
                 case MsgType.Restrictions:
-                    _state.Restrictions = env.Data<RestrictionsPayload>();
+                    var restrictions = env.Data<RestrictionsPayload>();
+                    // An older teacher sends no language: keep the one this PC had.
+                    if (L.Normalize(restrictions.Language) == "") restrictions.Language = _state.Restrictions.Language;
+                    _state.Restrictions = restrictions;
                     _state.Save();
+                    if (ApplyLanguage(restrictions.Language))
+                    {
+                        Log.Info("Language: " + L.Lang);
+                        _tray.Relabel();
+                        if (_link.IsConnected) _tray.SetStatus(L.T("متصل بالأستاذ ({0})", _link.TeacherAddress), true);
+                    }
                     _wifi.Update(_state.Restrictions);
                     PowerKeeper.Apply(_state.Restrictions.KeepAwake);
                     Keyboards.Apply(_state.Restrictions);
@@ -821,21 +845,21 @@ public partial class App : Application
             {
                 Log.Error("RDP view could not start", ex);
                 _rdp.Stop();
-                Reply(MsgType.ShareStart, false, "تعذر عرض شاشة الأستاذ عبر RDP: " + ex.Message);
+                Reply(MsgType.ShareStart, false, L.T("تعذر عرض شاشة الأستاذ عبر RDP: ") + ex.Message);
             }
             return;
         }
         _rdp.Stop();
         if (!_viewer.Start(share))
         {
-            Reply(MsgType.ShareStart, false, "ffplay.exe غير موجود — أعد تثبيت برنامج التلميذ");
+            Reply(MsgType.ShareStart, false, L.T("ffplay.exe غير موجود — أعد تثبيت برنامج التلميذ"));
             return;
         }
         var teacher = IPAddress.TryParse(share.Host, out var host) ? host : _link.TeacherAddress;
         if (teacher is null)
         {
             _viewer.Stop();
-            Reply(MsgType.ShareStart, false, "عنوان الأستاذ غير معروف");
+            Reply(MsgType.ShareStart, false, L.T("عنوان الأستاذ غير معروف"));
             return;
         }
         _receiver.Start(share, teacher);
@@ -848,7 +872,7 @@ public partial class App : Application
         var teacher = IPAddress.TryParse(view.Host, out var host) ? host : _link.TeacherAddress;
         if (teacher is null)
         {
-            Reply(MsgType.ViewStart, false, "عنوان الأستاذ غير معروف");
+            Reply(MsgType.ViewStart, false, L.T("عنوان الأستاذ غير معروف"));
             return;
         }
         try
@@ -859,7 +883,7 @@ public partial class App : Application
         {
             Log.Error("Sending the screen failed", ex);
             _controlWanted = false;
-            Reply(MsgType.ViewStart, false, ex is FileNotFoundException ? ex.Message : "تعذر إرسال الشاشة: " + ex.Message);
+            Reply(MsgType.ViewStart, false, ex is FileNotFoundException ? ex.Message : L.T("تعذر إرسال الشاشة: ") + ex.Message);
             return;
         }
         _watch = view;
@@ -869,14 +893,14 @@ public partial class App : Application
         _overlay.Begin(Notice());
         // "Control" pressed while the stream was still starting: it was kept until now.
         SetControlled(_controlWanted && view.AllowControl);
-        _tray.SetStatus("الأستاذ يشاهد شاشتك", true);
+        _tray.SetStatus(L.T("الأستاذ يشاهد شاشتك"), true);
         Reply(MsgType.ViewStart, true, null);
         if (_controlWanted) ReplyControl();
     }
 
     string? Notice() => _watch is null ? null
-        : _controlled ? "الأستاذ يتحكم في حاسوبك"
-        : _watch.ShowNotice ? "الأستاذ يشاهد شاشتك" : null;
+        : _controlled ? L.T("الأستاذ يتحكم في حاسوبك")
+        : _watch.ShowNotice ? L.T("الأستاذ يشاهد شاشتك") : null;
 
     void EndWatch()
     {
@@ -886,7 +910,7 @@ public partial class App : Application
         _controlled = _controlWanted = false;
         InputBlocker.AllowInjected = false;
         _overlay?.End();
-        if (_link.IsConnected) _tray.SetStatus($"متصل بالأستاذ ({_link.TeacherAddress})", true);
+        if (_link.IsConnected) _tray.SetStatus(L.T("متصل بالأستاذ ({0})", _link.TeacherAddress), true);
     }
 
     void OnInput(InputPayload input)
@@ -909,7 +933,7 @@ public partial class App : Application
     /// run as administrator obey too: only when this agent runs as administrator (the student's account is one).
     /// </summary>
     void ReplyControl() => Reply(MsgType.Input, _controlled == _controlWanted,
-        _controlled ? (ShellLauncher.IsElevated ? "admin" : "limited") : _controlWanted ? "التحكم غير مسموح في هذه المشاهدة" : null);
+        _controlled ? (ShellLauncher.IsElevated ? "admin" : "limited") : _controlWanted ? L.T("التحكم غير مسموح في هذه المشاهدة") : null);
 
     void SetControlled(bool on)
     {
@@ -933,8 +957,8 @@ public partial class App : Application
         {
             _link.Send(MsgType.HelpRequest, new HelpPayload { Raised = raised });
             _tray.ShowBalloon(raised
-                ? _link.IsConnected ? "تم إرسال طلبك، سيأتي الأستاذ قريباً." : "سيصل طلبك عند الاتصال بالأستاذ."
-                : "تم إلغاء طلب المساعدة.");
+                ? _link.IsConnected ? L.T("تم إرسال طلبك، سيأتي الأستاذ قريباً.") : L.T("سيصل طلبك عند الاتصال بالأستاذ.")
+                : L.T("تم إلغاء طلب المساعدة."));
         }
         _link.Send(MsgType.Status, CurrentState());
     }
@@ -954,7 +978,7 @@ public partial class App : Application
     void StartUpgrade(UpgradePayload p, string command)
     {
         bool freez = command == MsgType.FreezInstall;
-        string what = freez ? "تثبيت تجميد قاعتي" : "التحديث";
+        string what = freez ? L.T("تثبيت تجميد قاعتي") : L.T("التحديث");
         // A standard account: through the SYSTEM task, which only takes what the teacher's key signed.
         bool byTask = !ShellLauncher.IsElevated;
         if (byTask)
@@ -962,13 +986,13 @@ public partial class App : Application
             var key = AdminTask.InstalledKey();
             if (key is null)
             {
-                Reply(command, false, $"لا يمكن {what} عن بعد: حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ " +
-                                      "(ثبّت برنامج التلميذ عليه مرة واحدة مع ملف class.json الجديد)");
+                Reply(command, false, L.T("لا يمكن {0} عن بعد: حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ ", what) +
+                                      L.T("(ثبّت برنامج التلميذ عليه مرة واحدة مع ملف class.json الجديد)"));
                 return;
             }
             if (p.Request is null || !Crypto.Verify(key, p.Request.SignedText(), p.Request.Signature))
             {
-                Reply(command, false, $"لا يمكن {what} عن بعد: مفتاح الأستاذ على هذا الحاسوب ليس مفتاح هذا الأستاذ");
+                Reply(command, false, L.T("لا يمكن {0} عن بعد: مفتاح الأستاذ على هذا الحاسوب ليس مفتاح هذا الأستاذ", what));
                 return;
             }
         }
@@ -981,7 +1005,7 @@ public partial class App : Application
             {
                 var setup = saved[0];
                 if (!Crypto.SameText(Crypto.FileSha256(setup), p.Sha256.ToUpperInvariant()))
-                    throw new InvalidDataException("الملف تلف أثناء النقل");
+                    throw new InvalidDataException(L.T("الملف تلف أثناء النقل"));
                 if (byTask)
                 {
                     AdminTask.Send(p.Request!, setup);
@@ -997,7 +1021,7 @@ public partial class App : Application
             catch (Exception ex)
             {
                 Log.Error($"Starting {(freez ? "the Freez setup" : "the upgrade")} failed", ex);
-                Reply(command, false, $"تعذر بدء {what}: " + ex.Message);
+                Reply(command, false, L.T("تعذر بدء {0}: ", what) + ex.Message);
             }
         });
     }
@@ -1023,11 +1047,11 @@ public partial class App : Application
         if (!string.IsNullOrEmpty(p.User))
         {
             StudentActions.RunAs(p.Command, p.User!, p.Password ?? "");
-            return "شُغِّل بحساب " + p.User;
+            return L.T("شُغِّل بحساب ") + p.User;
         }
         throw new InvalidOperationException(key is null
-            ? "حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ: ثبّت برنامج التلميذ عليه مع ملف class.json الجديد، أو اكتب اسم وكلمة سر حساب مسؤول"
-            : "مفتاح الأستاذ على هذا الحاسوب ليس مفتاح هذا الأستاذ: أعد تثبيت برنامج التلميذ عليه مع ملف class.json الجديد، أو اكتب اسم وكلمة سر حساب مسؤول");
+            ? L.T("حساب التلميذ ليس حساب مسؤول، وهذا الحاسوب لا يملك مفتاح الأستاذ: ثبّت برنامج التلميذ عليه مع ملف class.json الجديد، أو اكتب اسم وكلمة سر حساب مسؤول")
+            : L.T("مفتاح الأستاذ على هذا الحاسوب ليس مفتاح هذا الأستاذ: أعد تثبيت برنامج التلميذ عليه مع ملف class.json الجديد، أو اكتب اسم وكلمة سر حساب مسؤول"));
     }
 
     // ---------------------------------------------------------------- screen resolution
@@ -1441,14 +1465,14 @@ public partial class App : Application
     {
         if (!_link.IsConnected || _link.TeacherAddress is null)
         {
-            SendToIntegration.ShowError("غير متصل بالأستاذ حالياً — تأكد من الاتصال ثم أعد المحاولة.");
+            SendToIntegration.ShowError(L.T("غير متصل بالأستاذ حالياً — تأكد من الاتصال ثم أعد المحاولة."));
             return;
         }
         var dlg = new OpenFileDialog
         {
-            Title = "إرسال ملفات إلى الأستاذ",
+            Title = L.T("إرسال ملفات إلى الأستاذ"),
             Multiselect = true,
-            Filter = "كل الملفات|*.*",
+            Filter = L.T("كل الملفات|*.*"),
         };
         if (dlg.ShowDialog() != true || dlg.FileNames.Length == 0) return;
         var err = _fileSender.StartSend(dlg.FileNames);
@@ -1458,13 +1482,13 @@ public partial class App : Application
     void OnPasswordFix()
     {
         if (!_link.PasswordRejected) return;
-        var password = PasswordPrompt.Ask("كلمة سر القسم", "اكتب كلمة سر القسم كما هي في برنامج الأستاذ:");
+        var password = PasswordPrompt.Ask(L.T("كلمة سر القسم"), L.T("اكتب كلمة سر القسم كما هي في برنامج الأستاذ:"));
         if (string.IsNullOrEmpty(password)) return;
         var matches = _link.MatchesTeacher(password!);
         if (matches == false)
         {
-            MessageBox.Show("هذه ليست كلمة سر الأستاذ.", AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning,
-                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            MsgBox.Show(null, L.T("هذه ليست كلمة سر الأستاذ."), L.AppName, MessageBoxButton.OK, MessageBoxImage.Warning,
+                MessageBoxResult.OK);
             return;
         }
         if (matches is null) Log.Info("No teacher beacon heard: saving the class password unchecked");
@@ -1477,26 +1501,26 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Error("Saving the class password failed", ex);
-            MessageBox.Show("تعذر حفظ كلمة السر: " + ex.Message, AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Error,
-                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            MsgBox.Show(null, L.T("تعذر حفظ كلمة السر: ") + ex.Message, L.AppName, MessageBoxButton.OK, MessageBoxImage.Error,
+                MessageBoxResult.OK);
             return;
         }
         Log.Info("Class password changed from the tray");
         _classKey = Crypto.DeriveClassKey(password);
         Restrictions.Apply(_state.Restrictions, locked: _lockScreen.IsShown, _classKey);
         _tray.SetPasswordFix(false);
-        _tray.SetStatus("جارٍ الاتصال بالأستاذ...", false);
+        _tray.SetStatus(L.T("جارٍ الاتصال بالأستاذ..."), false);
         _link.SetKey(_classKey);
     }
 
     void OnExitRequested()
     {
-        var password = PasswordPrompt.Ask("خروج", "أدخل كلمة سر القسم لإغلاق برنامج التلميذ:");
+        var password = PasswordPrompt.Ask(L.T("خروج"), L.T("أدخل كلمة سر القسم لإغلاق برنامج التلميذ:"));
         if (password is null) return;
         if (password != _class.ClassPassword)
         {
-            MessageBox.Show("كلمة السر غير صحيحة.", AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning,
-                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            MsgBox.Show(null, L.T("كلمة السر غير صحيحة."), L.AppName, MessageBoxButton.OK, MessageBoxImage.Warning,
+                MessageBoxResult.OK);
             return;
         }
         try

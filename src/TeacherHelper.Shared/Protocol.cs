@@ -679,6 +679,12 @@ public sealed class RestrictionsPayload
 
     /// <summary>The "screen resolution" add-on is on: a resolution the teacher asked to keep is put back (1.3.64+).</summary>
     public bool ResolutionAddon { get; set; }
+
+    /// <summary>
+    /// The teacher program's language ("ar", "fr", "en", "ru"; 1.3.69+): the student program shows the same one. Empty
+    /// (older teacher): the student keeps its own. Older students ignore it and stay Arabic.
+    /// </summary>
+    public string Language { get; set; } = "";
     public int WifiReturnSeconds { get; set; } = 3;
 }
 

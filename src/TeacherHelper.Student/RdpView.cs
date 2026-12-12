@@ -51,7 +51,7 @@ sealed class RdpView
             TopMost = true,
             ShowInTaskbar = false,
             BackColor = Color.Black,
-            Text = AppInfo.Name,
+            Text = L.AppName,
         };
         _host = new ViewerHost { Dock = DockStyle.Fill };
         _form.Controls.Add(_host);
@@ -68,7 +68,7 @@ sealed class RdpView
         viewer.OnConnectionTerminated += (reason, info) => Retry($"connection ended ({reason}, {info})");
         viewer.OnError += error => Log.Error($"RDP view error: {error}");
         viewer.SmartSizing = true; // the teacher's screen scaled to this one
-        viewer.DisconnectedText = "جارٍ الاتصال بشاشة الأستاذ…";
+        viewer.DisconnectedText = L.T("جارٍ الاتصال بشاشة الأستاذ…");
         Connect();
     }
 

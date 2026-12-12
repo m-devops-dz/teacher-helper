@@ -22,7 +22,7 @@ namespace TeacherHelper.Teacher;
 /// </summary>
 public sealed partial class QuizReport
 {
-    public static string Root => Path.Combine(AppInfo.DocumentsDir, "تقارير الاختبارات");
+    public static string Root => Path.Combine(AppInfo.DocumentsDir, "تقارير الاختبارات"); // no-l10n
 
     readonly QuizSession _s;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(10) };
@@ -55,7 +55,7 @@ public sealed partial class QuizReport
     }
 
     public string Folder { get; }
-    string StudentsFolder => Path.Combine(Folder, "التلاميذ");
+    string StudentsFolder => Path.Combine(Folder, "التلاميذ"); // no-l10n
 
     /// <summary>
     /// A name, an answer, a hand-in: saved within 10 s, once for a burst. The student's picture is drawn only once
@@ -160,10 +160,10 @@ public sealed partial class QuizReport
                 {
                     _summary = false;
                     var bitmap = ReportPainter.Render(ReportPainter.Summary(_s, numbered));
-                    var summaryPath = Path.Combine(Folder, "النتائج.png");
+                    var summaryPath = Path.Combine(Folder, "النتائج.png"); // no-l10n
                     await Task.Run(() => ReportPainter.Write(bitmap, summaryPath));
                 }
-                _s.Export(Path.Combine(Folder, "النتائج.csv"));
+                _s.Export(Path.Combine(Folder, "النتائج.csv")); // no-l10n
                 var file = ToFile(numbered);
                 var jsonPath = Path.Combine(Folder, "report.json");
                 await Task.Run(() => JsonFile.Save(jsonPath, file));
@@ -376,7 +376,7 @@ static partial class ReportPainter
     /// <param name="scale">Pixels per layout unit: 1.5 to print, less for a screen (smaller files to send).</param>
     public static BitmapSource Render(FrameworkElement page, double scale)
     {
-        page.FlowDirection = FlowDirection.RightToLeft;
+        page.FlowDirection = L.Flow;
         var root = new Border { Background = Brushes.White, Child = page, FlowDirection = FlowDirection.LeftToRight };
         TextElement.SetFontFamily(root, new FontFamily("Segoe UI, Tahoma"));
         TextElement.SetForeground(root, Text);
@@ -408,7 +408,7 @@ static partial class ReportPainter
     {
         var quiz = s.Quiz;
         var page = new StackPanel();
-        page.Children.Add(Header(s, $"عدد الأسئلة: {quiz.Questions.Count}    مجموع النقاط: {QuizText.Number(quiz.MaxPoints)}"));
+        page.Children.Add(Header(s, L.T("عدد الأسئلة: {0}    مجموع النقاط: {1}", quiz.Questions.Count, QuizText.Number(quiz.MaxPoints))));
 
         var grid = new Grid { Margin = new Thickness(24, 20, 24, 8) };
         void Column(double width) => grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width) });
@@ -430,12 +430,12 @@ static partial class ReportPainter
             Put(grid, new Border { Background = Accent, Padding = new Thickness(4, 7, 4, 7), Child = panel }, 0, col++);
         }
         Head("#");
-        Head("اسم التلميذ");
-        Head("الحاسوب");
-        for (int i = 0; i < quiz.Questions.Count; i++) Head("س" + (i + 1), QuizText.Number(quiz.Questions[i].Points));
-        Head("المجموع", "من " + QuizText.Number(quiz.MaxPoints));
-        Head("على 20");
-        Head("الحالة");
+        Head(L.T("اسم التلميذ"));
+        Head(L.T("الحاسوب"));
+        for (int i = 0; i < quiz.Questions.Count; i++) Head(L.T("س") + (i + 1), QuizText.Number(quiz.Questions[i].Points));
+        Head(L.T("المجموع"), L.T("من ") + QuizText.Number(quiz.MaxPoints));
+        Head(L.T("على 20"));
+        Head(L.T("الحالة"));
 
         for (int r = 0; r < rows.Count; r++)
         {
@@ -467,10 +467,10 @@ static partial class ReportPainter
 
         var done = rows.Where(r => r.Submitted).ToList();
         var footer = done.Count == 0
-            ? "لم يُنهِ أي تلميذ الاختبار بعد."
-            : $"أنهى {done.Count} من {rows.Count}    المعدل: {QuizText.Number(done.Average(r => r.Score))} من {QuizText.Number(quiz.MaxPoints)}" +
-              $" ({QuizText.Number(done.Average(r => QuizText.OutOf20(r.Score, r.OutOf)))} من 20)" +
-              $"    أعلى نتيجة: {QuizText.Number(done.Max(r => r.Score))}    أدنى نتيجة: {QuizText.Number(done.Min(r => r.Score))}";
+            ? L.T("لم يُنهِ أي تلميذ الاختبار بعد.")
+            : L.T("أنهى {0} من {1}    المعدل: {2} من {3}", done.Count, rows.Count, QuizText.Number(done.Average(r => r.Score)), QuizText.Number(quiz.MaxPoints)) +
+              L.T(" ({0} من 20)", QuizText.Number(done.Average(r => QuizText.OutOf20(r.Score, r.OutOf)))) +
+              L.T("    أعلى نتيجة: {0}    أدنى نتيجة: {1}", QuizText.Number(done.Max(r => r.Score)), QuizText.Number(done.Min(r => r.Score)));
         page.Children.Add(new TextBlock { Text = footer, Foreground = Muted, FontSize = 13, Margin = new Thickness(24, 6, 24, 6) });
         page.Children.Add(Legend());
         return page;
@@ -518,20 +518,20 @@ static partial class ReportPainter
                 Children =
                 {
                     new TextBlock { Text = QuizText.Fraction(row.Score, row.OutOf), FontSize = 30, FontWeight = FontWeights.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.LeftToRight },
-                    new TextBlock { Text = $"على 20: {QuizText.Number(QuizText.OutOf20(row.Score, row.OutOf))}", FontSize = 14, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
+                    new TextBlock { Text = L.T("على 20: {0}", QuizText.Number(QuizText.OutOf20(row.Score, row.OutOf))), FontSize = 14, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center },
                 },
             },
         };
         DockPanel.SetDock(mark, Dock.Right);
         who.Children.Add(mark);
-        var handed = row.SubmittedAt is { } at ? $"سلّم على الساعة {at:HH:mm}" + (row.TimedOut ? " (انتهى الوقت)" : "") : row.Status;
+        var handed = row.SubmittedAt is { } at ? L.T("سلّم على الساعة {0:HH:mm}", at) + (row.TimedOut ? L.T(" (انتهى الوقت)") : "") : row.Status;
         who.Children.Add(new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 new TextBlock { Text = row.Name ?? "—", FontSize = 26, FontWeight = FontWeights.Bold },
-                new TextBlock { Text = $"الحاسوب: {row.Pc.PcLabel}    {handed}", FontSize = 14, Foreground = Muted, Margin = new Thickness(0, 2, 0, 0) },
+                new TextBlock { Text = L.T("الحاسوب: {0}    {1}", row.Pc.PcLabel, handed), FontSize = 14, Foreground = Muted, Margin = new Thickness(0, 2, 0, 0) },
             },
         });
         return who;
@@ -574,10 +574,10 @@ static partial class ReportPainter
 
     static string Verdict(QuizMark mark) => mark switch
     {
-        QuizMark.Correct => "صحيح",
-        QuizMark.Partial => "علامة جزئية",
-        QuizMark.Wrong => "خطأ",
-        _ => "بدون إجابة",
+        QuizMark.Correct => L.T("صحيح"),
+        QuizMark.Partial => L.T("علامة جزئية"),
+        QuizMark.Wrong => L.T("خطأ"),
+        _ => L.T("بدون إجابة"),
     };
 
     static Border Pill(string text, Brush back, Brush ink) => new()

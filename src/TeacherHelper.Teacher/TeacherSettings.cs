@@ -31,7 +31,7 @@ public sealed class SavedRun
     public bool Admin { get; set; }
 
     [System.Web.Script.Serialization.ScriptIgnore]
-    public string Label => Name + "   —   " + (Admin ? "(مسؤول) " : "") + Target + (string.IsNullOrEmpty(Arguments) ? "" : " " + Arguments);
+    public string Label => L.Iso(Name) + "   —   " + (Admin ? L.T("(مسؤول) ") : "") + Target + (string.IsNullOrEmpty(Arguments) ? "" : " " + Arguments);
 }
 
 /// <summary>Screen-sharing quality. Static screens (slides, code) use far less than the bitrate cap.</summary>
@@ -56,13 +56,16 @@ public sealed class StreamPreset
 /// <summary>Teacher settings, %AppData%\TeacherHelper\teacher.json.</summary>
 public sealed class TeacherSettings
 {
-    public static readonly StreamPreset[] Presets =
+    // Built on first use, after Load set the language (a static field would be made before, in Arabic).
+    static StreamPreset[]? _presets;
+
+    public static StreamPreset[] Presets => _presets ??= new StreamPreset[]
     {
         // Text is only sharp at the screen's own resolution: scaling down and then back up to the student's full
         // screen blurs it. "medium" therefore keeps every usual screen (up to 1080p) at its native size.
-        new("low", "منخفضة — 720p، 10 صور/ث، حتى 0.8 ميغابت (شبكة ضعيفة جداً، النص أقل وضوحاً)", 720, 10, 800),
-        new("medium", "متوسطة — دقة الشاشة الأصلية حتى 1080p، 15 صورة/ث، حتى 1.5 ميغابت (موصى بها)", 1080, 15, 1500),
-        new("high", "عالية — دقة الشاشة الأصلية حتى 1440p، 15 صورة/ث، حتى 3 ميغابت (شبكة جيدة)", 1440, 15, 3000),
+        new("low", L.T("منخفضة — 720p، 10 صور/ث، حتى 0.8 ميغابت (شبكة ضعيفة جداً، النص أقل وضوحاً)"), 720, 10, 800),
+        new("medium", L.T("متوسطة — دقة الشاشة الأصلية حتى 1080p، 15 صورة/ث، حتى 1.5 ميغابت (موصى بها)"), 1080, 15, 1500),
+        new("high", L.T("عالية — دقة الشاشة الأصلية حتى 1440p، 15 صورة/ث، حتى 3 ميغابت (شبكة جيدة)"), 1440, 15, 3000),
     };
 
     public static readonly string[] DefaultAlwaysClose =
@@ -73,9 +76,15 @@ public sealed class TeacherSettings
     };
 
     public string? ClassPassword { get; set; }
+
+    /// <summary>
+    /// The program's language ("ar", "fr", "en", "ru"; 1.3.69+), also sent to the students. Empty: the one picked in the
+    /// setup (<see cref="L.MachineDefault"/>), else Arabic. Changing it restarts the program.
+    /// </summary>
+    public string Language { get; set; } = "";
     public string TeacherName { get; set; } = Environment.MachineName;
 
-    public string LockText { get; set; } = "تابع مع الأستاذ";
+    public string LockText { get; set; } = L.T("تابع مع الأستاذ");
     public double LockFontSize { get; set; } = 64;
 
     public string StreamQuality { get; set; } = "medium";
@@ -138,13 +147,13 @@ public sealed class TeacherSettings
 
     /// <summary>Wi-Fi networks the students may use (empty = not checked), see <see cref="RestrictionsPayload"/>.</summary>
     public List<string> AllowedSsids { get; set; } = new();
-    public string WifiWarning { get; set; } = DefaultWifiWarning;
+    public string WifiWarning { get; set; } = "";
     public int WifiReturnSeconds { get; set; } = 3;
 
     /// <summary>Airplane mode cannot be turned on while <see cref="AllowedSsids"/> is set (Windows 8–11).</summary>
     public bool BlockAirplaneMode { get; set; } = true;
 
-    public const string DefaultWifiWarning = "لا يُسمح بتغيير شبكة الواي فاي أثناء الحصة. سيتم إرجاعك إلى شبكة القسم.";
+    public static string DefaultWifiWarning => L.T("لا يُسمح بتغيير شبكة الواي فاي أثناء الحصة. سيتم إرجاعك إلى شبكة القسم.");
     public static readonly int[] WifiReturnChoices = { 3, 10, 30 };
 
     /// <summary>The student sees a small "the teacher is watching" badge while the teacher watches their screen.</summary>
@@ -216,7 +225,7 @@ public sealed class TeacherSettings
     [System.Web.Script.Serialization.ScriptIgnore]
     public string EffectiveStudentFilesFolder =>
         string.IsNullOrWhiteSpace(StudentFilesFolder)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "ملفات التلاميذ")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), L.T("ملفات التلاميذ"))
             : Environment.ExpandEnvironmentVariables(StudentFilesFolder.Trim());
 
     // ---- add-ons (1.3.64): features few classes need, hidden until turned on in Settings > Add-ons. Off by default,
@@ -281,6 +290,11 @@ public sealed class TeacherSettings
         var s = JsonFile.Load<TeacherSettings>(FilePath);
         // First run: take the class password written by the installer.
         s.ClassPassword ??= ClassFile.Load().ClassPassword;
+        L.Set(L.Normalize(s.Language) is { Length: > 0 } language ? language : L.MachineDefault());
+        // Texts saved as the default of some language: the default of this one (they were never typed by the teacher).
+        if (L.IsDefault(s.LockText, "تابع مع الأستاذ")) s.LockText = L.T("تابع مع الأستاذ");
+        if (string.IsNullOrWhiteSpace(s.WifiWarning) || L.IsDefault(s.WifiWarning, "لا يُسمح بتغيير شبكة الواي فاي أثناء الحصة. سيتم إرجاعك إلى شبكة القسم."))
+            s.WifiWarning = DefaultWifiWarning;
         if (!s.MulticastReviewed)
         {
             // Older versions turned multicast on for everybody: start once from the new default (off).

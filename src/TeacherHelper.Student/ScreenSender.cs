@@ -39,7 +39,7 @@ sealed class ScreenSender
     public async Task StartAsync(ViewStartPayload view, IPAddress teacher)
     {
         Stop();
-        var exe = FfmpegPath ?? throw new FileNotFoundException("ffmpeg.exe غير موجود — أعد تثبيت برنامج التلميذ");
+        var exe = FfmpegPath ?? throw new FileNotFoundException(L.T("ffmpeg.exe غير موجود — أعد تثبيت برنامج التلميذ"));
 
         // A small send buffer keeps the picture current on slow Wi-Fi: when the network cannot keep up, FFmpeg waits
         // (and captures a fresh screen afterwards) instead of seconds of old pictures queuing up in the socket.

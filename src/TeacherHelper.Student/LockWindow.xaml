@@ -1,8 +1,9 @@
 <Window x:Class="TeacherHelper.Student.LockWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sh="clr-namespace:TeacherHelper.Shared"
         Title="قاعتي" WindowStyle="None" ResizeMode="NoResize" Topmost="True"
-        ShowInTaskbar="False" WindowStartupLocation="Manual" FlowDirection="RightToLeft"
+        ShowInTaskbar="False" WindowStartupLocation="Manual" FlowDirection="{x:Static sh:L.Flow}"
         FontFamily="Segoe UI" Background="Black">
     <Grid>
         <Grid.Background>

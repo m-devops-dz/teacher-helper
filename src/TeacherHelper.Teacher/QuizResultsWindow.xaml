@@ -1,9 +1,10 @@
 <Window x:Class="TeacherHelper.Teacher.QuizResultsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sh="clr-namespace:TeacherHelper.Shared"
         xmlns:local="clr-namespace:TeacherHelper.Teacher"
-        Title="نتائج الاختبار" Width="1100" Height="640" MinWidth="700" MinHeight="300"
-        WindowStartupLocation="CenterOwner" FlowDirection="RightToLeft" FontFamily="Segoe UI" FontSize="13" Background="#F4F4F4">
+        Title="{sh:T 'نتائج الاختبار'}" Width="1100" Height="640" MinWidth="700" MinHeight="300"
+        WindowStartupLocation="CenterOwner" FlowDirection="{x:Static sh:L.Flow}" FontFamily="Segoe UI" FontSize="13" Background="#F4F4F4">
     <Window.Resources>
         <!-- One small square per question: ✓ green, ½ orange (several correct answers, half the points), ✗ red, empty grey -->
         <DataTemplate x:Key="CellTemplate" DataType="{x:Type local:QuizCell}">
@@ -11,7 +12,7 @@
             <Border x:Name="Box" Width="{Binding CellSize, RelativeSource={RelativeSource AncestorType=local:QuizResultsWindow}}"
                     Height="{Binding CellSize, RelativeSource={RelativeSource AncestorType=local:QuizResultsWindow}}" Margin="1" CornerRadius="3"
                     Background="#E9E9E9" Cursor="Hand"
-                    BorderBrush="Transparent" BorderThickness="2" MouseLeftButtonUp="Cell_Click" ToolTip="اضغط لعرض السؤال وإجابة التلميذ">
+                    BorderBrush="Transparent" BorderThickness="2" MouseLeftButtonUp="Cell_Click" ToolTip="{sh:T 'اضغط لعرض السؤال وإجابة التلميذ'}">
                 <Grid>
                     <local:IconView x:Name="Mark" Margin="3" Visibility="Collapsed" Brush="White" />
                     <TextBlock x:Name="Half" Text="½" FontWeight="Bold" FontSize="13" Foreground="White" HorizontalAlignment="Center"
@@ -47,14 +48,14 @@
             </DataTemplate.Triggers>
         </DataTemplate>
         <!-- Per row: from the "⋯" button, or a right click anywhere on the row -->
-        <ContextMenu x:Key="RowMenu" x:Shared="False" FlowDirection="RightToLeft">
-            <MenuItem Header="إعادة الإرسال" Tag="{Binding}" Click="Resend_Click"
-                      ToolTip="يرسل الاختبار مجدداً مع الإجابات السابقة (بعد إعادة التشغيل، أو لتصحيح الاسم)" />
-            <MenuItem Header="من البداية" Tag="{Binding}" Click="Reset_Click"
-                      ToolTip="يمسح الاسم والإجابات ويعيد الاختبار من البداية" />
+        <ContextMenu x:Key="RowMenu" x:Shared="False" FlowDirection="{x:Static sh:L.Flow}">
+            <MenuItem Header="{sh:T 'إعادة الإرسال'}" Tag="{Binding}" Click="Resend_Click"
+                      ToolTip="{sh:T 'يرسل الاختبار مجدداً مع الإجابات السابقة (بعد إعادة التشغيل، أو لتصحيح الاسم)'}" />
+            <MenuItem Header="{sh:T 'من البداية'}" Tag="{Binding}" Click="Reset_Click"
+                      ToolTip="{sh:T 'يمسح الاسم والإجابات ويعيد الاختبار من البداية'}" />
             <Separator />
-            <MenuItem Header="حذف من الاختبار (غير متصل)" Tag="{Binding}" Click="Remove_Click" IsEnabled="{Binding CanRemove}"
-                      ToolTip="حذف هذا الحاسوب غير المتصل من الاختبار والتقرير" />
+            <MenuItem Header="{sh:T 'حذف من الاختبار (غير متصل)'}" Tag="{Binding}" Click="Remove_Click" IsEnabled="{Binding CanRemove}"
+                      ToolTip="{sh:T 'حذف هذا الحاسوب غير المتصل من الاختبار والتقرير'}" />
         </ContextMenu>
         <ItemsPanelTemplate x:Key="Horizontal">
             <StackPanel Orientation="Horizontal" />
@@ -65,19 +66,19 @@
         <Border DockPanel.Dock="Top" Background="White" BorderBrush="#D6D6D6" BorderThickness="0,0,0,1" Padding="14,10">
             <StackPanel>
                 <DockPanel>
-                    <Button x:Name="StopButton" DockPanel.Dock="Right" Content="إنهاء الاختبار" Padding="12,5" VerticalAlignment="Center"
+                    <Button x:Name="StopButton" DockPanel.Dock="Right" Content="{sh:T 'إنهاء الاختبار'}" Padding="12,5" VerticalAlignment="Center"
                             Background="#D9534F" Foreground="White" Click="Stop_Click" />
                     <!-- While the students type their names: the questions and the clock start here -->
-                    <Button x:Name="BeginButton" DockPanel.Dock="Right" Content="ابدأ الاختبار" Padding="16,5" Margin="0,0,8,0" VerticalAlignment="Center"
+                    <Button x:Name="BeginButton" DockPanel.Dock="Right" Content="{sh:T 'ابدأ الاختبار'}" Padding="16,5" Margin="0,0,8,0" VerticalAlignment="Center"
                             Background="#2E9E62" Foreground="White" FontWeight="SemiBold" Click="Begin_Click" Visibility="Collapsed"
-                            ToolTip="يظهر السؤال الأول عند كل التلاميذ ويبدأ الوقت" />
+                            ToolTip="{sh:T 'يظهر السؤال الأول عند كل التلاميذ ويبدأ الوقت'}" />
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,24,0" VerticalAlignment="Center">
-                        <TextBlock Text="ترتيب:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="{sh:T 'ترتيب:'}" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <ComboBox x:Name="SortBox" Width="200" VerticalAlignment="Center" SelectionChanged="SortBox_Changed">
-                            <ComboBoxItem Content="حسب الحاسوب" Tag="pc" />
-                            <ComboBoxItem Content="حسب الاسم" Tag="name" />
-                            <ComboBoxItem Content="حسب الحالة (من لم يُنهِ أولاً)" Tag="status" />
-                            <ComboBoxItem Content="حسب النتيجة (الأفضل أولاً)" Tag="score" />
+                            <ComboBoxItem Content="{sh:T 'حسب الحاسوب'}" Tag="pc" />
+                            <ComboBoxItem Content="{sh:T 'حسب الاسم'}" Tag="name" />
+                            <ComboBoxItem Content="{sh:T 'حسب الحالة (من لم يُنهِ أولاً)'}" Tag="status" />
+                            <ComboBoxItem Content="{sh:T 'حسب النتيجة (الأفضل أولاً)'}" Tag="score" />
                         </ComboBox>
                     </StackPanel>
                     <StackPanel>
@@ -90,27 +91,27 @@
                     <Border x:Name="TimeBox" CornerRadius="4" Background="#EAF1FB" Padding="10,2" Margin="0,0,8,0" VerticalAlignment="Center">
                         <TextBlock x:Name="TimeLeft" FontSize="17" FontWeight="Bold" Foreground="#1E5AA8" VerticalAlignment="Center" />
                     </Border>
-                    <Button x:Name="AddFiveButton" Content="5 دقائق إضافية" Padding="10,5" Margin="0,0,4,0" Click="AddFive_Click"
-                            ToolTip="خمس دقائق إضافية لكل التلاميذ" />
-                    <Button x:Name="AddTimeButton" Content="إضافة وقت..." Padding="10,5" Margin="0,0,24,0" Click="AddTime_Click" />
+                    <Button x:Name="AddFiveButton" Content="{sh:T '5 دقائق إضافية'}" Padding="10,5" Margin="0,0,4,0" Click="AddFive_Click"
+                            ToolTip="{sh:T 'خمس دقائق إضافية لكل التلاميذ'}" />
+                    <Button x:Name="AddTimeButton" Content="{sh:T 'إضافة وقت...'}" Padding="10,5" Margin="0,0,24,0" Click="AddTime_Click" />
                     <!-- Text size on the student PCs: smaller = harder to read the neighbour's screen -->
-                    <TextBlock Text="حجم الخط عند التلاميذ:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="{sh:T 'حجم الخط عند التلاميذ:'}" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <Button x:Name="FontDownButton" Content="−" Width="30" FontWeight="Bold" Padding="0,3" Click="FontDown_Click"
-                            ToolTip="تصغير الخط (يصعّب قراءة شاشة الزميل)" />
+                            ToolTip="{sh:T 'تصغير الخط (يصعّب قراءة شاشة الزميل)'}" />
                     <TextBlock x:Name="FontText" Width="48" TextAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
                     <Button x:Name="FontUpButton" Content="+" Width="30" FontWeight="Bold" Padding="0,3" Margin="0,0,24,0" Click="FontUp_Click"
-                            ToolTip="تكبير الخط" />
-                    <Button Content="فتح التقرير" Padding="12,5" Margin="0,0,4,0" Click="Report_Click"
-                            ToolTip="يُحفظ تلقائياً في «المستندات»: PDF لكل تلميذ جاهز للطباعة (A4: إجاباته ونقاطه)، صورة القسم، ملف Excel" />
-                    <Button x:Name="CorrectionButton" Content="إرسال التصحيح للتلاميذ" Padding="12,5" Margin="0,0,4,0" Click="Correction_Click"
-                            ToolTip="يرى كل تلميذ أنهى الاختبار ورقة تصحيحه على شاشته: إجاباته، الصحيح منها والخاطئ، الإجابات الصحيحة ونقاطه" />
-                    <Button x:Name="CloseCorrectionButton" Content="إغلاق التصحيح" Padding="12,5" Margin="0,0,4,0" Click="CloseCorrection_Click" Visibility="Collapsed"
-                            ToolTip="يغلق صفحة التصحيح عند كل التلاميذ (قبل دخول الفوج التالي). تُغلق وحدها أيضاً بعد 10 دقائق أو عند إرسال اختبار جديد" />
-                    <Button Content="حفظ النتائج (Excel)..." Padding="12,5" Margin="0,0,4,0" Click="Export_Click" />
-                    <Button Content="النقاط في ملف المدرسة..." Padding="12,5" Margin="0,0,4,0" Click="Grades_Click"
-                            ToolTip="يكتب النقاط على 20 في عمود الفرض أو الاختبار لملف النقاط (xlsx) المحمّل من موقع المدرسة" />
-                    <Button x:Name="RemoveOfflineButton" Content="حذف غير المتصلين" Padding="12,5" Click="RemoveOffline_Click"
-                            ToolTip="حذف كل الحواسيب غير المتصلة من الاختبار والتقرير" />
+                            ToolTip="{sh:T 'تكبير الخط'}" />
+                    <Button Content="{sh:T 'فتح التقرير'}" Padding="12,5" Margin="0,0,4,0" Click="Report_Click"
+                            ToolTip="{sh:T 'يُحفظ تلقائياً في «المستندات»: PDF لكل تلميذ جاهز للطباعة (A4: إجاباته ونقاطه)، صورة القسم، ملف Excel'}" />
+                    <Button x:Name="CorrectionButton" Content="{sh:T 'إرسال التصحيح للتلاميذ'}" Padding="12,5" Margin="0,0,4,0" Click="Correction_Click"
+                            ToolTip="{sh:T 'يرى كل تلميذ أنهى الاختبار ورقة تصحيحه على شاشته: إجاباته، الصحيح منها والخاطئ، الإجابات الصحيحة ونقاطه'}" />
+                    <Button x:Name="CloseCorrectionButton" Content="{sh:T 'إغلاق التصحيح'}" Padding="12,5" Margin="0,0,4,0" Click="CloseCorrection_Click" Visibility="Collapsed"
+                            ToolTip="{sh:T 'يغلق صفحة التصحيح عند كل التلاميذ (قبل دخول الفوج التالي). تُغلق وحدها أيضاً بعد 10 دقائق أو عند إرسال اختبار جديد'}" />
+                    <Button Content="{sh:T 'حفظ النتائج (Excel)...'}" Padding="12,5" Margin="0,0,4,0" Click="Export_Click" />
+                    <Button Content="{sh:T 'النقاط في ملف المدرسة...'}" Padding="12,5" Margin="0,0,4,0" Click="Grades_Click"
+                            ToolTip="{sh:T 'يكتب النقاط على 20 في عمود الفرض أو الاختبار لملف النقاط (xlsx) المحمّل من موقع المدرسة'}" />
+                    <Button x:Name="RemoveOfflineButton" Content="{sh:T 'حذف غير المتصلين'}" Padding="12,5" Click="RemoveOffline_Click"
+                            ToolTip="{sh:T 'حذف كل الحواسيب غير المتصلة من الاختبار والتقرير'}" />
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -119,10 +120,10 @@
             <StackPanel>
                 <!-- Header row: computer, name, score and status sort the rows (click again: the other way) -->
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4" TextElement.FontWeight="SemiBold">
-                    <TextBlock x:Name="PcHeader" Text="الحاسوب" Width="90" Tag="pc" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
-                               ToolTip="ترتيب حسب اسم الحاسوب" Foreground="#1E5AA8" />
-                    <TextBlock x:Name="NameHeader" Text="اسم التلميذ" Width="160" Tag="name" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
-                               ToolTip="ترتيب حسب اسم التلميذ" Foreground="#1E5AA8" />
+                    <TextBlock x:Name="PcHeader" Text="{sh:T 'الحاسوب'}" Width="90" Tag="pc" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                               ToolTip="{sh:T 'ترتيب حسب اسم الحاسوب'}" Foreground="#1E5AA8" />
+                    <TextBlock x:Name="NameHeader" Text="{sh:T 'اسم التلميذ'}" Width="160" Tag="name" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                               ToolTip="{sh:T 'ترتيب حسب اسم التلميذ'}" Foreground="#1E5AA8" />
                     <ItemsControl x:Name="QuestionNumbers" ItemsPanel="{StaticResource Horizontal}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -131,10 +132,10 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock x:Name="ScoreHeader" Text="النتيجة" Width="66" Margin="8,0,0,0" Tag="score" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
-                               ToolTip="ترتيب حسب النتيجة (الأفضل أولاً)" Foreground="#1E5AA8" />
-                    <TextBlock x:Name="StatusHeader" Text="الحالة" Width="110" Tag="status" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
-                               ToolTip="ترتيب حسب الحالة: من لم يُنهِ الاختبار أولاً" Foreground="#1E5AA8" />
+                    <TextBlock x:Name="ScoreHeader" Text="{sh:T 'النتيجة'}" Width="66" Margin="8,0,0,0" Tag="score" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                               ToolTip="{sh:T 'ترتيب حسب النتيجة (الأفضل أولاً)'}" Foreground="#1E5AA8" />
+                    <TextBlock x:Name="StatusHeader" Text="{sh:T 'الحالة'}" Width="110" Tag="status" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                               ToolTip="{sh:T 'ترتيب حسب الحالة: من لم يُنهِ الاختبار أولاً'}" Foreground="#1E5AA8" />
                 </StackPanel>
 
                 <ItemsControl x:Name="Rows">
@@ -163,7 +164,7 @@
                                     </TextBlock>
                                     <Button Content="⋯" Width="28" Padding="0,0,0,2" Margin="4,0,0,0" FontWeight="Bold" VerticalAlignment="Center"
                                             ContextMenu="{StaticResource RowMenu}" Click="RowMenu_Click"
-                                            ToolTip="إعادة الإرسال، من البداية، حذف (أو زر الفأرة الأيمن على السطر)" />
+                                            ToolTip="{sh:T 'إعادة الإرسال، من البداية، حذف (أو زر الفأرة الأيمن على السطر)'}" />
                                 </StackPanel>
                             </Border>
                         </DataTemplate>

@@ -22,77 +22,77 @@ static class QuizAi
     public static string Prompt(int count, bool choice, bool order, bool gaps, string level, int total = 0)
     {
         var kinds = new List<string>();
-        if (choice) kinds.Add("\"choice\" (اختيار من متعدد)");
-        if (order) kinds.Add("\"order\" (ترتيب)");
-        if (gaps) kinds.Add("\"gaps\" (ملء الفراغات)");
-        if (kinds.Count == 0) kinds.Add("\"choice\" (اختيار من متعدد)");
+        if (choice) kinds.Add(L.T("\"choice\" (اختيار من متعدد)"));
+        if (order) kinds.Add(L.T("\"order\" (ترتيب)"));
+        if (gaps) kinds.Add(L.T("\"gaps\" (ملء الفراغات)"));
+        if (kinds.Count == 0) kinds.Add(L.T("\"choice\" (اختيار من متعدد)"));
         var sb = new StringBuilder();
-        sb.AppendLine("أنت مساعد لأستاذ يُعدّ اختباراً لبرنامج القسم «قاعتي». أرفقتُ لك الدرس (نصاً أو ملف Word). أنشئ منه أسئلة.");
+        sb.AppendLine(L.T("أنت مساعد لأستاذ يُعدّ اختباراً لبرنامج القسم «قاعتي». أرفقتُ لك الدرس (نصاً أو ملف Word). أنشئ منه أسئلة."));
         sb.AppendLine();
-        sb.AppendLine("المطلوب:");
-        sb.AppendLine($"- عدد الأسئلة: {count}");
-        if (level.Trim().Length > 0) sb.AppendLine($"- المستوى: {level.Trim()}");
-        sb.AppendLine($"- أنواع الأسئلة (نوّع بينها): {string.Join("، ", kinds)}");
-        sb.AppendLine("- الأسئلة من محتوى الدرس فقط، بلغة الدرس، قصيرة وواضحة، وتغطي أهم أفكاره.");
+        sb.AppendLine(L.T("المطلوب:"));
+        sb.AppendLine(L.T("- عدد الأسئلة: {0}", count));
+        if (level.Trim().Length > 0) sb.AppendLine(L.T("- المستوى: {0}", level.Trim()));
+        sb.AppendLine(L.T("- أنواع الأسئلة (نوّع بينها): {0}", string.Join(L.T("، "), kinds)));
+        sb.AppendLine(L.T("- الأسئلة من محتوى الدرس فقط، بلغة الدرس، قصيرة وواضحة، وتغطي أهم أفكاره."));
         sb.AppendLine();
-        sb.AppendLine("قواعد كل نوع:");
+        sb.AppendLine(L.T("قواعد كل نوع:"));
         if (choice)
         {
-            sb.AppendLine("- choice: من 3 إلى 4 أجوبة في \"answers\"، أجوبة خاطئة معقولة. \"correct\" أرقام الأجوبة الصحيحة بدءاً من 1.");
-            sb.AppendLine("  جواب صحيح واحد عادةً؛ أكثر من واحد فقط إذا قال نص السؤال «اختر كل الإجابات الصحيحة». لا تكتب «كل ما سبق».");
-            sb.AppendLine("  كل جواب خاطئ خاطئ فعلاً (لا صحيح جزئياً ولا صحيح في حالة أخرى)، ولا سؤال بصيغة النفي المزدوج.");
+            sb.AppendLine(L.T("- choice: من 3 إلى 4 أجوبة في \"answers\"، أجوبة خاطئة معقولة. \"correct\" أرقام الأجوبة الصحيحة بدءاً من 1."));
+            sb.AppendLine(L.T("  جواب صحيح واحد عادةً؛ أكثر من واحد فقط إذا قال نص السؤال «اختر كل الإجابات الصحيحة». لا تكتب «كل ما سبق»."));
+            sb.AppendLine(L.T("  كل جواب خاطئ خاطئ فعلاً (لا صحيح جزئياً ولا صحيح في حالة أخرى)، ولا سؤال بصيغة النفي المزدوج."));
         }
         if (order)
         {
-            sb.AppendLine("- order: من 3 إلى 6 عناصر في \"items\" مكتوبة بالترتيب الصحيح (البرنامج يخلطها للتلميذ). عناصر مختلفة بلا ترقيم.");
-            sb.AppendLine("  فقط لتسلسل حقيقي له ترتيب واحد منطقي: خطوات عملية أو إجراء، مراحل زمنية، سبب ثم نتيجة، من الأصغر إلى الأكبر.");
-            sb.AppendLine("  ممنوع: «رتّب حسب ورودها في الدرس»، وترتيب قائمة فوائد أو أنواع أو مكونات أو أمثلة لا يهم ترتيبها.");
+            sb.AppendLine(L.T("- order: من 3 إلى 6 عناصر في \"items\" مكتوبة بالترتيب الصحيح (البرنامج يخلطها للتلميذ). عناصر مختلفة بلا ترقيم."));
+            sb.AppendLine(L.T("  فقط لتسلسل حقيقي له ترتيب واحد منطقي: خطوات عملية أو إجراء، مراحل زمنية، سبب ثم نتيجة، من الأصغر إلى الأكبر."));
+            sb.AppendLine(L.T("  ممنوع: «رتّب حسب ورودها في الدرس»، وترتيب قائمة فوائد أو أنواع أو مكونات أو أمثلة لا يهم ترتيبها."));
         }
         if (gaps)
         {
-            sb.AppendLine("- gaps: جملة أو فقرة قصيرة من الدرس يُستبدل فيها من 1 إلى 4 كلمات بالعلامات [1] و[2] و[3] و[4] بالترتيب.");
-            sb.AppendLine("  يرى التلميذ الجملة وفي مكان كل علامة مربعاً فارغاً مرقّماً، وفوقها بطاقات الكلمات مخلوطة يسحب كل واحدة إلى مربعها.");
-            sb.AppendLine("  \"gaps\" فيها الكلمة الصحيحة لكل فراغ بالترتيب (كلمة إلى ثلاث كلمات). \"extra\" من 0 إلى 3 كلمات خاطئة للتمويه.");
-            sb.AppendLine("  \"text\" هو الجملة نفسها كاملة المعنى (لا تعليمة مثل «املأ الفراغات»: البرنامج يكتبها).");
-            sb.AppendLine("  الفراغ مكان كلمة مهمة (مصطلح، اسم أداة أو زر، رقم، مفهوم)، لا حرف جر ولا كلمة عامة. لا فراغان متلاصقان، والكلمة الصحيحة لا تتكرر في بقية الجملة.");
-            sb.AppendLine("  كل البطاقات (الصحيحة والتمويه) مختلفة عن بعضها.");
-            sb.AppendLine("  لكل فراغ كلمة صحيحة واحدة فقط: ممنوع فراغان تصح فيهما الكلمتان بالتبادل (مثل «يكون [1] أو [2]»، «[1] و[2]») — في هذه الحالة اترك فراغاً واحداً.");
-            sb.AppendLine("  كلمات التمويه خاطئة قطعاً في كل الفراغات (لا مرادف ولا جواب مقبول)، وبنفس الصيغة النحوية لتبدو مقنعة.");
+            sb.AppendLine(L.T("- gaps: جملة أو فقرة قصيرة من الدرس يُستبدل فيها من 1 إلى 4 كلمات بالعلامات [1] و[2] و[3] و[4] بالترتيب."));
+            sb.AppendLine(L.T("  يرى التلميذ الجملة وفي مكان كل علامة مربعاً فارغاً مرقّماً، وفوقها بطاقات الكلمات مخلوطة يسحب كل واحدة إلى مربعها."));
+            sb.AppendLine(L.T("  \"gaps\" فيها الكلمة الصحيحة لكل فراغ بالترتيب (كلمة إلى ثلاث كلمات). \"extra\" من 0 إلى 3 كلمات خاطئة للتمويه."));
+            sb.AppendLine(L.T("  \"text\" هو الجملة نفسها كاملة المعنى (لا تعليمة مثل «املأ الفراغات»: البرنامج يكتبها)."));
+            sb.AppendLine(L.T("  الفراغ مكان كلمة مهمة (مصطلح، اسم أداة أو زر، رقم، مفهوم)، لا حرف جر ولا كلمة عامة. لا فراغان متلاصقان، والكلمة الصحيحة لا تتكرر في بقية الجملة."));
+            sb.AppendLine(L.T("  كل البطاقات (الصحيحة والتمويه) مختلفة عن بعضها."));
+            sb.AppendLine(L.T("  لكل فراغ كلمة صحيحة واحدة فقط: ممنوع فراغان تصح فيهما الكلمتان بالتبادل (مثل «يكون [1] أو [2]»، «[1] و[2]») — في هذه الحالة اترك فراغاً واحداً."));
+            sb.AppendLine(L.T("  كلمات التمويه خاطئة قطعاً في كل الفراغات (لا مرادف ولا جواب مقبول)، وبنفس الصيغة النحوية لتبدو مقنعة."));
         }
         if (total > 0)
         {
-            sb.AppendLine($"- \"points\": عدد بأرباع النقطة (0.25، 0.5، 0.75، 1، 1.5، 2، 3...) حسب صعوبة السؤال وطوله، ومجموع نقاط كل الأسئلة يساوي {total} بالضبط (الاختبار على {total}).");
-            sb.AppendLine($"  احسب المجموع قبل الإرسال؛ إذا حذفت سؤالاً ضعيفاً فأعد توزيع النقاط حتى يبقى المجموع {total}.");
+            sb.AppendLine(L.T("- \"points\": عدد بأرباع النقطة (0.25، 0.5، 0.75، 1، 1.5، 2، 3...) حسب صعوبة السؤال وطوله، ومجموع نقاط كل الأسئلة يساوي {0} بالضبط (الاختبار على {1}).", total, total));
+            sb.AppendLine(L.T("  احسب المجموع قبل الإرسال؛ إذا حذفت سؤالاً ضعيفاً فأعد توزيع النقاط حتى يبقى المجموع {0}.", total));
         }
-        else sb.AppendLine("- \"points\": عدد بأرباع النقطة حسب صعوبة السؤال وطوله: عادةً 0.5 أو 1 أو 1.5 أو 2، وأكثر لترتيب طويل أو فراغات كثيرة.");
-        sb.AppendLine("- \"image\" (اختياري): إذا كانت صورة تفيد السؤال (لقطة شاشة لزر أو نافذة، رسم من الدرس) صِفها في جملة قصيرة ليضيفها الأستاذ بنفسه. لا تضع روابط.");
+        else sb.AppendLine(L.T("- \"points\": عدد بأرباع النقطة حسب صعوبة السؤال وطوله: عادةً 0.5 أو 1 أو 1.5 أو 2، وأكثر لترتيب طويل أو فراغات كثيرة."));
+        sb.AppendLine(L.T("- \"image\" (اختياري): إذا كانت صورة تفيد السؤال (لقطة شاشة لزر أو نافذة، رسم من الدرس) صِفها في جملة قصيرة ليضيفها الأستاذ بنفسه. لا تضع روابط."));
         sb.AppendLine();
-        sb.AppendLine("أجب بكتلة JSON واحدة فقط، دون أي شرح قبلها أو بعدها، بهذا الشكل بالضبط (علامات تنصيص مستقيمة \"، بلا تعليقات):");
+        sb.AppendLine(L.T("أجب بكتلة JSON واحدة فقط، دون أي شرح قبلها أو بعدها، بهذا الشكل بالضبط (علامات تنصيص مستقيمة \"، بلا تعليقات):"));
         sb.AppendLine();
         sb.AppendLine("```json");
         sb.AppendLine("{");
-        sb.AppendLine("  \"title\": \"عنوان الاختبار\",");
+        sb.AppendLine(L.T("  \"title\": \"عنوان الاختبار\","));
         sb.AppendLine("  \"questions\": [");
         var examples = new List<string>();
         if (choice)
-            examples.Add("    { \"type\": \"choice\", \"text\": \"نص السؤال؟\", \"answers\": [\"جواب 1\", \"جواب 2\", \"جواب 3\", \"جواب 4\"], \"correct\": [2], \"points\": 1, \"image\": \"\" }");
+            examples.Add(L.T("    { \"type\": \"choice\", \"text\": \"نص السؤال؟\", \"answers\": [\"جواب 1\", \"جواب 2\", \"جواب 3\", \"جواب 4\"], \"correct\": [2], \"points\": 1, \"image\": \"\" }"));
         if (order)
-            examples.Add("    { \"type\": \"order\", \"text\": \"رتّب خطوات ...\", \"items\": [\"الخطوة الأولى\", \"الخطوة الثانية\", \"الخطوة الثالثة\"], \"points\": 1 }");
+            examples.Add(L.T("    { \"type\": \"order\", \"text\": \"رتّب خطوات ...\", \"items\": [\"الخطوة الأولى\", \"الخطوة الثانية\", \"الخطوة الثالثة\"], \"points\": 1 }"));
         if (gaps)
-            examples.Add("    { \"type\": \"gaps\", \"text\": \"لحفظ الملف نضغط [1] ثم نختار [2].\", \"gaps\": [\"Ctrl+S\", \"المجلد\"], \"extra\": [\"Ctrl+P\"], \"points\": 1 }");
+            examples.Add(L.T("    { \"type\": \"gaps\", \"text\": \"لحفظ الملف نضغط [1] ثم نختار [2].\", \"gaps\": [\"Ctrl+S\", \"المجلد\"], \"extra\": [\"Ctrl+P\"], \"points\": 1 }"));
         if (examples.Count == 0)
-            examples.Add("    { \"type\": \"choice\", \"text\": \"نص السؤال؟\", \"answers\": [\"جواب 1\", \"جواب 2\", \"جواب 3\"], \"correct\": [1], \"points\": 1 }");
+            examples.Add(L.T("    { \"type\": \"choice\", \"text\": \"نص السؤال؟\", \"answers\": [\"جواب 1\", \"جواب 2\", \"جواب 3\"], \"correct\": [1], \"points\": 1 }"));
         sb.AppendLine(string.Join(",\n", examples));
         sb.AppendLine("  ]");
         sb.AppendLine("}");
         sb.AppendLine("```");
         sb.AppendLine();
-        sb.AppendLine("قبل الإرسال راجع كل سؤال كأنك تلميذ ذكي، واحذف أو أعد كتابة كل سؤال لا يمرّ بهذه الأسئلة:");
-        sb.AppendLine("1. هل له جواب صحيح واحد فقط لا يُجادَل فيه؟ (ترتيب واحد ممكن، كلمة واحدة لكل فراغ، جواب واحد في الاختيار إلا إن طُلب أكثر)");
-        sb.AppendLine("2. لو أجاب التلميذ جواباً آخر مقبولاً منطقياً، هل سيُحسب خطأً؟ إن نعم فالسؤال مرفوض (بعد الاختبار يرى التلميذ تصحيحه والإجابات الصحيحة).");
-        sb.AppendLine("3. هل يقيس فهماً أو معرفة مفيدة، لا حفظ مكان جملة أو ترتيب الفقرات في الدرس؟");
-        sb.AppendLine("4. هل الأجوبة صحيحة حسب الدرس؟ وهل عدد الكلمات في \"gaps\" يساوي عدد العلامات [n] في النص؟ وهل JSON سليم؟");
-        sb.AppendLine("لا تكمّل العدد المطلوب بأسئلة ضعيفة: عدد أقل من الأسئلة الجيدة أفضل.");
+        sb.AppendLine(L.T("قبل الإرسال راجع كل سؤال كأنك تلميذ ذكي، واحذف أو أعد كتابة كل سؤال لا يمرّ بهذه الأسئلة:"));
+        sb.AppendLine(L.T("1. هل له جواب صحيح واحد فقط لا يُجادَل فيه؟ (ترتيب واحد ممكن، كلمة واحدة لكل فراغ، جواب واحد في الاختيار إلا إن طُلب أكثر)"));
+        sb.AppendLine(L.T("2. لو أجاب التلميذ جواباً آخر مقبولاً منطقياً، هل سيُحسب خطأً؟ إن نعم فالسؤال مرفوض (بعد الاختبار يرى التلميذ تصحيحه والإجابات الصحيحة)."));
+        sb.AppendLine(L.T("3. هل يقيس فهماً أو معرفة مفيدة، لا حفظ مكان جملة أو ترتيب الفقرات في الدرس؟"));
+        sb.AppendLine(L.T("4. هل الأجوبة صحيحة حسب الدرس؟ وهل عدد الكلمات في \"gaps\" يساوي عدد العلامات [n] في النص؟ وهل JSON سليم؟"));
+        sb.AppendLine(L.T("لا تكمّل العدد المطلوب بأسئلة ضعيفة: عدد أقل من الأسئلة الجيدة أفضل."));
         return sb.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n");
     }
 
@@ -125,7 +125,7 @@ static class QuizAi
             }
         }
         if (error is not null || root is null)
-            throw new FormatException("الجواب ليس بالصيغة المطلوبة (JSON). انسخ جواب الذكاء الاصطناعي كاملاً، أو اطلب منه: «أعد الجواب بصيغة JSON فقط داخل كتلة كود».", error);
+            throw new FormatException(L.T("الجواب ليس بالصيغة المطلوبة (JSON). انسخ جواب الذكاء الاصطناعي كاملاً، أو اطلب منه: «أعد الجواب بصيغة JSON فقط داخل كتلة كود»."), error);
         IEnumerable<object> list;
         if (root is Dictionary<string, object> obj)
         {
@@ -133,7 +133,7 @@ static class QuizAi
             list = Arr(obj, "questions");
         }
         else if (root is object[] array) list = array;
-        else throw new FormatException("لم أجد قائمة أسئلة في الجواب.");
+        else throw new FormatException(L.T("لم أجد قائمة أسئلة في الجواب."));
 
         int n = 0;
         foreach (var item in list)
@@ -141,19 +141,19 @@ static class QuizAi
             n++;
             if (item is not Dictionary<string, object> q)
             {
-                skipped.Add($"السؤال {n}: صيغة غير مفهومة.");
+                skipped.Add(L.T("السؤال {0}: صيغة غير مفهومة.", n));
                 continue;
             }
             try
             {
                 var question = Question(q);
                 var problem = new Quiz { Questions = { question } }.Problem();
-                if (problem is not null) skipped.Add($"السؤال {n}: " + problem.Replace("السؤال 1: ", ""));
+                if (problem is not null) skipped.Add(L.T("السؤال {0}: ", n) + problem.Replace(L.T("السؤال 1: "), ""));
                 else result.Add(question);
             }
             catch (FormatException ex)
             {
-                skipped.Add($"السؤال {n}: {ex.Message}");
+                skipped.Add(L.T("السؤال {0}: {1}", n, ex.Message));
             }
         }
         return result;
@@ -175,13 +175,13 @@ static class QuizAi
             case "order":
                 question.Kind = QuizKind.Order;
                 foreach (var t in Texts(q, "items")) question.Answers.Add(new QuizChoice { Text = t });
-                if (question.Answers.Count > QuizQuestion.MaxItems) throw new FormatException($"أكثر من {QuizQuestion.MaxItems} عناصر.");
+                if (question.Answers.Count > QuizQuestion.MaxItems) throw new FormatException(L.T("أكثر من {0} عناصر.", QuizQuestion.MaxItems));
                 break;
             case "gaps":
                 question.Kind = QuizKind.Gaps;
                 var words = Texts(q, "gaps");
                 var marks = QuizKinds.TextGaps(question.Text);
-                if (marks.Count != words.Count) throw new FormatException($"في النص {marks.Count} فراغات و{words.Count} كلمات.");
+                if (marks.Count != words.Count) throw new FormatException(L.T("في النص {0} فراغات و{1} كلمات.", marks.Count, words.Count));
                 for (int i = 0; i < words.Count; i++) question.Answers.Add(new QuizChoice { Text = words[i], Gap = i + 1 });
                 foreach (var t in Texts(q, "extra").Take(QuizQuestion.MaxCards - words.Count)) question.Answers.Add(new QuizChoice { Text = t });
                 break;
@@ -189,13 +189,13 @@ static class QuizAi
             case "mcq":
             case "multiple":
                 var answers = Texts(q, "answers");
-                if (answers.Count > 6) throw new FormatException("أكثر من 6 أجوبة.");
+                if (answers.Count > 6) throw new FormatException(L.T("أكثر من 6 أجوبة."));
                 var correct = Correct(q, answers);
                 for (int i = 0; i < answers.Count; i++) question.Answers.Add(new QuizChoice { Text = answers[i], Correct = correct.Contains(i) });
                 question.Multiple = correct.Count > 1;
                 break;
             default:
-                throw new FormatException($"نوع غير معروف: {type}");
+                throw new FormatException(L.T("نوع غير معروف: {0}", type));
         }
         return question;
     }
@@ -276,10 +276,10 @@ sealed class AiImportWindow : Window
 
     readonly ComboBox _count = new() { Width = 70, VerticalAlignment = VerticalAlignment.Center };
     readonly ComboBox _total = new() { Width = 130, VerticalAlignment = VerticalAlignment.Center };
-    readonly CheckBox _choice = new() { Content = "اختيار من متعدد", IsChecked = true, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
-    readonly CheckBox _order = new() { Content = "ترتيب", IsChecked = true, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
-    readonly CheckBox _gaps = new() { Content = "ملء الفراغات", IsChecked = true, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBox _level = new() { Width = 220, Padding = new Thickness(4, 2, 4, 2), VerticalAlignment = VerticalAlignment.Center, ToolTip = "مثلاً: السنة الثالثة متوسط" };
+    readonly CheckBox _choice = new() { Content = L.T("اختيار من متعدد"), IsChecked = true, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly CheckBox _order = new() { Content = L.T("ترتيب"), IsChecked = true, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly CheckBox _gaps = new() { Content = L.T("ملء الفراغات"), IsChecked = true, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox _level = new() { Width = 220, Padding = new Thickness(4, 2, 4, 2), VerticalAlignment = VerticalAlignment.Center, ToolTip = L.T("مثلاً: السنة الثالثة متوسط") };
     readonly TextBox _answer = new()
     {
         AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.NoWrap, FontFamily = new FontFamily("Consolas, Courier New"), FontSize = 12,
@@ -289,68 +289,68 @@ sealed class AiImportWindow : Window
 
     AiImportWindow(Window owner)
     {
-        Title = "أسئلة من الذكاء الاصطناعي";
+        Title = L.T("أسئلة من الذكاء الاصطناعي");
         Owner = owner;
         Width = Math.Min(760, SystemParameters.WorkArea.Width - 20);
         Height = Math.Min(640, SystemParameters.WorkArea.Height - 20);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
         ShowInTaskbar = false;
 
         foreach (var n in new[] { 5, 10, 15, 20, 30, 40 }) _count.Items.Add(n);
         _count.SelectedItem = 10;
-        _total.Items.Add("حسب الصعوبة");
-        foreach (var n in Totals) _total.Items.Add($"على {n} نقطة");
+        _total.Items.Add(L.T("حسب الصعوبة"));
+        foreach (var n in Totals) _total.Items.Add(L.T("على {0} نقطة", n));
         _total.SelectedIndex = 0;
 
-        var copy = Button("نسخ التعليمات", (_, _) => Copy());
+        var copy = Button(L.T("نسخ التعليمات"), (_, _) => Copy());
         copy.Background = Accent;
         copy.Foreground = Brushes.White;
         var step1 = new StackPanel
         {
             Children =
             {
-                Step("1", "اختر ما تريد ثم انسخ التعليمات:"),
-                Row(Label("عدد الأسئلة:"), _count, new Border { Width = 18 }, Label("المستوى (اختياري):"), _level),
-                Row(Label("الأنواع:"), _choice, _order, _gaps),
-                Row(Label("التنقيط:"), _total),
-                Row(copy, Button("عرض التعليمات", (_, _) => ShowPrompt()), _copied),
+                Step("1", L.T("اختر ما تريد ثم انسخ التعليمات:")),
+                Row(Label(L.T("عدد الأسئلة:")), _count, new Border { Width = 18 }, Label(L.T("المستوى (اختياري):")), _level),
+                Row(Label(L.T("الأنواع:")), _choice, _order, _gaps),
+                Row(Label(L.T("التنقيط:")), _total),
+                Row(copy, Button(L.T("عرض التعليمات"), (_, _) => ShowPrompt()), _copied),
             },
         };
         var step2 = new StackPanel
         {
             Children =
             {
-                Step("2", "افتح ChatGPT أو Claude (في البيت، يلزم الإنترنت)، الصق التعليمات وأرفق الدرس (نص أو ملف Word)، ثم انسخ الجواب كاملاً (الأفضل بزر «Copy / نسخ» الموجود أعلى كتلة الكود)."),
+                Step("2", L.T("افتح ChatGPT أو Claude (في البيت، يلزم الإنترنت)، الصق التعليمات وأرفق الدرس (نص أو ملف Word)، ثم انسخ الجواب كاملاً (الأفضل بزر «Copy / نسخ» الموجود أعلى كتلة الكود).")),
             },
         };
-        var paste = Button("لصق", (_, _) =>
+        var paste = Button(L.T("لصق"), (_, _) =>
         {
             try { if (ClipboardText.Get() is string text) _answer.Text = text; }
-            catch (Exception ex) { Dialogs.Warn("تعذر اللصق: " + ex.Message); }
+            catch (Exception ex) { Dialogs.Warn(L.T("تعذر اللصق: ") + ex.Message); }
         });
-        var file = Button("من ملف...", (_, _) =>
+        var file = Button(L.T("من ملف..."), (_, _) =>
         {
-            var dlg = new OpenFileDialog { Filter = "نص|*.txt;*.json;*.md|كل الملفات|*.*" };
+            var dlg = new OpenFileDialog { Filter = L.T("نص|*.txt;*.json;*.md|كل الملفات|*.*") };
             if (dlg.ShowDialog(this) != true) return;
             try { _answer.Text = File.ReadAllText(dlg.FileName, Encoding.UTF8); }
-            catch (Exception ex) { Dialogs.Warn("تعذر فتح الملف: " + ex.Message); }
+            catch (Exception ex) { Dialogs.Warn(L.T("تعذر فتح الملف: ") + ex.Message); }
         });
         var step3 = new DockPanel();
-        step3.Children.Add(Docked(Step("3", "الصق جواب الذكاء الاصطناعي هنا:"), Dock.Top));
+        step3.Children.Add(Docked(Step("3", L.T("الصق جواب الذكاء الاصطناعي هنا:")), Dock.Top));
         step3.Children.Add(Docked(Row(paste, file), Dock.Top));
         step3.Children.Add(new Border { BorderBrush = Brushes.Gainsboro, BorderThickness = new Thickness(1), Margin = new Thickness(0, 4, 0, 0), Child = _answer });
 
-        var next = Button("التالي: اختيار الأسئلة", (_, _) => Next());
+        var next = Button(L.T("التالي: اختيار الأسئلة"), (_, _) => Next());
         next.FontWeight = FontWeights.SemiBold;
         next.IsDefault = false;
         var bottom = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
         bottom.Children.Add(Docked(next, Dock.Left));
         bottom.Children.Add(new TextBlock
         {
-            Text = "الصور لا تأتي مع الجواب: الأسئلة التي تحتاج صورة تظهر عليها ملاحظة بالبرتقالي، أضفها بـ«صورة...» أو «التقاط». راجع كل سؤال قبل الإرسال.",
+            Text = L.T("الصور لا تأتي مع الجواب: الأسئلة التي تحتاج صورة تظهر عليها ملاحظة بالبرتقالي، أضفها بـ«صورة...» أو «التقاط». راجع كل سؤال قبل الإرسال."),
             Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0),
         });
 
@@ -386,7 +386,7 @@ sealed class AiImportWindow : Window
         int total = Total, count = Count;
         if (total == 0 || (count * 0.5 <= total && total <= count * 2)) return true;
         var low = (int)Math.Ceiling(total / 2.0);
-        Dialogs.Warn($"كل سؤال من 0.5 إلى 2 نقطة، فلا يمكن أن يكون مجموع {count} سؤال {total} نقطة.\n\nلاختبار على {total} اختر من {low} إلى {total * 2} سؤال، أو «حسب الصعوبة».");
+        Dialogs.Warn(L.T("كل سؤال من 0.5 إلى 2 نقطة، فلا يمكن أن يكون مجموع {0} سؤال {1} نقطة.\n\nلاختبار على {2} اختر من {3} إلى {4} سؤال، أو «حسب الصعوبة».", count, total, total, low, total * 2));
         return false;
     }
 
@@ -396,11 +396,11 @@ sealed class AiImportWindow : Window
         try
         {
             ClipboardText.Set(PromptText());
-            _copied.Text = "✓ نُسخت. الصقها في المحادثة (Ctrl+V).";
+            _copied.Text = L.T("✓ نُسخت. الصقها في المحادثة (Ctrl+V).");
         }
         catch (Exception ex)
         {
-            Dialogs.Warn("تعذر النسخ: " + ex.Message + "\n\nاضغط «عرض التعليمات» ثم Ctrl+A و Ctrl+C لنسخها بنفسك.");
+            Dialogs.Warn(L.T("تعذر النسخ: ") + ex.Message + L.T("\n\nاضغط «عرض التعليمات» ثم Ctrl+A و Ctrl+C لنسخها بنفسك."));
         }
     }
 
@@ -415,8 +415,8 @@ sealed class AiImportWindow : Window
         };
         var w = new Window
         {
-            Title = "التعليمات", Owner = this, Width = Math.Min(700, SystemParameters.WorkArea.Width - 40), Height = Math.Min(560, SystemParameters.WorkArea.Height - 40),
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, FlowDirection = FlowDirection.RightToLeft, FontFamily = FontFamily, FontSize = 13,
+            Title = L.T("التعليمات"), Owner = this, Width = Math.Min(700, SystemParameters.WorkArea.Width - 40), Height = Math.Min(560, SystemParameters.WorkArea.Height - 40),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, FlowDirection = L.Flow, FontFamily = FontFamily, FontSize = 13,
             ShowInTaskbar = false, Content = box,
         };
         w.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
@@ -427,7 +427,7 @@ sealed class AiImportWindow : Window
     {
         if (_answer.Text.Trim().Length == 0)
         {
-            Dialogs.Info("الصق جواب الذكاء الاصطناعي أولاً.");
+            Dialogs.Info(L.T("الصق جواب الذكاء الاصطناعي أولاً."));
             return;
         }
         var skipped = new List<string>();
@@ -443,7 +443,7 @@ sealed class AiImportWindow : Window
         }
         if (skipped.Count > 0)
         {
-            var text = $"{skipped.Count} سؤال لم يُقبل وسيُترك:\n\n" + string.Join("\n", skipped.Take(12)) + (skipped.Count > 12 ? "\n..." : "");
+            var text = L.T("{0} سؤال لم يُقبل وسيُترك:\n\n", skipped.Count) + string.Join("\n", skipped.Take(12)) + (skipped.Count > 12 ? "\n..." : "");
             if (questions.Count == 0)
             {
                 Dialogs.Warn(text);
@@ -451,11 +451,11 @@ sealed class AiImportWindow : Window
             }
             Dialogs.Info(text);
         }
-        var picked = QuestionPicker.Pick(this, $"اختر الأسئلة ({questions.Count})", questions, "إضافة إلى الاختبار");
+        var picked = QuestionPicker.Pick(this, L.T("اختر الأسئلة ({0})", questions.Count), questions, L.T("إضافة إلى الاختبار"));
         if (picked is null) return;
         var sum = picked.Sum(q => q.Points);
         if (Total > 0 && Math.Abs(sum - Total) > 0.01)
-            Dialogs.Info($"مجموع نقاط الأسئلة المختارة {QuizText.Number(sum)} وليس {Total}. عدّل نقاط بعض الأسئلة في صفحة السؤال (المجموع يظهر أعلى المحرر).");
+            Dialogs.Info(L.T("مجموع نقاط الأسئلة المختارة {0} وليس {1}. عدّل نقاط بعض الأسئلة في صفحة السؤال (المجموع يظهر أعلى المحرر).", QuizText.Number(sum), Total));
         _result = picked;
         DialogResult = true;
     }

@@ -12,7 +12,7 @@ public partial class ShareBar : Window
     public ShareBar(int viewers)
     {
         InitializeComponent();
-        Caption.Text = $"أنت تعرض شاشتك على {viewers} حاسوب";
+        Caption.Text = L.T("أنت تعرض شاشتك على {0} حاسوب", viewers);
         SourceInitialized += (_, _) =>
         {
             var h = new WindowInteropHelper(this).Handle;
@@ -58,8 +58,8 @@ public partial class ShareBar : Window
         CursorButton.Background = new SolidColorBrush(on && note is null ? Color.FromRgb(0x2E, 0x7D, 0x32)
             : on ? Color.FromRgb(0xC7, 0x8A, 0x00) : Color.FromRgb(0x55, 0x55, 0x55));
         CursorButton.ToolTip = (on
-            ? "حركة الفأرة الأنعم مفعّلة: مؤشر الفأرة يُرسَل منفصلاً عن الصورة. انقر للإيقاف."
-            : "حركة الفأرة الأنعم متوقفة: مؤشر الفأرة داخل الصورة. انقر للتفعيل.")
+            ? L.T("حركة الفأرة الأنعم مفعّلة: مؤشر الفأرة يُرسَل منفصلاً عن الصورة. انقر للإيقاف.")
+            : L.T("حركة الفأرة الأنعم متوقفة: مؤشر الفأرة داخل الصورة. انقر للتفعيل."))
             + (note is null ? "" : "\n" + note);
     }
 
@@ -75,8 +75,8 @@ public partial class ShareBar : Window
         // Open lock: the shackle lifted on its left side.
         Shackle.Data = Geometry.Parse(allow ? "M4,5.5 A4,4 0 0 1 12,5.5 L12,9" : "M4,9 L4,5.5 A4,4 0 0 1 12,5.5 L12,9");
         AllowCloseButton.ToolTip = allow
-            ? "التلاميذ يستطيعون إغلاق العرض (زر «إغلاق العرض» أعلى شاشتهم). انقر للقفل: يعود العرض عند من أغلقه."
-            : "التلاميذ لا يستطيعون إغلاق العرض. انقر للسماح لهم بإغلاقه بعد أن يفهموا المطلوب.";
+            ? L.T("التلاميذ يستطيعون إغلاق العرض (زر «إغلاق العرض» أعلى شاشتهم). انقر للقفل: يعود العرض عند من أغلقه.")
+            : L.T("التلاميذ لا يستطيعون إغلاق العرض. انقر للسماح لهم بإغلاقه بعد أن يفهموا المطلوب.");
     }
 
     void AllowClose_Click(object sender, RoutedEventArgs e) => AllowCloseToggled?.Invoke(!_allowClose);

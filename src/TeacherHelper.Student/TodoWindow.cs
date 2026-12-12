@@ -48,7 +48,7 @@ sealed class TodoWindow : Window
 
     public TodoWindow(TodoStartPayload list)
     {
-        Title = "قائمة المهام";
+        Title = L.T("قائمة المهام");
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -58,7 +58,7 @@ sealed class TodoWindow : Window
         ShowActivated = false;
         SizeToContent = SizeToContent.Height;
         Width = CardWidth;
-        FlowDirection = FlowDirection.RightToLeft;
+        FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI, Tahoma");
         Foreground = Ink;
         Id = list.Id;
@@ -67,7 +67,7 @@ sealed class TodoWindow : Window
         var fold = new Border
         {
             Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Frozen(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)),
-            Child = _foldGlyph, Cursor = Cursors.Hand, ToolTip = "طيّ القائمة / إظهارها",
+            Child = _foldGlyph, Cursor = Cursors.Hand, ToolTip = L.T("طيّ القائمة / إظهارها"),
         };
         fold.MouseLeftButtonDown += (_, e) =>
         {
@@ -81,7 +81,7 @@ sealed class TodoWindow : Window
         header.Children.Add(_count);
         header.Children.Add(new TextBlock { Text = "⋮⋮", Foreground = Frozen(Color.FromArgb(0xAA, 0xFF, 0xFF, 0xFF)), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
         header.Children.Add(_title);
-        var headerBox = new Border { Background = Accent, CornerRadius = new CornerRadius(11, 11, 0, 0), Child = header, Cursor = Cursors.SizeAll, ToolTip = "اسحب لتحريك القائمة" };
+        var headerBox = new Border { Background = Accent, CornerRadius = new CornerRadius(11, 11, 0, 0), Child = header, Cursor = Cursors.SizeAll, ToolTip = L.T("اسحب لتحريك القائمة") };
         headerBox.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2)
@@ -98,7 +98,7 @@ sealed class TodoWindow : Window
         {
             Background = GreenSoft, CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(8, 0, 8, 8),
             Visibility = Visibility.Collapsed,
-            Child = new TextBlock { Text = "أحسنت! أنجزت كل المهام", Foreground = Green, FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center },
+            Child = new TextBlock { Text = L.T("أحسنت! أنجزت كل المهام"), Foreground = Green, FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center },
         };
         var body = new DockPanel();
         var track = new Border { Background = Track, Height = 5, Child = _bar };
@@ -155,8 +155,9 @@ sealed class TodoWindow : Window
         Id = list.Id;
         _tasks = list.Tasks ?? new List<TodoTask>();
         _done.IntersectWith(_tasks.Select(t => t.Id));
-        _title.Text = string.IsNullOrWhiteSpace(list.Title) ? "المهام المطلوبة" : list.Title;
+        _title.Text = string.IsNullOrWhiteSpace(list.Title) ? L.T("المهام المطلوبة") : list.Title;
         _title.ToolTip = _title.Text;
+        _title.Text = L.Iso(_title.Text);
         Rebuild();
     }
 
@@ -182,6 +183,7 @@ sealed class TodoWindow : Window
         {
             Text = number + ". " + task.Text, FontSize = 15, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 2, 0, 0),
             Foreground = done ? Muted : Ink, TextDecorations = done ? TextDecorations.Strikethrough : null,
+            FlowDirection = L.FlowOf(task.Text), // the teacher's words keep their direction
         };
         var row = new DockPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 4, 0, 4) };
         DockPanel.SetDock(box, Dock.Left);
@@ -202,7 +204,7 @@ sealed class TodoWindow : Window
     void Refresh()
     {
         int done = _tasks.Count(t => _done.Contains(t.Id)), total = _tasks.Count;
-        _count.Text = done + " من " + total;
+        _count.Text = done + L.T(" من ") + total;
         _bar.Width = total == 0 ? 0 : (CardWidth - 3) * done / total;
         _congrats.Visibility = total > 0 && done == total ? Visibility.Visible : Visibility.Collapsed;
     }

@@ -33,7 +33,7 @@ sealed class ReplayControls : Window
 
     public ReplayControls()
     {
-        Title = "إعادة مشاهدة العرض";
+        Title = L.T("إعادة مشاهدة العرض");
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -43,19 +43,19 @@ sealed class ReplayControls : Window
         FlowDirection = FlowDirection.LeftToRight; // a timeline runs left to right, as in every player
         FontFamily = new FontFamily("Segoe UI");
 
-        var back = Button(SkipGlyph(back: true), "ترجيع 10 ثوانٍ (السهم الأيسر)", () => SkipRequested?.Invoke(-1));
-        var play = Button(_playPause, "إيقاف مؤقت / متابعة (المسافة)", () =>
+        var back = Button(SkipGlyph(back: true), L.T("ترجيع 10 ثوانٍ (السهم الأيسر)"), () => SkipRequested?.Invoke(-1));
+        var play = Button(_playPause, L.T("إيقاف مؤقت / متابعة (المسافة)"), () =>
         {
             _paused = !_paused;
             _playPause.Data = _paused ? PlayGlyph : PauseGlyph;
             PauseRequested?.Invoke();
         });
-        var forward = Button(SkipGlyph(back: false), "تقديم 10 ثوانٍ (السهم الأيمن)", () => SkipRequested?.Invoke(1));
+        var forward = Button(SkipGlyph(back: false), L.T("تقديم 10 ثوانٍ (السهم الأيمن)"), () => SkipRequested?.Invoke(1));
 
         _timeline.Children.Add(_track);
         _timeline.Children.Add(_done);
         _timeline.Children.Add(_knob);
-        _timeline.ToolTip = "انقر للانتقال إلى هذه اللحظة";
+        _timeline.ToolTip = L.T("انقر للانتقال إلى هذه اللحظة");
         _timeline.MouseLeftButtonUp += (_, e) =>
         {
             double w = _timeline.ActualWidth;
