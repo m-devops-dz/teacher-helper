@@ -1,6 +1,7 @@
 using System.Media;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -69,6 +70,11 @@ public static class MsgBox
         all.Children.Add(footer);
         all.Children.Add(body);
         win.Content = all;
+
+        // Like Windows' box: the default button has the keyboard focus and the arrow keys move between the buttons
+        // (Enter presses the focused one). Without this, Left then Enter still answered the default "No".
+        KeyboardNavigation.SetDirectionalNavigation(row, KeyboardNavigationMode.Cycle);
+        win.Loaded += (_, _) => row.Children.OfType<Button>().FirstOrDefault(b => b.IsDefault)?.Focus();
 
         Sound(image)?.Play();
         win.ShowDialog();

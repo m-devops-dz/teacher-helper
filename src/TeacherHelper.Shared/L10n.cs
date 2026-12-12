@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Media;
 
 namespace TeacherHelper.Shared;
 
@@ -72,7 +73,28 @@ public static class L
         _english = code is "ar" ? new() : Load("en");
         _map = code switch { "ar" => new(), "en" => _english, _ => Load(code) };
         Lang = code;
+        if (!Rtl) EuropeanDigits();
         Changed?.Invoke();
+    }
+
+    static bool _europeanDigits;
+
+    /// <summary>
+    /// Outside Arabic the digits stay 0–9 everywhere. With an Arabic regional format (Arabic-Indic digits) WPF shaped
+    /// a number that follows Arabic text, such as a quiz title, as «٢» in a French sentence. Every window gets it when
+    /// it loads (inherited by all it contains). Once per run: a later switch to Arabic keeps 0–9, the usual digits in
+    /// Algeria anyway.
+    /// </summary>
+    static void EuropeanDigits()
+    {
+        if (_europeanDigits) return;
+        _europeanDigits = true;
+        try
+        {
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, _) =>
+                NumberSubstitution.SetSubstitution((Window)sender, NumberSubstitutionMethod.European)));
+        }
+        catch (Exception ex) { Log.Error("European digits", ex); }
     }
 
     /// <summary>Raised after <see cref="Set"/> changed the language.</summary>

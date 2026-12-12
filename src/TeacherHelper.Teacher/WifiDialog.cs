@@ -29,9 +29,10 @@ sealed class WifiDialog : Window
     readonly TextBox _manual = new() { FlowDirection = FlowDirection.LeftToRight, Width = 220, Margin = new Thickness(0, 0, 8, 0) };
     readonly TextBox _warning = new() { TextWrapping = TextWrapping.Wrap, AcceptsReturn = false, Height = 50, Margin = new Thickness(0, 4, 0, 8) };
     readonly ComboBox _delay = new() { Width = 70, Margin = new Thickness(8, 0, 8, 0) };
-    readonly CheckBox _blockAirplane = new() { Content = L.T("منع وضع الطائرة (Windows 8–11): زر وضع الطائرة لا يعمل ما دامت الشبكات محددة، وإن كان مفعّلاً يُلغى"), Margin = new Thickness(0, 8, 0, 0) };
-    readonly CheckBox _hideIcon = new() { Content = L.T("إخفاء رمز الشبكة من شريط المهام (Windows 7–10؛ على Windows 11 يبقى الرمز، لكن الحاسوب يعود وحده إلى الشبكة المسموحة)"), Margin = new Thickness(0, 8, 0, 0) };
-    readonly TextBlock _scanStatus = new() { Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+    // Long texts wrap (in Russian and French they ran past the window)
+    readonly CheckBox _blockAirplane = new() { Content = new TextBlock { Text = L.T("منع وضع الطائرة (Windows 8–11): زر وضع الطائرة لا يعمل ما دامت الشبكات محددة، وإن كان مفعّلاً يُلغى"), TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 8, 0, 0) };
+    readonly CheckBox _hideIcon = new() { Content = new TextBlock { Text = L.T("إخفاء رمز الشبكة من شريط المهام (Windows 7–10؛ على Windows 11 يبقى الرمز، لكن الحاسوب يعود وحده إلى الشبكة المسموحة)"), TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 8, 0, 0) };
+    readonly TextBlock _scanStatus = new() { Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
     bool _firstScan = true;
 
     WifiDialog(Window owner, TeacherController ctl)
@@ -71,7 +72,7 @@ sealed class WifiDialog : Window
         _hideIcon.IsChecked = _s.HideNetworkIcon;
         _blockAirplane.IsChecked = _s.BlockAirplaneMode;
 
-        var save = new Button { Content = L.T("حفظ وتطبيق"), IsDefault = true, Width = 110, Padding = new Thickness(0, 5, 0, 5) };
+        var save = new Button { Content = L.T("حفظ وتطبيق"), IsDefault = true, MinWidth = 110, Padding = new Thickness(12, 5, 12, 5) };
         var cancel = new Button { Content = L.T("إلغاء"), IsCancel = true, Width = 100, Margin = new Thickness(8, 0, 0, 0) };
         save.Click += (_, _) => Save();
 
@@ -80,7 +81,7 @@ sealed class WifiDialog : Window
             Children =
             {
                 Hint(L.T("حدد الشبكات التي يُسمح لحواسيب التلاميذ باستعمالها. إذا اتصل التلميذ بشبكة أخرى تظهر له رسالة صغيرة ويُعاد تلقائياً إلى إحدى هذه الشبكات (عدد محاولات محدود حتى لا يُرهَق كرت الواي فاي). لا شيء محدد = بدون مراقبة.")),
-                new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6), Children = { scan, _scanStatus } },
+                Docked(scan, _scanStatus),
             },
         };
         var bottom = new StackPanel
@@ -122,6 +123,17 @@ sealed class WifiDialog : Window
     }
 
     public static void Open(Window owner, TeacherController ctl) => new WifiDialog(owner, ctl).ShowDialog();
+
+    /// <summary>A button, then a text that wraps beside it.</summary>
+    static DockPanel Docked(Button button, TextBlock text)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 6, 0, 6), LastChildFill = true };
+        DockPanel.SetDock(button, Dock.Left);
+        button.VerticalAlignment = VerticalAlignment.Top;
+        row.Children.Add(button);
+        row.Children.Add(text);
+        return row;
+    }
 
     static TextBlock Hint(string text) => new() { Text = text, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
 

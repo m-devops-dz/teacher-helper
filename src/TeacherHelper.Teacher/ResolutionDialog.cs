@@ -62,10 +62,10 @@ sealed class ResolutionDialog : Window
             .OrderByDescending(g => g.Count())
             .Select(g => $"{g.Key} ({g.Count()})");
 
-        var box = new ComboBox { ItemsSource = Choices, SelectedIndex = _lastChoice, Width = 280, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 8) };
+        var box = new ComboBox { ItemsSource = Choices, SelectedIndex = _lastChoice, MinWidth = 280, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 8) };
         var keep = new CheckBox { Content = L.T("إرجاعها تلقائياً إن غيّرها التلميذ"), IsChecked = _lastKeep, Margin = new Thickness(0, 4, 0, 4) };
-        var apply = new Button { Content = L.T("تطبيق"), Width = 100, Padding = new Thickness(0, 5, 0, 5), IsDefault = true, IsEnabled = online.Count > 0 };
-        var cancel = new Button { Content = L.T("إلغاء"), Width = 100, Padding = new Thickness(0, 5, 0, 5), IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        var apply = new Button { Content = L.T("تطبيق"), MinWidth = 100, Padding = new Thickness(10, 5, 10, 5), IsDefault = true, IsEnabled = online.Count > 0 };
+        var cancel = new Button { Content = L.T("إلغاء"), MinWidth = 100, Padding = new Thickness(10, 5, 10, 5), IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         apply.Click += async (_, _) =>
         {
             var c = (Choice)box.SelectedItem;

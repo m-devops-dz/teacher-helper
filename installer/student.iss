@@ -197,8 +197,43 @@ begin
     if CompareText(ParamStr(I), Name) = 0 then Result := True;
 end;
 
+{ Inno Setup picks its language before any code runs (Windows' language, or the one of the previous install), and it
+  cannot be changed afterwards. When the class.json next to this setup names another language, this run ends and the
+  setup starts again with /LANG=<that language>, from a hidden cmd.exe that first waits for this run to close: Windows
+  refuses to start (or even read) the setup's file while it runs. Elevated like this run, so no second Windows
+  prompt. Not when silent (nothing to read; language.txt still comes from class.json). True when restarting. }
+function RestartInClassLanguage: Boolean;
+var
+  Language, Params, P: String;
+  I, Code: Integer;
+begin
+  Result := False;
+  if WizardSilent or (ExpandConstant('{param:LANG|}') <> '') then Exit;
+  Language := ReadClassLanguage(SetupFolderClassFile);
+  if (Language = '') or (Language = ActiveLanguage) then Exit;
+  if (Language <> 'ar') and (Language <> 'fr') and (Language <> 'en') and (Language <> 'ru') then Exit;
+  Params := '';
+  for I := 1 to ParamCount do
+  begin
+    P := ParamStr(I);
+    { Setup's own switches between its two processes }
+    if (Pos('/SL5=', Uppercase(P)) = 1) or (Pos('/SPAWNWND=', Uppercase(P)) = 1) or
+       (Pos('/FIRSTWND=', Uppercase(P)) = 1) then Continue;
+    Params := Params + ' "' + P + '"';
+  end;
+  Log('class.json language ' + Language + ', setup started in ' + ActiveLanguage + ': starting again with /LANG=' + Language);
+  Result := Exec(ExpandConstant('{cmd}'), '/c ping -n 3 127.0.0.1 >nul & start "" "' + ExpandConstant('{srcexe}') +
+    '" /LANG=' + Language + Params, ExpandConstant('{src}'), SW_HIDE, ewNoWait, Code);
+  if not Result then Log('Could not start the setup again: ' + SysErrorMessage(Code));
+end;
+
 function InitializeSetup: Boolean;
 begin
+  if (not HasSwitch('/uninstall')) and RestartInClassLanguage then
+  begin
+    Result := False;
+    Exit;
+  end;
   if HasSwitch('/uninstall') then
   begin
     UninstallWithSetup;
@@ -307,7 +342,7 @@ var
   OkButton, CancelButton: TNewButton;
 begin
   Result := '';
-  Form := CreateCustomForm(ScaleX(380), ScaleY(160), False, False);
+  Form := CreateCustomForm(ScaleX(460), ScaleY(176), False, False);
   try
     Form.Caption := CustomMessage('UninstallStudentTitle');
 
@@ -316,18 +351,22 @@ begin
     Prompt.Left := ScaleX(16);
     Prompt.Top := ScaleY(16);
     Prompt.Width := Form.ClientWidth - ScaleX(32);
+    { Two lines when the language needs them (French and Russian are longer than Arabic) }
+    Prompt.AutoSize := False;
+    Prompt.WordWrap := True;
+    Prompt.Height := ScaleY(32);
     Prompt.Caption := CustomMessage('UninstallPasswordPrompt');
 
     Edit := TPasswordEdit.Create(Form);
     Edit.Parent := Form;
     Edit.Left := ScaleX(16);
-    Edit.Top := ScaleY(40);
+    Edit.Top := ScaleY(52);
     Edit.Width := Form.ClientWidth - ScaleX(32);
 
     Hint := TNewStaticText.Create(Form);
     Hint.Parent := Form;
     Hint.Left := ScaleX(16);
-    Hint.Top := ScaleY(70);
+    Hint.Top := ScaleY(82);
     Hint.Width := Form.ClientWidth - ScaleX(32);
     Hint.AutoSize := False;
     Hint.Height := ScaleY(36);
@@ -341,7 +380,7 @@ begin
     OkButton.Width := ScaleX(90);
     OkButton.Height := ScaleY(26);
     OkButton.Left := Form.ClientWidth - ScaleX(16 + 90 + 8 + 90);
-    OkButton.Top := ScaleY(118);
+    OkButton.Top := ScaleY(134);
     OkButton.ModalResult := mrOk;
     OkButton.Default := True;
 
@@ -351,7 +390,7 @@ begin
     CancelButton.Width := ScaleX(90);
     CancelButton.Height := ScaleY(26);
     CancelButton.Left := Form.ClientWidth - ScaleX(16 + 90);
-    CancelButton.Top := ScaleY(118);
+    CancelButton.Top := ScaleY(134);
     CancelButton.ModalResult := mrCancel;
     CancelButton.Cancel := True;
 

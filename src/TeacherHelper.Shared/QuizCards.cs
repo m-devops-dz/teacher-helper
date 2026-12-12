@@ -68,7 +68,8 @@ public static class QuizCards
         };
         DockPanel.SetDock(result, Dock.Left);
         top.Children.Add(result);
-        var title = new StackPanel { Orientation = Orientation.Horizontal };
+        // A gap after the result pill (without it "0 / 1" touched "Question 1")
+        var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0) };
         title.Children.Add(new TextBlock { Text = L.T("السؤال {0}", q.Number), FontSize = 17, FontWeight = FontWeights.Bold, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center });
         title.Children.Add(Pill(Number(q.Points) + L.T(" ن"), AccentLight, Accent));
         if (q.Multiple && q.Kind.Length == 0) title.Children.Add(Pill(L.T("عدة إجابات صحيحة"), OrangeLight, Orange));
@@ -93,6 +94,9 @@ public static class QuizCards
         }
         if (Picture(images(q.Image), 140) is { } picture) body.Children.Add(picture);
 
+        // The answers are laid out in the question's direction, as in the quiz itself: an Arabic question in a French
+        // program has its tick boxes on the right. The program's notes keep the program's direction.
+        var answerFlow = L.FlowOf(!string.IsNullOrWhiteSpace(q.Text) ? q.Text : q.Answers.Select(c => c.Text).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)));
         foreach (var a in q.Answers)
         {
             bool chosen = q.Given.Contains(a.Id);
@@ -102,7 +106,7 @@ public static class QuizCards
             string note = chosen && a.Correct ? L.T("اختارها — صحيحة")
                 : chosen ? L.T("اختارها — خاطئة")
                 : a.Correct ? L.T("إجابة صحيحة لم يخترها") : "";
-            var line = new DockPanel();
+            var line = new DockPanel { FlowDirection = answerFlow };
             var box = new Border
             {
                 Width = 24, Height = 24, CornerRadius = new CornerRadius(q.Multiple ? 4 : 12), Margin = new Thickness(0, 0, 10, 0),
@@ -112,12 +116,18 @@ public static class QuizCards
             };
             DockPanel.SetDock(box, Dock.Left);
             line.Children.Add(box);
-            var noteText = new TextBlock { Text = note, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = a.Correct ? Green : Red, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            var noteText = new TextBlock { Text = note, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = a.Correct ? Green : Red, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0), FlowDirection = L.Flow };
             DockPanel.SetDock(noteText, Dock.Right);
             line.Children.Add(noteText);
             var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             if (Picture(images(a.Image), 70) is { } img) content.Children.Add(img);
-            if (!string.IsNullOrWhiteSpace(a.Text)) content.Children.Add(new TextBlock { Text = a.Text, FontSize = 15, TextWrapping = TextWrapping.Wrap, FlowDirection = L.FlowOf(a.Text) });
+            // A Latin answer under an Arabic question (or the other way round) keeps its own direction but sits beside the box
+            if (!string.IsNullOrWhiteSpace(a.Text))
+                content.Children.Add(new TextBlock
+                {
+                    Text = a.Text, FontSize = 15, TextWrapping = TextWrapping.Wrap, FlowDirection = L.FlowOf(a.Text),
+                    TextAlignment = L.FlowOf(a.Text) == answerFlow ? TextAlignment.Left : TextAlignment.Right,
+                });
             line.Children.Add(content);
             body.Children.Add(new Border
             {

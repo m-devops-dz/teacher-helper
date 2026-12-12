@@ -104,9 +104,9 @@ sealed class ResultsWindow : Window
             Text = request.Title, FontSize = 19, Foreground = Accent, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center,
             TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 18),
         });
-        body.Children.Add(new TextBlock { Text = L.T("1. اختر قسمك:"), FontSize = 19, FontWeight = FontWeights.SemiBold });
+        body.Children.Add(new TextBlock { Text = L.T("1. اختر قسمك:"), FontSize = 19, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         body.Children.Add(_classes);
-        body.Children.Add(new TextBlock { Text = L.T("2. اكتب أول حروف اسمك أو لقبك، ثم اختر اسمك:"), FontSize = 19, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 18, 0, 6) });
+        body.Children.Add(new TextBlock { Text = L.T("2. اكتب أول حروف اسمك أو لقبك، ثم اختر اسمك:"), FontSize = 19, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 18, 0, 6) });
         body.Children.Add(_nameFrame);
         body.Children.Add(_hint);
         body.Children.Add(_list);

@@ -208,7 +208,8 @@ sealed class GradesWindow : Window
         _table.RowDefinitions.Clear();
         _table.ColumnDefinitions.Clear();
         _targets.Clear();
-        foreach (var w in new[] { 200.0, 70, 90, 260, 90 })
+        // Status and "in the file now" wider: the Russian texts were cut
+        foreach (var w in new[] { 180.0, 70, 120, 260, 120 })
             _table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
         var sheet = _sheet.SelectedItem as GradeSheet;
         var column = _column.SelectedItem as GradeColumn;
@@ -223,6 +224,7 @@ sealed class GradesWindow : Window
         {
             Text = t, Foreground = color ?? Brushes.Black, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 3, 4, 3),
+            ToolTip = t.Length > 0 ? t : null,
         };
 
         _table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

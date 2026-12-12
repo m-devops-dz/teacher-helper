@@ -2983,7 +2983,7 @@ public sealed class TeacherController : ObservableObject
             // Still in _endedQuizzes: a PC off the Wi-Fi gets its quiz closed when it is back; its late answers are dropped.
             await session.Report.DiscardAsync();
             Activity = L.T("حُذفت جلسة الاختبار القصيرة (في سلة المهملات)");
-            Log.Info($"Quiz '{session.Quiz.Title}' ended early with nobody handed in: report discarded");
+            Log.Info($"Quiz '{session.Quiz.Title}' ended early, " + (discard is null ? "nobody handed in" : "the teacher said it was started by mistake") + ": report discarded");
             return true;
         }
         Activity = L.T("انتهى الاختبار");

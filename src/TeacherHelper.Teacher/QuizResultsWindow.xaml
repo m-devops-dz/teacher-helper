@@ -134,7 +134,7 @@
                     </ItemsControl>
                     <TextBlock x:Name="ScoreHeader" Text="{sh:T 'النتيجة'}" Width="66" Margin="8,0,0,0" Tag="score" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
                                ToolTip="{sh:T 'ترتيب حسب النتيجة (الأفضل أولاً)'}" Foreground="#1E5AA8" />
-                    <TextBlock x:Name="StatusHeader" Text="{sh:T 'الحالة'}" Width="110" Tag="status" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
+                    <TextBlock x:Name="StatusHeader" Text="{sh:T 'الحالة'}" Width="110" Margin="10,0,0,0" Tag="status" Cursor="Hand" MouseLeftButtonUp="SortHeader_Click"
                                ToolTip="{sh:T 'ترتيب حسب الحالة: من لم يُنهِ الاختبار أولاً'}" Foreground="#1E5AA8" />
                 </StackPanel>
 
@@ -148,7 +148,7 @@
                                     <ItemsControl ItemsSource="{Binding Cells}" ItemsPanel="{StaticResource Horizontal}" ItemTemplate="{StaticResource CellTemplate}" />
                                     <TextBlock Text="{Binding ScoreText}" Width="66" Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="Bold"
                                                FlowDirection="LeftToRight" TextAlignment="Right" />
-                                    <TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" Width="110" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                    <TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" Width="110" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="#555" />

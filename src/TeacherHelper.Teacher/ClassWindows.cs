@@ -118,7 +118,7 @@ sealed class ClassesWindow
     readonly ListBox _classes = new() { DisplayMemberPath = nameof(SchoolClass.Name), Background = Brushes.White };
     readonly TextBox _name = new() { FontSize = 15, Padding = new Thickness(4, 2, 4, 2) };
     readonly ListBox _slots = new() { Height = 74, DisplayMemberPath = nameof(ClassSlot.Label), Background = Brushes.White };
-    readonly ComboBox _day = new() { Width = 100, Margin = new Thickness(0, 0, 6, 6) };
+    readonly ComboBox _day = new() { Width = 130, Margin = new Thickness(0, 0, 6, 6) }; // 100 cut the Russian "Воскресенье"
     readonly TextBox _from = new() { Width = 60, Text = "08:00", Margin = new Thickness(0, 0, 6, 6), FlowDirection = FlowDirection.LeftToRight };
     readonly TextBox _to = new() { Width = 60, Text = "09:00", Margin = new Thickness(0, 0, 6, 6), FlowDirection = FlowDirection.LeftToRight };
     readonly DataGrid _students = Ui.Grid();
@@ -449,7 +449,7 @@ sealed class AttendanceWindow
 
         _grid.Columns.Add(new DataGridCheckBoxColumn
         {
-            Header = L.T("حاضر"), Width = new DataGridLength(60),
+            Header = L.T("حاضر"), Width = new DataGridLength(1, DataGridLengthUnitType.SizeToHeader), MinWidth = 60,
             Binding = new Binding(nameof(Row.Present)) { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged },
         });
         _grid.Columns.Add(new DataGridTextColumn { Header = L.T("الاسم واللقب"), Binding = new Binding(nameof(Row.Name)), IsReadOnly = true, Width = new DataGridLength(1, DataGridLengthUnitType.Star) });

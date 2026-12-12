@@ -194,8 +194,8 @@ sealed class NetworkTestWindow : Window
     void BuildColumns()
     {
         _grid.Columns.Add(Column(L.T("الترتيب"), nameof(NetTestRow.Rank), "#", 50));
-        _grid.Columns.Add(Column(L.T("الحاسوب"), nameof(NetTestRow.Name), null, 130));
-        var ip = Column(L.T("عنوان IP"), nameof(NetTestRow.Ip), null, 110);
+        _grid.Columns.Add(Column(L.T("الحاسوب"), nameof(NetTestRow.Name), null, 130, text: true));
+        var ip = Column(L.T("عنوان IP"), nameof(NetTestRow.Ip), null, 110, text: true);
         ip.SortMemberPath = nameof(NetTestRow.IpKey);
         _grid.Columns.Add(ip);
         _grid.Columns.Add(Column(L.T("بث متعدد Mbps"), nameof(NetTestRow.MulticastMbps), "0.0", 105));
@@ -216,11 +216,13 @@ sealed class NetworkTestWindow : Window
         _grid.Columns.Add(new DataGridTextColumn { Header = L.T("ملاحظة"), Binding = new Binding(nameof(NetTestRow.Note)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 120 });
     }
 
-    static DataGridTextColumn Column(string header, string path, string? format, double width)
+    /// <param name="text">Names and addresses: on the left outside Arabic (Right is mirrored in Arabic, where they were
+    /// already on the left); numbers stay on the right.</param>
+    static DataGridTextColumn Column(string header, string path, string? format, double width, bool text = false)
     {
         var style = new Style(typeof(TextBlock));
         style.Setters.Add(new Setter(TextBlock.FlowDirectionProperty, FlowDirection.LeftToRight));
-        style.Setters.Add(new Setter(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Right));
+        style.Setters.Add(new Setter(TextBlock.HorizontalAlignmentProperty, text && !L.Rtl ? HorizontalAlignment.Left : HorizontalAlignment.Right));
         style.Setters.Add(new Setter(TextBlock.MarginProperty, new Thickness(6, 0, 6, 0)));
         return new DataGridTextColumn
         {

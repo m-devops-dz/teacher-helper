@@ -153,7 +153,7 @@ public sealed class GradeSheet
     /// <summary>The فرض and اختبار columns found in the header.</summary>
     public List<GradeColumn> Columns { get; } = new();
 
-    public override string ToString() => L.T("{0} — {1} تلميذ", Title, Students.Count);
+    public override string ToString() => L.T("{0} — {1} تلميذ", L.Iso(Title), Students.Count);
 
     /// <summary>"اللقب الاسم" of each student, as the students see them (with the birth date when two have the same name).</summary>
     public List<string> RosterNames() => Students.Select(s => s.Display).ToList();
