@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
 use std::os::windows::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -13,7 +14,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
     CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, InvalidateRect,
     RoundRect, SelectObject, SetBkMode, SetStretchBltMode, SetTextColor, StretchDIBits,
-    BITMAPINFO, CLEARTYPE_QUALITY, DIB_RGB_COLORS, DT_CENTER, DT_RIGHT, DT_RTLREADING,
+    BITMAPINFO, BITMAPINFOHEADER, CLEARTYPE_QUALITY, DIB_RGB_COLORS, DT_CENTER, DT_RIGHT, DT_RTLREADING,
     DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_SEMIBOLD, HALFTONE, PAINTSTRUCT, PS_SOLID, SRCCOPY,
     TRANSPARENT,
 };
@@ -47,6 +48,7 @@ struct ActiveWatch {
     pc_name: String,
     token: String,
     control_enabled: bool,
+    size: (i32, i32),
     on_input: Arc<dyn Fn(InputPayload) + Send + Sync>,
     on_closed: Arc<dyn Fn(String) + Send + Sync>,
 }
@@ -85,6 +87,7 @@ impl StudentViewer {
         student_id: String,
         pc_name: String,
         control_enabled: bool,
+        size: (i32, i32),
         on_input: FI,
         on_closed: FC,
     ) -> Result<String, String>
@@ -102,6 +105,7 @@ impl StudentViewer {
             pc_name,
             token: token.clone(),
             control_enabled,
+            size,
             on_input: Arc::new(on_input),
             on_closed: Arc::new(on_closed),
         });
@@ -109,17 +113,49 @@ impl StudentViewer {
     }
 }
 
-struct BmpFrame {
+/// One picture: BGRA rows, top to bottom.
+struct Frame {
     data: Vec<u8>,
-    pixel_offset: usize,
     width: i32,
     height: i32,
+}
+
+/// Size of the decoded picture for a student's screen: at most `max_height` high, both sides even.
+pub fn frame_size(screen_w: i32, screen_h: i32, max_height: i32) -> (i32, i32) {
+    if !(64..=8192).contains(&screen_w) || !(64..=8192).contains(&screen_h) {
+        return (1280, 720); // not reported
+    }
+    let h = screen_h.min(max_height);
+    let w = (screen_w as f64 * h as f64 / screen_h as f64).round() as i32;
+    (w / 2 * 2, h / 2 * 2)
+}
+
+/// MPEG-TS on stdin, raw BGRA frames of that size on stdout. Our reduced ffmpeg has no picture formats (BMP...).
+fn decoder_command(ffmpeg: &Path, width: i32, height: i32) -> Command {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args([
+        "-hide_banner", "-loglevel", "error",
+        "-flags", "low_delay",
+        "-probesize", "32",
+        "-analyzeduration", "0",
+        "-f", "mpegts", "-i", "pipe:0",
+        "-an",
+        "-vf", &format!("scale={width}:{height}:flags=bicubic,format=bgra"),
+        "-fps_mode", "passthrough",
+        "-f", "rawvideo",
+        "pipe:1",
+    ]);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW);
+    cmd
 }
 
 struct WatchWinState {
     pc_name: String,
     control_enabled: bool,
-    frame: Arc<Mutex<Option<BmpFrame>>>,
+    frame: Arc<Mutex<Option<Frame>>>,
     video_rect: RECT,
     toggle_rect: RECT,
     on_input: Arc<dyn Fn(InputPayload) + Send + Sync>,
@@ -171,33 +207,19 @@ fn handle_view_stream(stream: TcpStream, active: &Arc<Mutex<Option<ActiveWatch>>
                 a.student_id.clone(),
                 a.pc_name.clone(),
                 a.control_enabled,
+                a.size,
                 a.on_input.clone(),
                 a.on_closed.clone(),
             )),
             _ => None,
         }
     };
-    let Some((student_id, pc_name, control_enabled, on_input, on_closed)) = session else {
+    let Some((student_id, pc_name, control_enabled, (width, height), on_input, on_closed)) = session else {
         return;
     };
 
     let ffmpeg = exe_dir().join("ffmpeg.exe");
-    let mut cmd = Command::new(ffmpeg);
-    cmd.args([
-        "-hide_banner", "-loglevel", "error",
-        "-flags", "low_delay",
-        "-probesize", "32768",
-        "-analyzeduration", "0",
-        "-f", "mpegts", "-i", "pipe:0",
-        "-an",
-        "-f", "image2pipe",
-        "-vcodec", "bmp",
-        "pipe:1",
-    ]);
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW);
+    let mut cmd = decoder_command(&ffmpeg, width, height);
 
     let Ok(mut child) = cmd.spawn() else {
         on_closed(student_id);
@@ -209,7 +231,7 @@ fn handle_view_stream(stream: TcpStream, active: &Arc<Mutex<Option<ActiveWatch>>
         return;
     };
 
-    let latest_frame: Arc<Mutex<Option<BmpFrame>>> = Arc::new(Mutex::new(None));
+    let latest_frame: Arc<Mutex<Option<Frame>>> = Arc::new(Mutex::new(None));
     let stop_flag = Arc::new(AtomicBool::new(false));
     let hwnd_slot = Arc::new(Mutex::new(0isize));
 
@@ -227,6 +249,7 @@ fn handle_view_stream(stream: TcpStream, active: &Arc<Mutex<Option<ActiveWatch>>
 
     // Thread pumping TCP mpegts -> ffmpeg stdin
     let mut stream = reader.into_inner();
+    let socket = stream.try_clone().ok();
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let pump_stop = stop_flag.clone();
     let pump_thread = thread::Builder::new()
@@ -249,38 +272,16 @@ fn handle_view_stream(stream: TcpStream, active: &Arc<Mutex<Option<ActiveWatch>>
         .ok();
 
     // Current thread reads decoded BMP frames from ffmpeg stdout
-    let mut hdr = [0u8; 14];
     while !stop_flag.load(Ordering::Relaxed) {
-        if stdout.read_exact(&mut hdr).is_err() {
+        let mut data = vec![0u8; (width * height * 4) as usize];
+        if stdout.read_exact(&mut data).is_err() {
             break;
         }
-        if &hdr[0..2] != b"BM" {
-            break;
-        }
-        let file_size = u32::from_le_bytes([hdr[2], hdr[3], hdr[4], hdr[5]]) as usize;
-        let pixel_offset = u32::from_le_bytes([hdr[10], hdr[11], hdr[12], hdr[13]]) as usize;
-        if file_size < 54 || file_size > 32 * 1024 * 1024 || pixel_offset >= file_size {
-            break;
-        }
-        let mut data = vec![0u8; file_size];
-        data[..14].copy_from_slice(&hdr);
-        if stdout.read_exact(&mut data[14..]).is_err() {
-            break;
-        }
-        let width = i32::from_le_bytes([data[18], data[19], data[20], data[21]]);
-        let height = i32::from_le_bytes([data[22], data[23], data[24], data[25]]).abs();
-        if width > 0 && height > 0 {
-            *latest_frame.lock().unwrap() = Some(BmpFrame {
-                data,
-                pixel_offset,
-                width,
-                height,
-            });
-            let hwnd = *hwnd_slot.lock().unwrap();
-            if hwnd != 0 {
-                unsafe {
-                    PostMessageW(hwnd as HWND, WM_FRAME_READY, 0, 0);
-                }
+        *latest_frame.lock().unwrap() = Some(Frame { data, width, height });
+        let hwnd = *hwnd_slot.lock().unwrap();
+        if hwnd != 0 {
+            unsafe {
+                PostMessageW(hwnd as HWND, WM_FRAME_READY, 0, 0);
             }
         }
     }
@@ -288,6 +289,9 @@ fn handle_view_stream(stream: TcpStream, active: &Arc<Mutex<Option<ActiveWatch>>
     stop_flag.store(true, Ordering::Relaxed);
     let _ = child.kill();
     let _ = child.wait();
+    if let Some(s) = socket {
+        let _ = s.shutdown(std::net::Shutdown::Both); // the pump must not wait for a student that hangs
+    }
     let hwnd = *hwnd_slot.lock().unwrap();
     if hwnd != 0 {
         unsafe {
@@ -306,7 +310,7 @@ fn handle_view_stream(stream: TcpStream, active: &Arc<Mutex<Option<ActiveWatch>>
 fn run_watch_window(
     pc_name: String,
     control_enabled: bool,
-    frame: Arc<Mutex<Option<BmpFrame>>>,
+    frame: Arc<Mutex<Option<Frame>>>,
     on_input: Arc<dyn Fn(InputPayload) + Send + Sync>,
     stop_flag: Arc<AtomicBool>,
     hwnd_slot: Arc<Mutex<isize>>,
@@ -706,8 +710,13 @@ unsafe fn paint_watch_window(hwnd: HWND) {
             };
 
             SetStretchBltMode(mem_dc, HALFTONE as i32);
-            let bmi = f.data.as_ptr().add(14) as *const BITMAPINFO;
-            let bits = f.data.as_ptr().add(f.pixel_offset) as *const std::ffi::c_void;
+            let mut bmi: BITMAPINFO = std::mem::zeroed(); // biCompression 0 = BI_RGB
+            bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            bmi.bmiHeader.biWidth = f.width;
+            bmi.bmiHeader.biHeight = -f.height; // top-down
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            let bits = f.data.as_ptr() as *const std::ffi::c_void;
             StretchDIBits(
                 mem_dc,
                 dst_x,
@@ -719,7 +728,7 @@ unsafe fn paint_watch_window(hwnd: HWND) {
                 f.width,
                 f.height,
                 bits,
-                bmi,
+                &bmi,
                 DIB_RGB_COLORS,
                 SRCCOPY,
             );
@@ -752,4 +761,17 @@ unsafe fn paint_watch_window(hwnd: HWND) {
     DeleteObject(mem_bmp);
     DeleteDC(mem_dc);
     EndPaint(hwnd, &ps);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_size_keeps_the_shape_and_is_even() {
+        assert_eq!(frame_size(1920, 1080, 900), (1600, 900));
+        assert_eq!(frame_size(1366, 768, 900), (1366, 768));
+        assert_eq!(frame_size(1365, 767, 900), (1364, 766));
+        assert_eq!(frame_size(0, 0, 900), (1280, 720));
+    }
 }

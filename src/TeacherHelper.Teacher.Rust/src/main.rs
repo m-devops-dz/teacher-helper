@@ -34,6 +34,9 @@ use ui::{
 };
 use viewer::StudentViewer;
 
+/// Height of the picture when watching a student.
+const WATCH_MAX_HEIGHT: i32 = 900;
+
 struct StudentEntry {
     id: String,
     pc_name: String,
@@ -643,9 +646,12 @@ fn main() {
                         .first()
                         .and_then(|id| g.students.get(id))
                         .filter(|s| s.online)
-                        .and_then(|s| s.sender.clone().map(|tx| (s.id.clone(), s.pc_name.clone(), tx)))
+                        .and_then(|s| {
+                            let size = viewer::frame_size(s.state.screen_width, s.state.screen_height, WATCH_MAX_HEIGHT);
+                            s.sender.clone().map(|tx| (s.id.clone(), s.pc_name.clone(), size, tx))
+                        })
                 };
-                let Some((sid, pc_name, tx)) = target else {
+                let Some((sid, pc_name, size, tx)) = target else {
                     show_error("اختر تلميذاً متصلاً لمراقبة شاشته.");
                     return;
                 };
@@ -655,6 +661,7 @@ fn main() {
                     sid.clone(),
                     pc_name,
                     start_control,
+                    size,
                     move |inp| {
                         let _ = tx_input.send(MsgType::INPUT, Some(&inp));
                     },
@@ -676,7 +683,7 @@ fn main() {
                             port: Ports::VIEW,
                             token,
                             fps: 10,
-                            max_height: 900,
+                            max_height: WATCH_MAX_HEIGHT,
                             bitrate_kbps: 1000,
                             show_notice: true,
                             allow_control: true,
