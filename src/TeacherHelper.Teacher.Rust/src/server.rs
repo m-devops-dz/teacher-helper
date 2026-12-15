@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -25,6 +25,8 @@ struct SendState {
 #[derive(Clone)]
 pub struct StudentSender {
     state: Arc<Mutex<SendState>>,
+    /// Same socket, apart from `state`: closing never waits for a send that is stuck.
+    socket: Arc<TcpStream>,
     pub local_ip: Ipv4Addr,
 }
 
@@ -57,20 +59,21 @@ impl StudentSender {
     }
 
     pub fn close(&self) {
-        if let Ok(st) = self.state.lock() {
-            let _ = st.stream.shutdown(std::net::Shutdown::Both);
-        }
+        let _ = self.socket.shutdown(std::net::Shutdown::Both);
     }
 }
 
 pub enum ServerEvent {
     Connected {
         id: String,
+        /// Number of this connection: a PC that reconnects has two for a while, until the dead one times out.
+        conn: u64,
         hello: HelloPayload,
         sender: StudentSender,
     },
     Disconnected {
         id: String,
+        conn: u64,
     },
     WrongPassword {
         id: String,
@@ -162,12 +165,14 @@ where
     };
 
     let writer = reader.try_clone()?;
+    writer.set_write_timeout(Some(Duration::from_secs(10)))?;
     let sender = StudentSender {
         state: Arc::new(Mutex::new(SendState {
             stream: writer,
             session_key: None,
             send_seq: 0,
         })),
+        socket: Arc::new(reader.try_clone()?),
         local_ip,
     };
 
@@ -211,8 +216,11 @@ where
     sender.send::<()>(MsgType::PING, None)?;
 
     log_info(&format!("Student connected: {} ({}) [{}]", hello.pc_name, hello.user, peer_ip));
+    static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
+    let conn = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
     on_event(ServerEvent::Connected {
         id: student_id.clone(),
+        conn,
         hello,
         sender: sender.clone(),
     });
@@ -317,7 +325,7 @@ where
     };
 
     alive.store(false, Ordering::Relaxed);
-    on_event(ServerEvent::Disconnected { id: student_id });
+    on_event(ServerEvent::Disconnected { id: student_id, conn });
     res
 }
 

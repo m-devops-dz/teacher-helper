@@ -18,7 +18,7 @@ use caster::ScreenCaster;
 use config::{log_info, ClassFile, APP_VERSION};
 use files::FileServer;
 use protocol::{
-    CleanPayload, Defaults, FileOfferPayload, HelpPayload, LockPayload, MsgType, Ports,
+    CleanPayload, FileOfferPayload, HelpPayload, LockPayload, MsgType, Ports,
     PowerPayload, RunPayload, SharePayload, StudentFileAckPayload, StudentFileDonePayload,
     StudentState, ThumbStartPayload, ViewStartPayload,
 };
@@ -47,12 +47,110 @@ struct StudentEntry {
     files_sent_count: usize,
     files_sent_names: Vec<String>,
     sender: Option<StudentSender>,
+    /// The connection `sender` belongs to (see `ServerEvent::Connected`), and its Windows session.
+    conn: u64,
+    session: i32,
+    /// What the teacher asked for this PC: given back when it reconnects or restarts.
+    desired_locked: bool,
+    desired_viewing: bool,
+}
+
+impl StudentEntry {
+    fn new(id: &str, locked: bool, viewing: bool) -> Self {
+        Self {
+            id: id.to_string(),
+            pc_name: String::new(),
+            user: String::new(),
+            ip: String::new(),
+            online: false,
+            wrong_password: false,
+            state: StudentState::default(),
+            activity: String::new(),
+            note: String::new(),
+            files_sent_count: 0,
+            files_sent_names: Vec::new(),
+            sender: None,
+            conn: 0,
+            session: 0,
+            desired_locked: locked,
+            desired_viewing: viewing,
+        }
+    }
+}
+
+/// The share in progress.
+#[derive(Clone)]
+struct ActiveShare {
+    token: String,
+    width: i32,
+    height: i32,
+}
+
+impl ActiveShare {
+    fn payload_for(&self, tx: &StudentSender) -> SharePayload {
+        SharePayload {
+            host: tx.local_ip.to_string(),
+            relay_port: Ports::RELAY,
+            token: self.token.clone(),
+            force_unicast: true,
+            separate_cursor: false,
+            screen_width: self.width,
+            screen_height: self.height,
+        }
+    }
+}
+
+fn lock_payload(text: &str) -> LockPayload {
+    LockPayload {
+        text: text.to_string(),
+        font_size: 64.0,
+        image_hash: None,
+    }
 }
 
 struct Classroom {
     students: BTreeMap<String, StudentEntry>,
     class_file: ClassFile,
-    sharing: bool,
+    share: Option<ActiveShare>,
+    /// The whole class was locked / is shown the screen: also for a PC that shows up for the first time.
+    lock_all: bool,
+    share_all: bool,
+}
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum Reapply {
+    ShareStart,
+    ShareStop,
+    Lock,
+    Unlock,
+}
+
+/// What a PC that has just connected must be told, so it is in the state the teacher wants.
+fn reapply_steps(sharing: bool, want_view: bool, want_lock: bool, state: &StudentState) -> Vec<Reapply> {
+    let mut steps = Vec::new();
+    if sharing && want_view {
+        // Also when it is still viewing: it may hold the token of an older share (with the same one it goes on).
+        steps.push(Reapply::ShareStart);
+    } else if state.viewing {
+        steps.push(Reapply::ShareStop);
+    }
+    if want_lock && !state.locked {
+        steps.push(Reapply::Lock);
+    } else if !want_lock && state.locked {
+        steps.push(Reapply::Unlock);
+    }
+    steps
+}
+
+/// Only the connection in use can take the PC offline, not an older one that times out later.
+fn mark_disconnected(s: &mut StudentEntry, conn: u64) -> bool {
+    if s.conn != conn {
+        return false;
+    }
+    s.online = false;
+    s.sender = None;
+    s.state.viewing = false;
+    true
 }
 
 impl Classroom {
@@ -84,11 +182,7 @@ impl Classroom {
             } else if s.state.help_raised {
                 "يطلب المساعدة!".to_string()
             } else if s.state.viewing {
-                match s.state.transport.as_deref() {
-                    Some("multicast") => "مشاركة (بث جماعي)".to_string(),
-                    Some("unicast") => "مشاركة (أحادي)".to_string(),
-                    _ => "مشاركة الشاشة".to_string(),
-                }
+                "مشاركة الشاشة".to_string()
             } else if s.state.locked {
                 "مقفل".to_string()
             } else {
@@ -127,19 +221,39 @@ impl Classroom {
         };
 
         let status_bar = format!(
-            "متصلون: {online}  |  مقفلون: {locked}  |  مشاركة: {viewing}{files_summary}  |  البث: {}p @{}fps {}k{}  |  كلمة السر: {}",
+            "متصلون: {online}  |  مقفلون: {locked}  |  مشاركة: {viewing}{files_summary}  |  البث: {}p @{}fps {}k  |  كلمة السر: {}",
             self.class_file.share_max_height,
             self.class_file.share_fps,
             self.class_file.share_bitrate_kbps,
-            if self.class_file.share_force_unicast { " (Unicast)" } else { "" },
             self.class_file.class_password
         );
 
         UiSnapshot {
             rows,
-            sharing: self.sharing,
+            sharing: self.share.is_some(),
             status_bar,
         }
+    }
+
+    /// Every PC meant by a selection (none selected = all), offline ones too.
+    fn chosen(&mut self, selected: &[String]) -> impl Iterator<Item = &mut StudentEntry> {
+        let selected = selected.to_vec();
+        self.students
+            .values_mut()
+            .filter(move |s| selected.is_empty() || selected.contains(&s.id))
+    }
+
+    fn set_desired_lock(&mut self, selected: &[String], locked: bool) {
+        if selected.is_empty() {
+            self.lock_all = locked;
+        }
+        self.chosen(selected).for_each(|s| s.desired_locked = locked);
+    }
+
+    fn end_share(&mut self) {
+        self.share = None;
+        self.share_all = false;
+        self.students.values_mut().for_each(|s| s.desired_viewing = false);
     }
 
     fn targets(&self, selected: &[String]) -> Vec<(String, StudentSender)> {
@@ -165,7 +279,9 @@ fn main() {
     let room = Arc::new(Mutex::new(Classroom {
         students: BTreeMap::new(),
         class_file,
-        sharing: false,
+        share: None,
+        lock_all: false,
+        share_all: false,
     }));
 
     let caster = ScreenCaster::new();
@@ -184,24 +300,33 @@ fn main() {
                 update_thumbnail(&id, &jpeg_b64);
                 return;
             }
+            // Sent once the room is unlocked: a slow PC must not hold up the others.
+            let mut after: Vec<Box<dyn FnOnce()>> = Vec::new();
             let snap = {
                 let mut g = room_srv.lock().unwrap();
                 match ev {
-                    ServerEvent::Connected { id, hello, sender } => {
-                        let entry = g.students.entry(id.clone()).or_insert_with(|| StudentEntry {
-                            id: id.clone(),
-                            pc_name: hello.pc_name.clone(),
-                            user: hello.user.clone(),
-                            ip: hello.ip.clone(),
-                            online: true,
-                            wrong_password: false,
-                            state: hello.state.clone(),
-                            activity: String::new(),
-                            note: String::new(),
-                            files_sent_count: 0,
-                            files_sent_names: Vec::new(),
-                            sender: Some(sender.clone()),
-                        });
+                    ServerEvent::Connected { id, conn, hello, sender } => {
+                        let share = g.share.clone();
+                        let lock_text = g.class_file.lock_text.clone();
+                        let (lock_all, share_all) = (g.lock_all, g.share_all);
+                        let entry = g
+                            .students
+                            .entry(id.clone())
+                            .or_insert_with(|| StudentEntry::new(&id, lock_all, share_all));
+                        if let Some(old) = entry.sender.take() {
+                            // The same seat is back: its dead connection goes now, not at its time-out.
+                            if entry.session == hello.session {
+                                old.close();
+                            }
+                        }
+                        let steps = reapply_steps(
+                            share.is_some(),
+                            entry.desired_viewing,
+                            entry.desired_locked,
+                            &hello.state,
+                        );
+                        entry.conn = conn;
+                        entry.session = hello.session;
                         entry.pc_name = hello.pc_name;
                         entry.user = hello.user;
                         entry.ip = hello.ip;
@@ -210,36 +335,38 @@ fn main() {
                         entry.state = hello.state;
                         entry.sender = Some(sender.clone());
                         entry.note = format!("v{}", hello.version);
-                        if is_grid_mode() {
-                            let tp = ThumbStartPayload {
-                                width: 320,
-                                interval_ms: 3000,
-                            };
-                            let _ = sender.send(MsgType::THUMB_START, Some(&tp));
-                        }
+                        after.push(Box::new(move || {
+                            for step in steps {
+                                let _ = match (step, &share) {
+                                    (Reapply::ShareStart, Some(sh)) => {
+                                        sender.send(MsgType::SHARE_START, Some(&sh.payload_for(&sender)))
+                                    }
+                                    (Reapply::ShareStart, None) => Ok(()),
+                                    (Reapply::ShareStop, _) => sender.send::<()>(MsgType::SHARE_STOP, None),
+                                    (Reapply::Lock, _) => sender.send(MsgType::LOCK, Some(&lock_payload(&lock_text))),
+                                    (Reapply::Unlock, _) => sender.send::<()>(MsgType::UNLOCK, None),
+                                };
+                            }
+                            if is_grid_mode() {
+                                let tp = ThumbStartPayload {
+                                    width: 320,
+                                    interval_ms: 3000,
+                                };
+                                let _ = sender.send(MsgType::THUMB_START, Some(&tp));
+                            }
+                        }));
                     }
-                    ServerEvent::Disconnected { id } => {
+                    ServerEvent::Disconnected { id, conn } => {
                         if let Some(s) = g.students.get_mut(&id) {
-                            s.online = false;
-                            s.sender = None;
-                            s.state.viewing = false;
+                            mark_disconnected(s, conn);
                         }
                     }
                     ServerEvent::WrongPassword { id, pc_name, user, ip } => {
-                        let entry = g.students.entry(id.clone()).or_insert_with(|| StudentEntry {
-                            id: id.clone(),
-                            pc_name: pc_name.clone(),
-                            user: user.clone(),
-                            ip: ip.clone(),
-                            online: false,
-                            wrong_password: true,
-                            state: StudentState::default(),
-                            activity: String::new(),
-                            note: String::new(),
-                            files_sent_count: 0,
-                            files_sent_names: Vec::new(),
-                            sender: None,
-                        });
+                        let (lock_all, share_all) = (g.lock_all, g.share_all);
+                        let entry = g
+                            .students
+                            .entry(id.clone())
+                            .or_insert_with(|| StudentEntry::new(&id, lock_all, share_all));
                         entry.pc_name = pc_name;
                         entry.user = user;
                         entry.ip = ip;
@@ -436,6 +563,7 @@ fn main() {
                 g.snapshot()
             };
             post_refresh(snap);
+            after.into_iter().for_each(|send| send());
         });
     }
 
@@ -450,21 +578,21 @@ fn main() {
     let on_action = move |cmd: usize, selected: Vec<String>| {
         match cmd {
             CMD_LOCK => {
-                let (targets, lock_text) = {
-                    let g = room_act.lock().unwrap();
-                    (g.targets(&selected), g.class_file.lock_text.clone())
-                };
-                let payload = LockPayload {
-                    text: lock_text,
-                    font_size: 64.0,
-                    image_hash: None,
+                let (targets, payload) = {
+                    let mut g = room_act.lock().unwrap();
+                    g.set_desired_lock(&selected, true);
+                    (g.targets(&selected), lock_payload(&g.class_file.lock_text))
                 };
                 for (_, tx) in targets {
                     let _ = tx.send(MsgType::LOCK, Some(&payload));
                 }
             }
             CMD_UNLOCK => {
-                let targets = room_act.lock().unwrap().targets(&selected);
+                let targets = {
+                    let mut g = room_act.lock().unwrap();
+                    g.set_desired_lock(&selected, false);
+                    g.targets(&selected)
+                };
                 for (_, tx) in targets {
                     let _ = tx.send::<()>(MsgType::UNLOCK, None);
                 }
@@ -472,49 +600,36 @@ fn main() {
             CMD_SHARE_TOGGLE => {
                 if caster_act.is_running() {
                     caster_act.stop();
-                    let targets = room_act.lock().unwrap().targets(&[]);
-                    for (_, tx) in targets {
-                        let _ = tx.send::<()>(MsgType::SHARE_STOP, None);
-                    }
-                    let snap = {
-                        let mut g = room_act.lock().unwrap();
-                        g.sharing = false;
-                        g.snapshot()
-                    };
-                    post_refresh(snap);
+                    announce_share_end(&room_act);
                 } else {
-                    let (fps, max_h, br, force_uni) = {
+                    let (fps, max_h, br) = {
                         let g = room_act.lock().unwrap();
                         (
                             g.class_file.share_fps,
                             g.class_file.share_max_height,
                             g.class_file.share_bitrate_kbps,
-                            g.class_file.share_force_unicast,
                         )
                     };
-                    match caster_act.start(fps, max_h, br) {
-                        Ok((token, sw, sh)) => {
-                            let targets = room_act.lock().unwrap().targets(&selected);
-                            for (_, tx) in targets {
-                                let payload = SharePayload {
-                                    host: tx.local_ip.to_string(),
-                                    relay_port: Ports::RELAY,
-                                    multicast_group: Defaults::MULTICAST_GROUP.to_string(),
-                                    multicast_port: Ports::MULTICAST,
-                                    token: token.clone(),
-                                    force_unicast: force_uni,
-                                    separate_cursor: false,
-                                    screen_width: sw,
-                                    screen_height: sh,
-                                };
-                                let _ = tx.send(MsgType::SHARE_START, Some(&payload));
-                            }
-                            let snap = {
+                    let room_failed = room_act.clone();
+                    let on_failed = move || {
+                        announce_share_end(&room_failed);
+                        show_tray_balloon("توقفت مشاركة الشاشة", "تعذر التقاط الشاشة (ffmpeg). أعد بدء المشاركة.");
+                    };
+                    match caster_act.start(fps, max_h, br, on_failed) {
+                        Ok((token, width, height)) => {
+                            let share = ActiveShare { token, width, height };
+                            let (targets, snap) = {
                                 let mut g = room_act.lock().unwrap();
-                                g.sharing = true;
-                                g.snapshot()
+                                g.end_share();
+                                g.share = Some(share.clone());
+                                g.share_all = selected.is_empty();
+                                g.chosen(&selected).for_each(|s| s.desired_viewing = true);
+                                (g.targets(&selected), g.snapshot())
                             };
                             post_refresh(snap);
+                            for (_, tx) in targets {
+                                let _ = tx.send(MsgType::SHARE_START, Some(&share.payload_for(&tx)));
+                            }
                         }
                         Err(e) => show_error(&e),
                     }
@@ -576,9 +691,16 @@ fn main() {
                 if paths.is_empty() {
                     return;
                 }
-                match files_act.create_offer(&paths) {
+                // In the background: the checksum of a big file takes a while.
+                let files_bg = files_act.clone();
+                let room_bg = room_act.clone();
+                let total: u64 = paths.iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
+                if total > 100 * 1024 * 1024 {
+                    show_tray_balloon("إرسال ملفات", "جارٍ تجهيز الملفات... يبدأ الإرسال تلقائياً.");
+                }
+                std::thread::spawn(move || match files_bg.create_offer(&paths) {
                     Ok((id, token, files)) => {
-                        let targets = room_act.lock().unwrap().targets(&selected);
+                        let targets = room_bg.lock().unwrap().targets(&selected);
                         for (_, tx) in targets {
                             let offer = FileOfferPayload {
                                 id: id.clone(),
@@ -594,7 +716,7 @@ fn main() {
                         }
                     }
                     Err(e) => show_error(&format!("تعذر تجهيز الملفات: {e}")),
-                }
+                });
             }
             CMD_RUN => {
                 let Some(input) = prompt_text(
@@ -608,11 +730,7 @@ fn main() {
                 if target.is_empty() {
                     return;
                 }
-                let kind = if target.starts_with("http://") || target.starts_with("https://") {
-                    "url"
-                } else {
-                    "program"
-                };
+                let kind = run_kind(target);
                 let payload = RunPayload {
                     kind: kind.to_string(),
                     target: target.to_string(),
@@ -641,7 +759,7 @@ fn main() {
                 if !confirm_box("هل تريد إيقاف تشغيل الحواسيب المحددة (أو الكل)؟") {
                     return;
                 }
-                let targets = room_act.lock().unwrap().targets(&selected);
+                let targets = power_targets(&room_act, &selected);
                 let payload = PowerPayload {
                     action: "shutdown".to_string(),
                 };
@@ -653,7 +771,7 @@ fn main() {
                 if !confirm_box("هل تريد إعادة تشغيل الحواسيب المحددة (أو الكل)؟") {
                     return;
                 }
-                let targets = room_act.lock().unwrap().targets(&selected);
+                let targets = power_targets(&room_act, &selected);
                 let payload = PowerPayload {
                     action: "restart".to_string(),
                 };
@@ -746,7 +864,6 @@ fn main() {
                         fps: g.class_file.share_fps,
                         max_height: g.class_file.share_max_height,
                         bitrate_kbps: g.class_file.share_bitrate_kbps,
-                        force_unicast: g.class_file.share_force_unicast,
                     }
                 };
                 let Some(next) = prompt_share_settings(cur) else {
@@ -757,7 +874,6 @@ fn main() {
                     g.class_file.share_fps = next.fps;
                     g.class_file.share_max_height = next.max_height;
                     g.class_file.share_bitrate_kbps = next.bitrate_kbps;
-                    g.class_file.share_force_unicast = next.force_unicast;
                     if let Err(e) = g.class_file.save() {
                         show_error(&format!("تعذر حفظ إعدادات البث: {e}"));
                     }
@@ -872,6 +988,39 @@ fn main() {
     run_teacher_ui(initial_snap, on_action, on_close);
 }
 
+/// The PCs to switch off or restart. On purpose: the lock and the share are not given back when they return.
+fn power_targets(room: &Mutex<Classroom>, selected: &[String]) -> Vec<(String, StudentSender)> {
+    let mut g = room.lock().unwrap();
+    g.chosen(selected).for_each(|s| {
+        s.desired_locked = false;
+        s.desired_viewing = false;
+    });
+    g.targets(selected)
+}
+
+/// The share is over (stopped by the teacher, or the capture failed for good): tells every PC and the window.
+fn announce_share_end(room: &Mutex<Classroom>) {
+    let (targets, snap) = {
+        let mut g = room.lock().unwrap();
+        g.end_share();
+        (g.targets(&[]), g.snapshot())
+    };
+    post_refresh(snap);
+    for (_, tx) in targets {
+        let _ = tx.send::<()>(MsgType::SHARE_STOP, None);
+    }
+}
+
+/// `RunKind` of what the teacher typed (the student programs know "website", "program", "folder" and "command").
+fn run_kind(target: &str) -> &'static str {
+    let t = target.to_ascii_lowercase();
+    if ["http://", "https://", "www."].iter().any(|p| t.starts_with(p)) {
+        "website"
+    } else {
+        "program"
+    }
+}
+
 fn today_folder_name() -> String {
     #[repr(C)]
     struct SystemTime {
@@ -928,5 +1077,59 @@ fn acquire_single_instance() -> bool {
             PostMessageW(existing, WM_SHOW_MAIN, 0, 0);
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(locked: bool, viewing: bool) -> StudentState {
+        StudentState { locked, viewing, ..Default::default() }
+    }
+
+    #[test]
+    fn links_are_sent_as_website() {
+        assert_eq!(run_kind("https://example.com"), "website");
+        assert_eq!(run_kind("HTTP://192.168.1.10/tp"), "website");
+        assert_eq!(run_kind("www.example.com"), "website");
+        assert_eq!(run_kind("notepad.exe"), "program");
+    }
+
+    #[test]
+    fn the_old_connection_timing_out_keeps_the_pc_online() {
+        let mut s = StudentEntry::new("pc", false, false);
+        s.online = true;
+        s.conn = 2; // reconnected
+        assert!(!mark_disconnected(&mut s, 1));
+        assert!(s.online);
+        assert!(mark_disconnected(&mut s, 2));
+        assert!(!s.online);
+    }
+
+    #[test]
+    fn a_pc_that_comes_back_gets_the_share_and_the_lock() {
+        use Reapply::*;
+        assert_eq!(reapply_steps(true, true, true, &state(false, false)), [ShareStart, Lock]);
+        assert_eq!(reapply_steps(false, false, false, &state(true, true)), [ShareStop, Unlock]);
+        assert_eq!(reapply_steps(true, false, true, &state(true, false)), []);
+    }
+
+    #[test]
+    fn lock_all_also_covers_new_pcs_but_a_selection_does_not() {
+        let mut room = Classroom {
+            students: BTreeMap::new(),
+            class_file: ClassFile::default(),
+            share: None,
+            lock_all: false,
+            share_all: false,
+        };
+        for id in ["a", "b"] {
+            room.students.insert(id.into(), StudentEntry::new(id, false, false));
+        }
+        room.set_desired_lock(&["a".to_string()], true);
+        assert!(room.students["a"].desired_locked && !room.students["b"].desired_locked && !room.lock_all);
+        room.set_desired_lock(&[], true);
+        assert!(room.students["b"].desired_locked && room.lock_all);
     }
 }

@@ -7,13 +7,11 @@ impl Ports {
     pub const RELAY: u16 = 47702;
     pub const FILES: u16 = 47703;
     pub const VIEW: u16 = 47704;
-    pub const MULTICAST: u16 = 47710;
 }
 
 pub struct Defaults;
 impl Defaults {
     pub const CLASS_PASSWORD: &'static str = "tp";
-    pub const MULTICAST_GROUP: &'static str = "239.255.47.1";
 }
 
 pub struct MsgType;
@@ -136,9 +134,8 @@ pub struct LockPayload {
 pub struct SharePayload {
     pub host: String,
     pub relay_port: u16,
-    pub multicast_group: String,
-    pub multicast_port: u16,
     pub token: String,
+    /// Always true: this teacher sends the video over TCP only.
     pub force_unicast: bool,
     pub separate_cursor: bool,
     pub screen_width: i32,

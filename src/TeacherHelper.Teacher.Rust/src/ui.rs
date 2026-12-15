@@ -43,7 +43,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetClientRect, GetCursorPos, GetMessageW, GetParent, GetSystemMetrics,
     GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW, LoadCursorW, LoadIconW, MessageBoxW,
     MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow,
-    ShowWindow, TrackPopupMenu, TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
+    ShowWindow, TrackPopupMenu, TranslateMessage,
     CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW,
     ES_AUTOHSCROLL, IDCANCEL, IDC_ARROW, IDC_HAND, IDI_APPLICATION, IDOK, IDYES, MB_ICONERROR,
     MB_ICONWARNING, MB_OK, MB_RIGHT, MB_RTLREADING, MB_YESNO, MF_CHECKED, MF_SEPARATOR,
@@ -2352,7 +2352,6 @@ pub struct ShareQualitySettings {
     pub fps: i32,
     pub max_height: i32,
     pub bitrate_kbps: i32,
-    pub force_unicast: bool,
 }
 
 struct ShareDlgState {
@@ -2361,7 +2360,6 @@ struct ShareDlgState {
     cb_res: HWND,
     cb_fps: HWND,
     cb_br: HWND,
-    chk_uni: HWND,
     bg_brush: HBRUSH,
     result: ShareQualitySettings,
 }
@@ -2419,7 +2417,7 @@ unsafe fn run_share_settings_dialog(cur: ShareQualitySettings) -> Option<ShareQu
     RegisterClassW(&wc);
 
     let dw = 420;
-    let dh = 310;
+    let dh = 266;
     let sx = GetSystemMetrics(SM_CXSCREEN);
     let sy = GetSystemMetrics(SM_CYSCREEN);
     let dlg = CreateWindowExW(
@@ -2492,23 +2490,6 @@ unsafe fn run_share_settings_dialog(cur: ShareQualitySettings) -> Option<ShareQu
     let cb_br = make_cb(112, 103);
     populate_combo(cb_br, BR_LABELS, BR_VALS, cur.bitrate_kbps);
 
-    let chk_uni = CreateWindowExW(
-        0,
-        to_wide("BUTTON").as_ptr(),
-        to_wide("إجبار البث الأحادي (Unicast TCP) بدل الجماعي").as_ptr(),
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_AUTOCHECKBOX as u32),
-        20,
-        160,
-        362,
-        26,
-        dlg,
-        104,
-        hinst,
-        std::ptr::null(),
-    );
-    apply_font(chk_uni, font);
-    SendMessageW(chk_uni, BM_SETCHECK, if cur.force_unicast { 1 } else { 0 }, 0);
-
     create_flat_btn(
         dlg,
         hinst,
@@ -2518,7 +2499,7 @@ unsafe fn run_share_settings_dialog(cur: ShareQualitySettings) -> Option<ShareQu
         COL_WHITE,
         font_bold,
         20,
-        214,
+        170,
         104,
         34,
     );
@@ -2531,7 +2512,7 @@ unsafe fn run_share_settings_dialog(cur: ShareQualitySettings) -> Option<ShareQu
         COL_WHITE,
         font,
         134,
-        214,
+        170,
         104,
         34,
     );
@@ -2542,7 +2523,6 @@ unsafe fn run_share_settings_dialog(cur: ShareQualitySettings) -> Option<ShareQu
         cb_res,
         cb_fps,
         cb_br,
-        chk_uni,
         bg_brush,
         result: cur,
     });
@@ -2624,12 +2604,10 @@ unsafe extern "system" fn share_dlg_proc(
                     let i_res = SendMessageW(st.cb_res, CB_GETCURSEL, 0, 0) as usize;
                     let i_fps = SendMessageW(st.cb_fps, CB_GETCURSEL, 0, 0) as usize;
                     let i_br = SendMessageW(st.cb_br, CB_GETCURSEL, 0, 0) as usize;
-                    let uni = SendMessageW(st.chk_uni, BM_GETCHECK, 0, 0) != 0;
                     st.result = ShareQualitySettings {
                         max_height: *RES_VALS.get(i_res).unwrap_or(&1080),
                         fps: *FPS_VALS.get(i_fps).unwrap_or(&15),
                         bitrate_kbps: *BR_VALS.get(i_br).unwrap_or(&2500),
-                        force_unicast: uni,
                     };
                     st.accepted = true;
                     st.done = true;

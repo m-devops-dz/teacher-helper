@@ -107,7 +107,7 @@ fn main() {
 
     let state_for_share = state.clone();
     let share = ScreenShare::new(student_cfg.clone(), move |viewing, transport| {
-        // Send updated viewing/transport state to teacher immediately (e.g. multicast -> unicast)
+        // Send updated viewing/transport state to teacher immediately (the video has started to arrive)
         let (tx, snap) = {
             let g = state_for_share.lock().unwrap();
             (g.sender.clone(), snapshot_state(&g, viewing, transport))
@@ -434,7 +434,21 @@ fn handle_command<F>(
                 let separate_cursor = p.separate_cursor;
                 let tw = p.screen_width;
                 let th = p.screen_height;
-                if share.start(p, teacher_ip) {
+                let is_rdp = p.rdp_invitation.as_deref().map_or(false, |s| !s.is_empty());
+                let started = if is_rdp {
+                    share.stop(); // an earlier share, if any
+                    Err("النسخة الخفيفة لا تدعم عرض الشاشة عبر RDP: اختر طريقة الفيديو".to_string())
+                } else {
+                    share.start(p, teacher_ip)
+                };
+                if let Err(e) = started {
+                    // No picture: the student must not stay with a blocked mouse and keyboard.
+                    post_ui(UiCommand::ShareCursorEnd);
+                    post_ui(UiCommand::SetViewing { viewing: false });
+                    let still_locked = state.lock().unwrap().locked;
+                    post_ui(UiCommand::SetInputBlock { active: still_locked });
+                    reply(&tx, MsgType::SHARE_START, false, Some(&e));
+                } else {
                     post_ui(UiCommand::SetViewing { viewing: true });
                     post_ui(UiCommand::SetInputBlock { active: true });
                     if separate_cursor {
@@ -445,8 +459,6 @@ fn handle_command<F>(
                     } else {
                         post_ui(UiCommand::ShareCursorEnd);
                     }
-                } else {
-                    reply(&tx, MsgType::SHARE_START, false, Some("ffplay.exe غير موجود"));
                 }
                 send_status = true;
             }
@@ -572,6 +584,10 @@ fn handle_command<F>(
                 post_ui(UiCommand::SetHelp { raised: p.raised });
                 send_status = true;
             }
+        }
+        other if MsgType::is_full_version_only(other) => {
+            log_info(&format!("Refused '{other}': full student program only"));
+            reply(&tx, other, false, Some("النسخة الخفيفة من برنامج التلميذ لا تدعم هذه الميزة"));
         }
         other => {
             log_info(&format!("Ignoring unsupported command in minimal Rust agent: {other}"));

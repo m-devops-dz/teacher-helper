@@ -49,8 +49,6 @@ pub struct ClassFile {
     pub share_max_height: i32,
     #[serde(default = "default_share_bitrate_kbps")]
     pub share_bitrate_kbps: i32,
-    #[serde(default)]
-    pub share_force_unicast: bool,
     #[serde(default = "default_allow_student_files")]
     pub allow_student_files: bool,
     #[serde(default)]
@@ -96,7 +94,6 @@ impl Default for ClassFile {
             share_fps: default_share_fps(),
             share_max_height: default_share_max_height(),
             share_bitrate_kbps: default_share_bitrate_kbps(),
-            share_force_unicast: false,
             allow_student_files: default_allow_student_files(),
             student_files_folder: String::new(),
             student_files_max_mb: default_student_files_max_mb(),

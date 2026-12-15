@@ -7,13 +7,11 @@ impl Ports {
     pub const RELAY: u16 = 47702;
     pub const FILES: u16 = 47703;
     pub const VIEW: u16 = 47704;
-    pub const MULTICAST: u16 = 47710;
 }
 
 pub struct Defaults;
 impl Defaults {
     pub const CLASS_PASSWORD: &'static str = "tp";
-    pub const MULTICAST_GROUP: &'static str = "239.255.47.1";
 }
 
 pub struct MsgType;
@@ -47,6 +45,14 @@ impl MsgType {
     pub const STUDENT_FILE_ACK: &'static str = "studentFileAck";
     pub const STUDENT_FILE_DONE: &'static str = "studentFileDone";
 
+    // Teacher -> student, features of the full student program only (refused, see `is_full_version_only`)
+    pub const UPGRADE: &'static str = "upgrade";
+    pub const ADMIN_RUN: &'static str = "adminRun";
+    pub const QUIZ_START: &'static str = "quizStart";
+    pub const REGISTER_START: &'static str = "registerStart";
+    pub const TODO_START: &'static str = "todoStart";
+    pub const RESULTS_START: &'static str = "resultsStart";
+
     // Student -> teacher
     pub const STATUS: &'static str = "status";
     pub const RESULT: &'static str = "result";
@@ -56,9 +62,23 @@ impl MsgType {
     pub const ACTIVITY: &'static str = "activity";
 }
 
+impl MsgType {
+    /// Asked for by the teacher and impossible here: worth an answer, unlike the settings sent at every connection.
+    pub fn is_full_version_only(t: &str) -> bool {
+        matches!(
+            t,
+            Self::UPGRADE
+                | Self::ADMIN_RUN
+                | Self::QUIZ_START
+                | Self::REGISTER_START
+                | Self::TODO_START
+                | Self::RESULTS_START
+        )
+    }
+}
+
 pub struct Transport;
 impl Transport {
-    pub const MULTICAST: &'static str = "multicast";
     pub const UNICAST: &'static str = "unicast";
 }
 
@@ -158,30 +178,21 @@ pub struct SharePayload {
     pub host: String,
     #[serde(default = "default_relay_port")]
     pub relay_port: u16,
-    #[serde(default = "default_mcast_group")]
-    pub multicast_group: String,
-    #[serde(default = "default_mcast_port")]
-    pub multicast_port: u16,
     #[serde(default)]
     pub token: String,
-    #[serde(default)]
-    pub force_unicast: bool,
     #[serde(default)]
     pub separate_cursor: bool,
     #[serde(default)]
     pub screen_width: i32,
     #[serde(default)]
     pub screen_height: i32,
+    /// Set when the full teacher program shares through RDP, which this agent cannot show.
+    #[serde(default)]
+    pub rdp_invitation: Option<String>,
 }
 
 fn default_relay_port() -> u16 {
     Ports::RELAY
-}
-fn default_mcast_group() -> String {
-    Defaults::MULTICAST_GROUP.to_string()
-}
-fn default_mcast_port() -> u16 {
-    Ports::MULTICAST
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
