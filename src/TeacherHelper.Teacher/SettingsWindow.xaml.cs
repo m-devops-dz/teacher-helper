@@ -8,14 +8,15 @@ namespace TeacherHelper.Teacher;
 
 public partial class SettingsWindow : Window
 {
-    const int MaxImageWidth = 1920;
-
     readonly TeacherController _ctl;
     readonly TeacherSettings _s;
-    string? _newImagePath, _previousPassword;
-    bool _removeImage;
+    string? _previousPassword;
 
-    public SettingsWindow(TeacherController controller)
+    /// <summary>The background picked in this window (null: unchanged), or the file of a new picture.</summary>
+    string? _newBackground, _newImagePath;
+
+    /// <param name="page">Section to open ("PageLock"...); null: the last one.</param>
+    public SettingsWindow(TeacherController controller, string? page = null)
     {
         InitializeComponent();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 20); // 1366×768 screens
@@ -25,9 +26,10 @@ public partial class SettingsWindow : Window
         LockText.Text = _s.LockText;
         L.FollowText(LockText); // the teacher's own words: their direction
         LockFontSize.Value = _s.LockFontSize;
-        LockText.TextChanged += (_, _) => PreviewText.Text = LockText.Text;
-        PreviewText.Text = _s.LockText;
-        ShowPreview(File.Exists(TeacherSettings.LockImagePath) ? TeacherSettings.LockImagePath : null);
+        LockText.TextChanged += (_, _) => Preview.Text = LockText.Text;
+        Preview.Text = _s.LockText;
+        Preview.TextSize = _s.LockFontSize;
+        ShowBackgrounds(LockBackgrounds.Current());
 
         Quality.ItemsSource = TeacherSettings.Presets;
         Quality.SelectedItem = _s.Preset;
@@ -56,8 +58,7 @@ public partial class SettingsWindow : Window
         DisableTaskManager.IsChecked = _s.DisableTaskManager;
         HideNetworkIcon.IsChecked = _s.HideNetworkIcon;
         KeepAwake.IsChecked = _s.KeepAwake;
-        KeyboardsFrArOnly.IsChecked = _s.KeyboardsFrArOnly;
-        KeyboardsAddFrAr.IsChecked = _s.KeyboardsAddFrAr;
+        KeyboardsButton.Content = KeyboardsDialog.ButtonText(_s);
         ShowViewNotice.IsChecked = _s.ShowViewNotice;
         WakeOnStart.IsChecked = _s.WakeOnStart;
         IdleMinutes.ItemsSource = TeacherSettings.IdleChoices;
@@ -86,6 +87,8 @@ public partial class SettingsWindow : Window
         AddonWake.IsChecked = _s.AddonWake;
         Addon_Changed(this, new RoutedEventArgs());
 
+        if (page is not null)
+            _lastSection = Sections.Items.Cast<System.Windows.Controls.ListBoxItem>().ToList().FindIndex(i => (string)i.Tag == page);
         Sections.SelectedIndex = Math.Max(0, Math.Min(Sections.Items.Count - 1, _lastSection));
     }
 
@@ -195,6 +198,7 @@ public partial class SettingsWindow : Window
     void LockFontSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (FontSizeLabel is not null) FontSizeLabel.Text = ((int)e.NewValue).ToString();
+        if (Preview is not null) Preview.TextSize = e.NewValue;
     }
 
     void CustomBitrate_Changed(object sender, RoutedEventArgs e) => UpdateBitrateUi();
@@ -216,19 +220,67 @@ public partial class SettingsWindow : Window
     {
         var dlg = new OpenFileDialog { Filter = L.T("صور|*.jpg;*.jpeg;*.png;*.bmp") };
         if (dlg.ShowDialog(this) != true) return;
+        if (LockBackgrounds.Load(dlg.FileName, 640) is null)
+        {
+            Dialogs.Warn(L.T("الصورة غير صالحة"));
+            return;
+        }
         _newImagePath = dlg.FileName;
-        _removeImage = false;
-        ShowPreview(_newImagePath);
+        _newBackground = LockBackgrounds.Mine;
+        ShowBackgrounds(LockBackgrounds.Mine);
     }
 
-    void RemoveImage_Click(object sender, RoutedEventArgs e)
+    /// <summary>The pictures to choose from, the chosen one framed, and the preview.</summary>
+    void ShowBackgrounds(string chosen)
     {
-        _newImagePath = null;
-        _removeImage = true;
-        ShowPreview(null);
+        Backgrounds.Children.Clear();
+        var choices = LockBackgrounds.Choices();
+        if (!choices.Contains(chosen)) choices.Add(chosen);
+        foreach (var id in choices)
+        {
+            var picture = id == LockBackgrounds.Mine && _newImagePath is not null ? LockBackgrounds.Load(_newImagePath, 224) : LockBackgrounds.Picture(id, 224);
+            var tile = new System.Windows.Controls.Button
+            {
+                Width = 112, Height = 63, Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand,
+                BorderThickness = new Thickness(id == chosen ? 3 : 1),
+                BorderBrush = id == chosen ? System.Windows.Media.Brushes.DarkOrange : System.Windows.Media.Brushes.Gray,
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x15, 0x56, 0x92)),
+                ToolTip = LockBackgrounds.Name(id),
+                Content = picture is null
+                    ? new System.Windows.Controls.TextBlock { Text = L.T("بدون صورة"), Foreground = System.Windows.Media.Brushes.White }
+                    : new System.Windows.Controls.Image { Source = picture, Stretch = System.Windows.Media.Stretch.UniformToFill },
+            };
+            tile.Click += (_, _) =>
+            {
+                _newBackground = id;
+                ShowBackgrounds(id);
+            };
+            Backgrounds.Children.Add(tile);
+        }
+        Preview.Picture = chosen == LockBackgrounds.Mine && _newImagePath is not null
+            ? LockBackgrounds.Load(_newImagePath, 640) : LockBackgrounds.Picture(chosen, 640);
     }
 
-    void ShowPreview(string? path) => ImagePreview.Source = path is null ? null : Load(path, 512);
+    void LockSuggestions_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new System.Windows.Controls.ContextMenu { FlowDirection = L.Flow, PlacementTarget = (UIElement)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var text in TeacherSettings.LockSuggestions.Concat(_s.RecentLockTexts).Distinct())
+        {
+            var item = new System.Windows.Controls.MenuItem { Header = new System.Windows.Controls.TextBlock { Text = text, FlowDirection = L.FlowOf(text) } };
+            item.Click += (_, _) => LockText.Text = text;
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    void Keyboards_Click(object sender, RoutedEventArgs e)
+    {
+        // Ticked in this window but not saved yet: choosing the keyboards turns the add-on on.
+        bool was = _s.AddonKeyboards;
+        _s.AddonKeyboards = true;
+        if (!KeyboardsDialog.Open(this, _ctl)) _s.AddonKeyboards = was;
+        KeyboardsButton.Content = KeyboardsDialog.ButtonText(_s);
+    }
 
     void Save_Click(object sender, RoutedEventArgs e)
     {
@@ -239,8 +291,11 @@ public partial class SettingsWindow : Window
         bool needsRestart = password != (_s.ClassPassword ?? "") || TeacherName.Text.Trim() != _s.TeacherName;
         bool languageChanged = false;
 
+        var oldText = _s.LockText;
+        double oldSize = _s.LockFontSize;
         _s.LockText = string.IsNullOrWhiteSpace(LockText.Text) ? L.T("تابع مع الأستاذ") : LockText.Text.Trim();
         _s.LockFontSize = LockFontSize.Value;
+        bool lockChanged = oldText != _s.LockText || oldSize != _s.LockFontSize;
         _s.StreamQuality = (Quality.SelectedItem as StreamPreset)?.Key ?? "medium";
         _s.Fps = Fps.SelectedItem as int?;
         _s.BitrateKbps = CustomBitrate.IsChecked == true ? (int)BitrateKbps.Value : null;
@@ -259,16 +314,12 @@ public partial class SettingsWindow : Window
             || _s.DisableTaskManager != (DisableTaskManager.IsChecked == true)
             || _s.HideNetworkIcon != (HideNetworkIcon.IsChecked == true)
             || _s.KeepAwake != (KeepAwake.IsChecked == true)
-            || _s.KeyboardsFrArOnly != (KeyboardsFrArOnly.IsChecked == true)
-            || _s.KeyboardsAddFrAr != (KeyboardsAddFrAr.IsChecked == true)
             || _s.AddonKeyboards != (AddonKeyboards.IsChecked == true)
             || _s.AddonResolution != (AddonResolution.IsChecked == true);
         _s.BlockCtrlAltDel = BlockCtrlAltDel.IsChecked == true;
         _s.DisableTaskManager = DisableTaskManager.IsChecked == true;
         _s.HideNetworkIcon = HideNetworkIcon.IsChecked == true;
         _s.KeepAwake = KeepAwake.IsChecked == true;
-        _s.KeyboardsFrArOnly = KeyboardsFrArOnly.IsChecked == true;
-        _s.KeyboardsAddFrAr = KeyboardsAddFrAr.IsChecked == true;
         _s.AddonKeyboards = AddonKeyboards.IsChecked == true;
         _s.AddonDeepFreeze = AddonDeepFreeze.IsChecked == true;
         _s.AddonFreez = AddonFreez.IsChecked == true;
@@ -292,9 +343,11 @@ public partial class SettingsWindow : Window
 
         try
         {
-            if (_newImagePath is not null) SaveLockImage(_newImagePath);
-            else if (_removeImage && File.Exists(TeacherSettings.LockImagePath)) File.Delete(TeacherSettings.LockImagePath);
-            _ctl.LoadLockImage();
+            // The new picture is kept even if a shipped one was picked after it.
+            if (_newImagePath is not null) LockBackgrounds.UseFile(_newImagePath);
+            if (_newBackground is not null && !(_newBackground == LockBackgrounds.Mine && _newImagePath is not null)) LockBackgrounds.Use(_newBackground);
+            if (_newBackground is not null) _ctl.LoadLockImage();
+            if (_newBackground is not null || lockChanged) _ctl.RefreshLocks();
         }
         catch (Exception ex)
         {
@@ -325,36 +378,4 @@ public partial class SettingsWindow : Window
     static List<string> Lines(string text) =>
         text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).Where(s => s.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-
-    /// <summary>Re-encodes the picture as a ≤1920px JPEG so it travels quickly to 15 PCs over Wi-Fi.</summary>
-    static void SaveLockImage(string source)
-    {
-        var img = Load(source, MaxImageWidth) ?? throw new InvalidDataException(L.T("الصورة غير صالحة"));
-        var encoder = new JpegBitmapEncoder { QualityLevel = 85 };
-        encoder.Frames.Add(BitmapFrame.Create(img));
-        Directory.CreateDirectory(Path.GetDirectoryName(TeacherSettings.LockImagePath)!);
-        using var fs = File.Create(TeacherSettings.LockImagePath);
-        encoder.Save(fs);
-    }
-
-    static BitmapImage? Load(string path, int maxWidth)
-    {
-        try
-        {
-            var probe = BitmapFrame.Create(new Uri(path), BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-            var img = new BitmapImage();
-            img.BeginInit();
-            img.CacheOption = BitmapCacheOption.OnLoad;
-            img.UriSource = new Uri(path);
-            if (probe.PixelWidth > maxWidth) img.DecodePixelWidth = maxWidth;
-            img.EndInit();
-            img.Freeze();
-            return img;
-        }
-        catch (Exception ex)
-        {
-            Log.Error($"Image {path} could not be loaded", ex);
-            return null;
-        }
-    }
 }

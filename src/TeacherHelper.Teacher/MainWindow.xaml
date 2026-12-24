@@ -443,7 +443,11 @@
                     </StackPanel>
                     <!-- Wraps to a second row on small screens (1024 px projectors) instead of hiding buttons -->
                     <WrapPanel>
-                        <local:ToolButton Content="{sh:T 'قفل'}" Icon="{StaticResource IconLock}" Click="Lock_Click" ToolTip="{sh:T 'قفل شاشات المحدد (أو الكل)'}" />
+                        <local:ToolButton Content="{sh:T 'قفل'}" Icon="{StaticResource IconLock}" Click="Lock_Click" ToolTip="{sh:T 'قفل شاشات المحدد (أو الكل). زر الفأرة الأيمن: رسائل أخرى وصور خلفية'}">
+                            <local:ToolButton.ContextMenu>
+                                <ContextMenu FlowDirection="{x:Static sh:L.Flow}" Opened="LockMenu_Opened" />
+                            </local:ToolButton.ContextMenu>
+                        </local:ToolButton>
                         <local:ToolButton Content="{sh:T 'فتح القفل'}" Icon="{StaticResource IconUnlock}" Click="Unlock_Click" />
                         <Rectangle Width="1" Height="56" Fill="#DDDDDD" Margin="8,4" />
                         <local:ToolButton x:Name="ShareButton" Content="{sh:T 'عرض شاشتي'}" Icon="{StaticResource IconMonitor}" GlyphBrush="#E8743B"

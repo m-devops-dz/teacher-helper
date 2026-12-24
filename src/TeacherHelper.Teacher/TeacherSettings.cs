@@ -73,7 +73,11 @@ public sealed class TeacherSettings
         "winword", "excel", "powerpnt", "msaccess", "mspub", "onenote", "notepad", "wordpad", "write", "mspaint",
         "chrome", "msedge", "firefox", "opera", "brave", "iexplore", "AcroRd32", "Acrobat", "vlc", "wmplayer",
         "CalculatorApp", "Calculator", "calc", "Scratch 3", "Scratch Desktop", "soffice.bin",
+        "algobox", "larp", "algodz",
     };
+
+    /// <summary>Added to the default list in 1.3.80: also put once into the lists saved before.</summary>
+    static readonly string[] AlwaysCloseSince1380 = { "algobox", "larp", "algodz" };
 
     public string? ClassPassword { get; set; }
 
@@ -86,6 +90,17 @@ public sealed class TeacherSettings
 
     public string LockText { get; set; } = L.T("تابع مع الأستاذ");
     public double LockFontSize { get; set; } = 64;
+
+    /// <summary>Ready-made lock texts: right-click on "Lock", and Settings > Lock.</summary>
+    public static string[] LockSuggestions => new[]
+    {
+        L.T("تابع مع الأستاذ"), L.T("اكتب الدرس"), L.T("انتبه إلى الشرح"), L.T("انظر إلى السبورة"), L.T("افتح الكراس"),
+        L.T("الهدوء من فضلكم"), L.T("ارفع يدك للإجابة"), L.T("استراحة قصيرة"), L.T("انتهت الحصة، رتّب مكانك"),
+    };
+
+    /// <summary>The teacher's own lock texts typed from the "Lock" menu, newest first.</summary>
+    public List<string> RecentLockTexts { get; set; } = new();
+    public const int MaxRecentLockTexts = 5;
 
     public string StreamQuality { get; set; } = "medium";
 
@@ -134,6 +149,7 @@ public sealed class TeacherSettings
     public string? Capture { get; set; }
 
     public List<string> AlwaysClose { get; set; } = new(DefaultAlwaysClose);
+    public bool AlwaysClose1380 { get; set; }
     public List<string> ProtectedApps { get; set; } = new();
     public bool LockAfterClean { get; set; }
 
@@ -142,8 +158,20 @@ public sealed class TeacherSettings
     public bool DisableTaskManager { get; set; }
     public bool HideNetworkIcon { get; set; }
     public bool KeepAwake { get; set; } = true;
+
+    /// <summary>Before 1.3.80, only French and Arabic: read once into the three settings below (<see cref="Load"/>).</summary>
     public bool KeyboardsFrArOnly { get; set; }
     public bool KeyboardsAddFrAr { get; set; }
+
+    /// <summary>Allowed keyboards, as in <see cref="RestrictionsPayload.KeyboardsAllowed"/>; null = never chosen.</summary>
+    public List<string>? KeyboardsAllowed { get; set; }
+    public bool KeyboardsRemoveOthers { get; set; }
+    public bool KeyboardsAddMissing { get; set; }
+
+    /// <summary>The allowed keyboards are French and Arabic ones, both: students older than 1.3.80 can apply that.</summary>
+    [System.Web.Script.Serialization.ScriptIgnore]
+    public bool KeyboardsAreFrenchArabic =>
+        AddonKeyboards && KeyboardsAllowed is { } k && k.Select(KeyboardLayouts.Primary).Distinct().OrderBy(p => p).SequenceEqual(new[] { 0x01, 0x0C });
 
     /// <summary>Wi-Fi networks the students may use (empty = not checked), see <see cref="RestrictionsPayload"/>.</summary>
     public List<string> AllowedSsids { get; set; } = new();
@@ -240,7 +268,7 @@ public sealed class TeacherSettings
     /// </summary>
     public bool AddonFreez { get; set; }
 
-    /// <summary>Keyboard languages: only French and Arabic (<see cref="KeyboardsFrArOnly"/>, <see cref="KeyboardsAddFrAr"/>).</summary>
+    /// <summary>Allowed keyboards (<see cref="KeyboardsAllowed"/>).</summary>
     public bool AddonKeyboards { get; set; }
 
     /// <summary>Screen resolution of the student PCs (right-click on a PC).</summary>
@@ -300,6 +328,20 @@ public sealed class TeacherSettings
             // Older versions turned multicast on for everybody: start once from the new default (off).
             s.Multicast = false;
             s.MulticastReviewed = true;
+        }
+        if (s.KeyboardsAllowed is null && (s.KeyboardsFrArOnly || s.KeyboardsAddFrAr))
+        {
+            s.KeyboardsAllowed = KeyboardLayouts.FrenchArabic.ToList();
+            s.KeyboardsRemoveOthers = s.KeyboardsFrArOnly;
+            s.KeyboardsAddMissing = s.KeyboardsAddFrAr;
+        }
+        if (!s.AlwaysClose1380)
+        {
+            // Once: a teacher who then takes one out of the list does not get it back.
+            foreach (var name in AlwaysCloseSince1380)
+                if (!s.AlwaysClose.Any(n => n.Equals(name, StringComparison.OrdinalIgnoreCase) || n.Equals(name + ".exe", StringComparison.OrdinalIgnoreCase)))
+                    s.AlwaysClose.Add(name);
+            s.AlwaysClose1380 = true;
         }
         if (!s.BitrateDefaultReviewed)
         {

@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <Resource Include="..\..\assets\teacher.ico" Link="teacher.ico" />
+    <!-- Lock screen backgrounds (LockBackgrounds) -->
+    <Resource Include="..\..\assets\lock\*.jpg" Link="lock\%(Filename).jpg" />
   </ItemGroup>
 
   <ItemGroup>

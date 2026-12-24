@@ -237,6 +237,9 @@ public sealed class StudentState
     /// <summary>Wi-Fi network the PC is on (null: none, or no Wi-Fi adapter).</summary>
     public string? Ssid { get; set; }
 
+    /// <summary>Keyboards of this Windows account, as "040C:0000040C" (1.3.80+).</summary>
+    public List<string>? Keyboards { get; set; }
+
     /// <summary>The student asked for help and the teacher has not answered yet.</summary>
     public bool HelpRaised { get; set; }
 
@@ -666,6 +669,19 @@ public sealed class RestrictionsPayload
 
     /// <summary>French (AZERTY) and Arabic keyboards are added to the student's account when missing (1.3.19+).</summary>
     public bool KeyboardsAddFrAr { get; set; }
+
+    /// <summary>
+    /// Keyboards the student may use (1.3.80+), as "040C:0000040C" (<see cref="KeyboardLayouts"/>); empty = no check, or
+    /// an older teacher: then the two options above count. New teachers still send those for older students, when the
+    /// list is French and Arabic.
+    /// </summary>
+    public List<string> KeyboardsAllowed { get; set; } = new();
+
+    /// <summary>The keyboards that are not in <see cref="KeyboardsAllowed"/> are removed.</summary>
+    public bool KeyboardsRemoveOthers { get; set; }
+
+    /// <summary>One of <see cref="KeyboardsAllowed"/> is added for each of their languages that has none.</summary>
+    public bool KeyboardsAddMissing { get; set; }
 
     /// <summary>Wi-Fi networks the PC may use; empty = no check. Another network: warning, then back to one of these.</summary>
     public List<string> AllowedSsids { get; set; } = new();

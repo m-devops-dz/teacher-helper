@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:sh="clr-namespace:TeacherHelper.Shared"
+        xmlns:local="clr-namespace:TeacherHelper.Teacher"
         Title="{sh:T 'الإعدادات'}" Width="900" Height="640" MinWidth="700" MinHeight="460"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         FlowDirection="{x:Static sh:L.Flow}" FontFamily="Segoe UI" FontSize="13" Background="#F4F4F4">
@@ -196,7 +197,10 @@
                     <TextBlock Text="{sh:T 'القفل والتنظيف'}" Style="{StaticResource PageTitle}" />
                     <GroupBox Header="{sh:T 'شاشة القفل'}">
                         <StackPanel>
-                            <TextBlock Text="{sh:T 'النص الذي يظهر للتلاميذ:'}" />
+                            <DockPanel LastChildFill="False">
+                                <TextBlock Text="{sh:T 'النص الذي يظهر للتلاميذ:'}" VerticalAlignment="Center" />
+                                <Button DockPanel.Dock="Right" Content="{sh:T 'اقتراحات ▾'}" Padding="12,2" Click="LockSuggestions_Click" />
+                            </DockPanel>
                             <TextBox x:Name="LockText" AcceptsReturn="True" TextWrapping="Wrap" Height="60" />
                             <DockPanel>
                                 <TextBlock Text="{sh:T 'حجم الخط:'}" VerticalAlignment="Center" />
@@ -204,26 +208,11 @@
                                 <Slider x:Name="LockFontSize" Minimum="24" Maximum="140" TickFrequency="4" IsSnapToTickEnabled="True"
                                         Margin="10,0" VerticalAlignment="Center" ValueChanged="LockFontSize_ValueChanged" />
                             </DockPanel>
+                            <TextBlock Text="{sh:T 'المعاينة (كما تظهر على شاشة 1366×768):'}" Margin="0,8,0,4" />
+                            <local:LockPreview x:Name="Preview" Width="400" HorizontalAlignment="Left" />
                             <TextBlock Text="{sh:T 'صورة الخلفية:'}" Margin="0,10,0,4" />
-                            <DockPanel>
-                                <StackPanel DockPanel.Dock="Left" VerticalAlignment="Top" Margin="12,0,0,0">
-                                    <Button Content="{sh:T 'اختيار صورة...'}" Padding="12,4" Click="ChooseImage_Click" />
-                                    <Button Content="{sh:T 'إزالة الصورة'}" Padding="12,4" Margin="0,6,0,0" Click="RemoveImage_Click" />
-                                </StackPanel>
-                                <Border BorderBrush="#CCC" BorderThickness="1" Width="256" Height="144" HorizontalAlignment="Left">
-                                    <Grid>
-                                        <Grid.Background>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#0F3D6E" Offset="0" />
-                                                <GradientStop Color="#1B6FB5" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Grid.Background>
-                                        <Image x:Name="ImagePreview" Stretch="UniformToFill" />
-                                        <TextBlock x:Name="PreviewText" Foreground="White" FontWeight="Bold" FontSize="14"
-                                                   TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="8" />
-                                    </Grid>
-                                </Border>
-                            </DockPanel>
+                            <WrapPanel x:Name="Backgrounds" />
+                            <Button Content="{sh:T 'صورة من حاسوبي...'}" Padding="12,4" Margin="0,4,0,0" HorizontalAlignment="Left" Click="ChooseImage_Click" />
                         </StackPanel>
                     </GroupBox>
                     <GroupBox Header="{sh:T 'تنظيف سطح المكتب'}">
@@ -346,10 +335,9 @@
                         <StackPanel>
                             <CheckBox x:Name="AddonKeyboards" Style="{StaticResource Addon}" Content="{sh:T 'لغات لوحة المفاتيح'}" Checked="Addon_Changed" Unchecked="Addon_Changed" />
                             <StackPanel x:Name="KeyboardsOptions" Style="{StaticResource AddonOptions}">
-                                <CheckBox x:Name="KeyboardsFrArOnly" Margin="0,2,0,2" Content="{sh:T 'حذف كل لغات لوحة المفاتيح ما عدا الفرنسية والعربية'}" />
-                                <CheckBox x:Name="KeyboardsAddFrAr" Margin="20,2,0,2" Content="{sh:T 'إضافة الفرنسية (AZERTY) والعربية إن لم تكونا موجودتين'}" />
+                                <Button x:Name="KeyboardsButton" HorizontalAlignment="Left" Padding="12,3" Margin="0,2,0,6" Click="Keyboards_Click" />
                                 <TextBlock Style="{StaticResource Hint}"
-                                           Text="{sh:T 'يُطبَّق على حساب التلميذ فوراً وفي كل اتصال (إن أضاف التلميذ لغة أخرى تُحذف). اللغات المحذوفة لا تُرجَع عند إلغاء الخيار. موجود أيضاً في زر «حماية».'}" />
+                                           Text="{sh:T 'تختار لوحات المفاتيح المسموحة من قائمة، وتُحذف غيرها من حساب التلميذ. موجود أيضاً في زر «حماية».'}" />
                             </StackPanel>
                         </StackPanel>
                     </Border>

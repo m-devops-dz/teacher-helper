@@ -387,6 +387,7 @@ public partial class App : Application
         QuizWaiting = _quiz?.Waiting ?? false,
         QuizName = _quiz?.StudentName,
         Ssid = _wifi?.Ssid,
+        Keyboards = KeyboardLayouts.Installed(),
         HelpRaised = _helpRaised,
         DeepFreeze = DeepFreeze.ReadStatus(),
         ScreenWidth = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width,

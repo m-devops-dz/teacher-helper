@@ -1,33 +1,36 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text;
-using Microsoft.Win32;
 using TeacherHelper.Shared;
 
 namespace TeacherHelper.Student;
 
 /// <summary>
-/// The student's keyboard layouts (<see cref="RestrictionsPayload.KeyboardsFrArOnly"/>,
-/// <see cref="RestrictionsPayload.KeyboardsAddFrAr"/>): only French and Arabic ones, and French (fr-FR, AZERTY) and
-/// Arabic (101, under ar-DZ) added when missing. Per user, applied at once, and nothing is put back when the option is
-/// turned off.
+/// The student's keyboards (<see cref="RestrictionsPayload.KeyboardsAllowed"/>): the others are removed, and an allowed
+/// one is added for each allowed language that has none. Per user, applied at once, and nothing is put back when the
+/// option is turned off.
 /// <para>
-/// A layout is kept when both its input language and the keyboard itself are French or Arabic ("Arabic (Algeria) -
-/// French" stays, "English - French" goes). The list is never left empty: with no layout left both are added.
+/// A keyboard stays when it is in the list, or when both its layout and its input language are those of allowed ones
+/// ("Arabic (Algeria) - French" with Arabic and French allowed; "English - French" goes). Input methods (Japanese,
+/// Chinese...) go by their language. The list is never left empty.
 /// Windows 8 and later: the user language list (Set-WinUserLanguageList). Windows 7: HKCU\Keyboard Layout\Preload,
 /// changed through intl.cpl with an answer file.
 /// </para>
 /// </summary>
 static class Keyboards
 {
-    const string FrenchLayout = "0000040C", ArabicLayout = "00000401";
-    const string FrenchTip = "040C:" + FrenchLayout, ArabicTip = "1401:" + ArabicLayout;
-
     static readonly object Gate = new();
 
     public static void Apply(RestrictionsPayload r)
     {
-        bool remove = r.KeyboardsFrArOnly, add = r.KeyboardsAddFrAr;
+        bool remove = r.KeyboardsRemoveOthers, add = r.KeyboardsAddMissing;
+        var allowed = (r.KeyboardsAllowed ?? new List<string>()).Where(KeyboardLayouts.IsValid).Select(k => k.ToUpperInvariant()).Distinct().ToList();
+        if (allowed.Count == 0)
+        {
+            // A teacher older than 1.3.80: only French and Arabic.
+            remove = r.KeyboardsFrArOnly;
+            add = r.KeyboardsAddFrAr;
+            allowed = KeyboardLayouts.FrenchArabic.ToList();
+        }
         if (!remove && !add) return;
         Task.Run(() =>
         {
@@ -35,8 +38,15 @@ static class Keyboards
             if (!Monitor.TryEnter(Gate)) return;
             try
             {
-                if (Environment.OSVersion.Version >= new Version(6, 2)) ApplyLanguageList(remove, add);
-                else ApplyPreload(remove, add);
+                // Without any keyboard this Windows knows, removing the others would leave none.
+                allowed = allowed.Where(KeyboardLayouts.Exists).ToList();
+                if (allowed.Count == 0)
+                {
+                    Log.Info("Keyboards: none of the allowed ones exists on this Windows, nothing changed");
+                    return;
+                }
+                if (Environment.OSVersion.Version >= new Version(6, 2)) ApplyLanguageList(allowed, remove, add);
+                else ApplyPreload(allowed, remove, add);
             }
             catch (Exception ex)
             {
@@ -51,13 +61,17 @@ static class Keyboards
 
     // ---------------------------------------------------------------- Windows 8+
 
+    /// <summary>Same rules as <see cref="Plan"/>, on the user language list.</summary>
     const string Script = @"
 $ErrorActionPreference = 'Stop'
-function Primary([string]$hex) { return [Convert]::ToInt32($hex, 16) -band 0x3FF }
-function FrAr([int]$p) { return $p -eq 0x0C -or $p -eq 0x01 }
+function Primary([string]$tip) { return [Convert]::ToInt32($tip.Substring(0, 4), 16) -band 0x3FF }
+$primaries = @($allowed | ForEach-Object { Primary $_ } | Select-Object -Unique)
+$layouts = @($allowed | ForEach-Object { $_.Substring(5) })
 function Keep([string]$tip) {
-    if ($tip -notmatch '^([0-9A-Fa-f]{4}):[0-9A-Fa-f]{4}([0-9A-Fa-f]{4})$') { return $false }
-    return (FrAr (Primary $matches[1])) -and (FrAr (Primary $matches[2]))
+    if ($allowed -contains $tip) { return $true }
+    if ($tip -notmatch '^[0-9A-Fa-f]{4}:') { return $false }
+    if ($primaries -notcontains (Primary $tip)) { return $false }
+    return ($tip.Substring(5) -like '{*') -or ($layouts -contains $tip.Substring(5))
 }
 $list = Get-WinUserLanguageList
 $removed = @(); $added = @()
@@ -71,33 +85,40 @@ if ($remove) {
         if ($had -gt 0 -and $lang.InputMethodTips.Count -eq 0) { [void]$list.Remove($lang) }
     }
 }
-function AddLayout([int]$p, [string]$klid, [string]$tag, [string]$tip) {
-    foreach ($lang in $list) { foreach ($t in $lang.InputMethodTips) {
-        if ($t -match '^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}([0-9A-Fa-f]{4})$' -and (Primary $matches[1]) -eq $p) { return }
-    } }
-    # A language of the same kind already there (Arabic (Saudi Arabia)...) gets the keyboard; otherwise a new one.
-    foreach ($lang in $list) { foreach ($t in $lang.InputMethodTips) {
-        if ($t -match '^([0-9A-Fa-f]{4}):' -and (Primary $matches[1]) -eq $p) {
-            $new = $matches[1] + ':' + $klid
-            $lang.InputMethodTips.Add($new); $script:added += $new; return
+function Tips { foreach ($lang in $list) { foreach ($t in $lang.InputMethodTips) { $t } } }
+if ($add -or @(Tips).Count -eq 0) {
+    foreach ($p in $primaries) {
+        $wanted = @($allowed | Where-Object { (Primary $_) -eq $p })
+        $wantedLayouts = @($wanted | ForEach-Object { $_.Substring(5) })
+        $has = @(Tips | Where-Object { $_ -match '^[0-9A-Fa-f]{4}:' -and (($wantedLayouts -contains $_.Substring(5)) -or ((Primary $_) -eq $p -and $_.Substring(5) -like '{*')) })
+        if ($has.Count -gt 0) { continue }
+        # A language of the same kind already there (Arabic (Saudi Arabia)...) gets the keyboard; otherwise a new one.
+        $home1 = $null
+        foreach ($lang in $list) { foreach ($t in $lang.InputMethodTips) {
+            if ($null -eq $home1 -and $t -match '^[0-9A-Fa-f]{4}:' -and (Primary $t) -eq $p) { $home1 = $lang; $new = $t.Substring(0, 5) + $wantedLayouts[0] }
+        } }
+        if ($null -eq $home1) {
+            $new = $wanted[0]
+            $home1 = (New-WinUserLanguageList ([Globalization.CultureInfo]::GetCultureInfo([Convert]::ToInt32($new.Substring(0, 4), 16)).Name))[0]
+            $home1.InputMethodTips.Clear()
+            $list.Add($home1)
         }
-    } }
-    $lang = (New-WinUserLanguageList $tag)[0]
-    $lang.InputMethodTips.Clear(); $lang.InputMethodTips.Add($tip)
-    $list.Add($lang); $script:added += $tip
-}
-if ($add -or $list.Count -eq 0) {
-    AddLayout 0x0C '" + FrenchLayout + @"' 'fr-FR' '" + FrenchTip + @"'
-    AddLayout 0x01 '" + ArabicLayout + @"' 'ar-DZ' '" + ArabicTip + @"'
+        $home1.InputMethodTips.Add($new); $added += $new
+    }
 }
 if ($removed.Count -eq 0 -and $added.Count -eq 0) { 'unchanged'; return }
 Set-WinUserLanguageList $list -Force
 'removed: ' + ($removed -join ', ') + '; added: ' + ($added -join ', ')
 ";
 
-    static void ApplyLanguageList(bool remove, bool add)
+    /// <param name="allowed">Checked by <see cref="KeyboardLayouts.IsValid"/>: safe inside the script.</param>
+    static string BuildScript(List<string> allowed, bool remove, bool add) =>
+        $"$allowed = @({string.Join(", ", allowed.Select(a => $"'{a}'"))})\n" +
+        $"$remove = ${remove.ToString().ToLowerInvariant()}; $add = ${add.ToString().ToLowerInvariant()}\n" + Script;
+
+    static void ApplyLanguageList(List<string> allowed, bool remove, bool add)
     {
-        var script = $"$remove = ${remove.ToString().ToLowerInvariant()}; $add = ${add.ToString().ToLowerInvariant()}\n" + Script;
+        var script = BuildScript(allowed, remove, add);
         var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script)))
         {
@@ -123,43 +144,30 @@ Set-WinUserLanguageList $list -Force
 
     // ---------------------------------------------------------------- Windows 7
 
-    static int Primary(string hex) => int.Parse(hex, NumberStyles.HexNumber) & 0x3FF;
-
-    static bool IsFrAr(int primary) => primary is 0x0C or 0x01; // French, Arabic
-
-    /// <summary>"0409:00000409" = input language, then the keyboard.</summary>
-    static bool Keep(string tip) => IsFrAr(Primary(tip.Substring(0, 4))) && IsFrAr(Primary(tip.Substring(9, 4)));
-
-    static void ApplyPreload(bool remove, bool add)
+    /// <summary>What to remove and add among the installed keyboards.</summary>
+    static void Plan(List<string> installed, List<string> allowed, bool remove, bool add, out List<string> kept, out List<string> removed, out List<string> added)
     {
-        var tips = new List<string>();
-        using (var preload = Registry.CurrentUser.OpenSubKey(@"Keyboard Layout\Preload"))
-        using (var substitutes = Registry.CurrentUser.OpenSubKey(@"Keyboard Layout\Substitutes"))
-        {
-            foreach (var name in (preload?.GetValueNames() ?? new string[0]).OrderBy(n => int.TryParse(n, out var i) ? i : int.MaxValue))
-            {
-                // "00000409", or "d0010409" with the real layout in Substitutes; the low word is the input language.
-                if (preload!.GetValue(name) is not string id || id.Length != 8) continue;
-                var layout = substitutes?.GetValue(id) as string ?? id;
-                if (layout.Length != 8) continue;
-                tips.Add($"{id.Substring(4)}:{layout}".ToUpperInvariant());
-            }
-        }
+        bool Keep(string tip) => allowed.Contains(tip) ||
+            allowed.Any(a => KeyboardLayouts.Primary(a) == KeyboardLayouts.Primary(tip)) && allowed.Any(a => KeyboardLayouts.Layout(a) == KeyboardLayouts.Layout(tip));
 
-        var kept = remove ? tips.Where(Keep).ToList() : tips;
-        var removed = tips.Except(kept).ToList();
-        var added = new List<string>();
-        if (add || kept.Count == 0)
+        var left = remove ? installed.Where(Keep).ToList() : installed.ToList();
+        kept = left;
+        removed = installed.Except(left).ToList();
+        added = new List<string>();
+        if (!add && left.Count > 0) return;
+        foreach (var wanted in allowed.GroupBy(KeyboardLayouts.Primary))
         {
-            foreach (var tip in new[] { FrenchTip, ArabicTip })
-            {
-                int primary = Primary(tip.Substring(9, 4));
-                if (kept.Any(t => Primary(t.Substring(9, 4)) == primary)) continue;
-                // A language of the same kind already there gets the keyboard; otherwise a new one.
-                var language = kept.FirstOrDefault(t => Primary(t.Substring(0, 4)) == primary);
-                added.Add(language is null ? tip : language.Substring(0, 5) + tip.Substring(5));
-            }
+            if (left.Any(t => wanted.Any(w => KeyboardLayouts.Layout(w) == KeyboardLayouts.Layout(t)))) continue;
+            // A language of the same kind already there gets the keyboard; otherwise a new one.
+            var language = left.FirstOrDefault(t => KeyboardLayouts.Primary(t) == wanted.Key);
+            added.Add(language is null ? wanted.First() : language.Substring(0, 5) + KeyboardLayouts.Layout(wanted.First()));
         }
+    }
+
+    static void ApplyPreload(List<string> allowed, bool remove, bool add)
+    {
+        var tips = KeyboardLayouts.Installed();
+        Plan(tips, allowed, remove, add, out var kept, out var removed, out var added);
         if (removed.Count == 0 && added.Count == 0) return;
 
         // The first one is the default: when it goes, the first one left (or added) takes its place.

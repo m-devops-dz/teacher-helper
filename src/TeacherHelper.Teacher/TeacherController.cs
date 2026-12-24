@@ -309,9 +309,14 @@ public sealed partial class TeacherController : ObservableObject
 
     // ---------------------------------------------------------------- lock
 
-    public async Task LockAsync(IReadOnlyList<StudentItem> targets)
+    /// <param name="text">For this lock only; null: the text in the settings.</param>
+    public async Task LockAsync(IReadOnlyList<StudentItem> targets, string? text = null)
     {
-        foreach (var t in targets) t.DesiredLocked = true;
+        foreach (var t in targets)
+        {
+            t.DesiredLocked = true;
+            t.LockText = text;
+        }
         await Task.WhenAll(targets.Where(t => t.Online).Select(SendLockAsync));
         Activity = L.T("تم قفل {0} حاسوب", targets.Count(t => t.Online));
     }
@@ -323,12 +328,18 @@ public sealed partial class TeacherController : ObservableObject
         Activity = L.T("تم فتح {0} حاسوب", targets.Count(t => t.Online));
     }
 
+    /// <summary>The picture, the text or its size changed: the PCs locked now show it too.</summary>
+    public void RefreshLocks()
+    {
+        foreach (var s in Students.Where(s => s.Online && s.DesiredLocked)) _ = SendLockAsync(s);
+    }
+
     async Task SendLockAsync(StudentItem item)
     {
         // Locked at once; a PC that does not have the picture yet shows it as soon as it arrives.
         await Send(item, MsgType.Lock, new LockPayload
         {
-            Text = Settings.LockText,
+            Text = item.LockText ?? Settings.LockText,
             FontSize = Settings.LockFontSize,
             ImageHash = _lockImageHash,
         });
@@ -478,8 +489,11 @@ public sealed partial class TeacherController : ObservableObject
             DisableTaskManager = Settings.DisableTaskManager,
             HideNetworkIcon = Settings.HideNetworkIcon,
             KeepAwake = Settings.KeepAwake,
-            KeyboardsFrArOnly = Settings.AddonKeyboards && Settings.KeyboardsFrArOnly,
-            KeyboardsAddFrAr = Settings.AddonKeyboards && Settings.KeyboardsAddFrAr,
+            KeyboardsFrArOnly = Settings.KeyboardsAreFrenchArabic && Settings.KeyboardsRemoveOthers,
+            KeyboardsAddFrAr = Settings.KeyboardsAreFrenchArabic && Settings.KeyboardsAddMissing,
+            KeyboardsAllowed = Settings.AddonKeyboards && Settings.KeyboardsAllowed is { } keyboards ? keyboards.ToList() : new List<string>(),
+            KeyboardsRemoveOthers = Settings.KeyboardsRemoveOthers,
+            KeyboardsAddMissing = Settings.KeyboardsAddMissing,
             AllowedSsids = Settings.AllowedSsids.ToList(),
             WifiWarning = Settings.WifiWarning,
             WifiReturnSeconds = Settings.WifiReturnSeconds,

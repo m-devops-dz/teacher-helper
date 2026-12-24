@@ -146,6 +146,93 @@ public partial class MainWindow : Window
 
     async void Lock_Click(object sender, RoutedEventArgs e) => await _ctl.LockAsync(Targets());
 
+    // ---- right-click on "lock": another text for this lock, and the background picture
+
+    void LockMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        var menu = (ContextMenu)sender;
+        var s = _ctl.Settings;
+        menu.Items.Clear();
+        menu.Items.Add(new MenuItem { Header = L.T("قفل {0} مع الرسالة:", TargetDescription()), IsEnabled = false });
+        foreach (var text in TeacherSettings.LockSuggestions.Concat(s.RecentLockTexts).Concat(new[] { s.LockText }).Distinct())
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = OneLine(text), FlowDirection = L.FlowOf(text) } };
+            if (text == s.LockText)
+            {
+                item.FontWeight = FontWeights.Bold;
+                item.ToolTip = L.T("الرسالة المعتادة لزر «قفل» (تتغير من إعدادات شاشة القفل)");
+            }
+            item.Click += async (_, _) => await _ctl.LockAsync(Targets(), text);
+            menu.Items.Add(item);
+        }
+        var other = new MenuItem { Header = L.T("رسالة أخرى...") };
+        other.Click += async (_, _) =>
+        {
+            var targets = Targets(); // the selection before the dialog
+            var text = Dialogs.Ask(this, L.T("قفل"), L.T("الرسالة التي تظهر على شاشات التلاميذ:"), s.RecentLockTexts.FirstOrDefault())?.Trim();
+            if (string.IsNullOrEmpty(text)) return;
+            if (!TeacherSettings.LockSuggestions.Contains(text))
+            {
+                s.RecentLockTexts = new[] { text! }.Concat(s.RecentLockTexts.Where(t => t != text)).Take(TeacherSettings.MaxRecentLockTexts).ToList();
+                s.Save();
+            }
+            await _ctl.LockAsync(targets, text);
+        };
+        menu.Items.Add(other);
+        menu.Items.Add(new Separator());
+
+        var pictures = new MenuItem { Header = L.T("صورة الخلفية") };
+        var current = LockBackgrounds.Current();
+        foreach (var id in LockBackgrounds.Choices())
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new Border
+            {
+                Width = 96, Height = 54, Margin = new Thickness(0, 2, 10, 2), Background = new SolidColorBrush(Color.FromRgb(0x15, 0x56, 0x92)),
+                Child = new Image { Source = LockBackgrounds.Picture(id, 192), Stretch = Stretch.UniformToFill }, ClipToBounds = true,
+            });
+            row.Children.Add(new TextBlock { Text = LockBackgrounds.Name(id), VerticalAlignment = VerticalAlignment.Center });
+            var item = new MenuItem { Header = row, IsChecked = id == current };
+            item.Click += (_, _) => SetLockPicture(() => LockBackgrounds.Use(id));
+            pictures.Items.Add(item);
+        }
+        pictures.Items.Add(new Separator());
+        var file = new MenuItem { Header = L.T("صورة من حاسوبي...") };
+        file.Click += (_, _) =>
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = L.T("صور|*.jpg;*.jpeg;*.png;*.bmp") };
+            if (dlg.ShowDialog(this) == true) SetLockPicture(() => LockBackgrounds.UseFile(dlg.FileName));
+        };
+        pictures.Items.Add(file);
+        menu.Items.Add(pictures);
+
+        var settings = new MenuItem { Header = L.T("إعدادات شاشة القفل...") };
+        settings.Click += (_, _) => OpenSettings("PageLock");
+        menu.Items.Add(settings);
+    }
+
+    static string OneLine(string text)
+    {
+        text = string.Join(" ", text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
+        return text.Length <= 60 ? text : text.Substring(0, 60) + "...";
+    }
+
+    void SetLockPicture(Action set)
+    {
+        try
+        {
+            set();
+            _ctl.LoadLockImage();
+            _ctl.RefreshLocks();
+            _ctl.Activity = L.T("صورة شاشة القفل: {0}", LockBackgrounds.Name(LockBackgrounds.Current()));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Changing the lock picture failed", ex);
+            Dialogs.Warn(L.T("تعذر حفظ صورة الخلفية: ") + ex.Message);
+        }
+    }
+
     async void Unlock_Click(object sender, RoutedEventArgs e) => await _ctl.UnlockAsync(Targets());
 
     async void Share_Click(object sender, RoutedEventArgs e)
@@ -486,8 +573,9 @@ public partial class MainWindow : Window
         if (s.AddonKeyboards)
         {
             menu.Items.Add(new Separator());
-            menu.Items.Add(ProtectItem(L.T("حذف كل لغات لوحة المفاتيح ما عدا الفرنسية والعربية"), s.KeyboardsFrArOnly, on => s.KeyboardsFrArOnly = on));
-            menu.Items.Add(ProtectItem(L.T("إضافة الفرنسية (AZERTY) والعربية إن لم تكونا موجودتين"), s.KeyboardsAddFrAr, on => s.KeyboardsAddFrAr = on));
+            var keyboards = new MenuItem { Header = KeyboardsDialog.ButtonText(s) };
+            keyboards.Click += (_, _) => KeyboardsDialog.Open(this, _ctl);
+            menu.Items.Add(keyboards);
         }
         menu.IsOpen = true;
     }
@@ -1079,9 +1167,9 @@ public partial class MainWindow : Window
         }
     }
 
-    void OpenSettings()
+    void OpenSettings(string? page = null)
     {
-        var win = new SettingsWindow(_ctl) { Owner = this };
+        var win = new SettingsWindow(_ctl, page) { Owner = this };
         if (win.ShowDialog() != true) return;
         ApplyAddons();
         if (win.NeedsRestart) RequestExit(restart: true);

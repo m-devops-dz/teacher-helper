@@ -419,7 +419,13 @@ public sealed class StudentItem : ObservableObject
 
     /// <summary>What the teacher asked for; re-applied when the PC reconnects (reboot, Wi-Fi drop).</summary>
     internal bool DesiredLocked { get; set; }
+
+    /// <summary>The text chosen for this lock (null: the one in the settings).</summary>
+    internal string? LockText { get; set; }
     internal bool DesiredViewing { get; set; }
+
+    /// <summary>Keyboards of the student account (empty: not told by an older agent).</summary>
+    internal List<string> Keyboards { get; private set; } = new();
 
     /// <summary>File offers not finished yet; offered again when the PC comes back.</summary>
     internal Dictionary<string, FileOfferPayload> PendingFiles { get; } = new();
@@ -448,6 +454,7 @@ public sealed class StudentItem : ObservableObject
         Transport = s.Transport;
         LockImageHash = s.LockImageHash;
         Ssid = s.Ssid;
+        Keyboards = s.Keyboards ?? new List<string>();
         HelpRaised = s.HelpRaised;
         DeepFreeze = s.DeepFreeze;
         Freez = s.Freez;
