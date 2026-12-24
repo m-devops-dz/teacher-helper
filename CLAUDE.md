@@ -2,7 +2,7 @@
 
 Offline classroom manager for school computer rooms, in the style of NetSupport School: a teacher program and a student
 agent talking over the LAN. Target: old, weak PCs, Windows 7 to 11, 32 and 64-bit, slow Wi-Fi, no Internet.
-Features and release notes: [README.md](README.md).
+Features: [README.md](README.md). Release notes: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 ## Layout
 
