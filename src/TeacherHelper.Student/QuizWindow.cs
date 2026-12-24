@@ -726,8 +726,9 @@ sealed partial class QuizWindow : Window
         // The question and its answers read in the quiz's own direction (an Arabic quiz in a French program, a
         // French lesson in the Arabic one); the tags above and the buttons below follow the program.
         var contentFlow = QuestionFlow(q);
+        // Not the picture: right to left would mirror it.
         foreach (UIElement part in body.Children.Cast<UIElement>().Skip(1))
-            if (part is FrameworkElement fe) fe.FlowDirection = contentFlow;
+            if (part is FrameworkElement fe and not Image) fe.FlowDirection = contentFlow;
 
         // Navigation: previous / next, plus one small button per question to jump (answered ones are blue).
         var nav = new DockPanel { Margin = new Thickness(0, 28, 0, 0), LastChildFill = true };
