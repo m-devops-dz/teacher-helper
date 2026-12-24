@@ -1,4 +1,7 @@
-Teacher Helper bundles the following third-party software, unmodified:
+﻿MyClassRoom / قاعتي (Teacher Helper), Copyright (C) 2026 ens4dz, is free software under the GNU General Public License,
+version 3 or any later version (LICENSE). Source code: https://github.com/m-devops-dz/teacher-helper
+
+It bundles the following software, under its own terms:
 
 FFmpeg 9.0.2 (ffmpeg.exe on the teacher PC, ffplay.exe on student PCs)
   Build:   our own minimal static build, made by installer/tools/build-ffmpeg.sh (configure options in that file),
@@ -12,3 +15,9 @@ FFmpeg 9.0.2 (ffmpeg.exe on the teacher PC, ffplay.exe on student PCs)
 
 Microsoft .NET Framework 4.8 offline installer (ndp48-x86-x64-allos-enu.exe, only used on Windows 7)
   Redistributed under the Microsoft .NET Framework redistribution terms.
+
+"تجميد قاعتي" (FreezSetup.exe, in the teacher setup only)
+  A separate program by the same author, installed on student PCs only on the teacher's request. Not covered by LICENSE.
+
+Pictures in the sample quizzes
+  From Wikimedia Commons, each under its own licence: see "مصادر الصور.txt" in the quizzes folder.

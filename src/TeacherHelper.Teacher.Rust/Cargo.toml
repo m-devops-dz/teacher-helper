@@ -2,6 +2,7 @@
 name = "teacher-helper-teacher"
 version = "1.3.55"
 edition = "2021"
+license = "GPL-3.0-or-later"
 rust-version = "1.77"
 description = "Minimal Windows 7 SP0+ teacher console for TeacherHelper (MyClassRoom)"
 

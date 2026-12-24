@@ -70,6 +70,7 @@ Source: "tools\x86\ffplay.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: n
 Source: "tools\x86\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
 Source: "tools\dfctl.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 #ifdef Win7
 ; Only used before installing .NET on Windows 7 (common.iss AddMicrosoftRoots)
 Source: "certs\*.cer"; Flags: dontcopy

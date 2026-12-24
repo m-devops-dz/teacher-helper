@@ -58,6 +58,7 @@ Source: "tools\x86\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "tools\x86\ffplay.exe"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autodesktop}\قاعتي - الأستاذ"; Filename: "{app}\TeacherHelper.Teacher.exe"
