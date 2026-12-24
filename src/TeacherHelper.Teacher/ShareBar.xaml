@@ -16,6 +16,12 @@
                 <Path Data="M0,0 L0,52 L13,40 L22,62 L32,58 L23,37 L40,37 Z" Fill="White" Stroke="Black"
                       StrokeThickness="3" Stretch="Uniform" Height="17" FlowDirection="LeftToRight" />
             </Button>
+            <!-- The shortcuts pressed by the teacher, shown on the screen. -->
+            <Button x:Name="KeysButton" Margin="6,0,0,0" Width="30" Height="26" Click="Keys_Click" Cursor="Hand"
+                    BorderThickness="0" Padding="0">
+                <Path Data="M1,1 H19 V13 H1 Z M4,4.5 H6 M9,4.5 H11 M14,4.5 H16 M4,7 H6 M9,7 H11 M14,7 H16 M6,10 H14" Stroke="White"
+                      StrokeThickness="1.4" Width="20" Height="14" />
+            </Button>
             <!-- Locked: the students cannot close the shared screen; open: each one may close it (taken back = reopened). -->
             <Button x:Name="AllowCloseButton" Margin="6,0,0,0" Width="30" Height="26" Click="AllowClose_Click" Cursor="Hand"
                     BorderThickness="0" Padding="0" Background="#555">

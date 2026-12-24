@@ -15,6 +15,23 @@ public partial class SettingsWindow : Window
     /// <summary>The background picked in this window (null: unchanged), or the file of a new picture.</summary>
     string? _newBackground, _newImagePath;
 
+    KeyOverlay? _keysPreview;
+
+    string ChosenKeysStyle => KeysFull.IsChecked == true ? TeacherSettings.KeysFull
+        : KeysLeft.IsChecked == true ? TeacherSettings.KeysLeft : TeacherSettings.KeysBig;
+
+    void ShowKeysSize() => KeysSizeText.Text = (int)KeysSize.Value + "%";
+
+    /// <summary>The keys as the students will see them, at their real place and size, for two seconds.</summary>
+    void PreviewKeys()
+    {
+        if (KeysNone.IsChecked == true) return;
+        _keysPreview ??= new KeyOverlay(_s);
+        _keysPreview.Preview(ChosenKeysStyle, (int)KeysSize.Value);
+    }
+
+    void PreviewKeys_Click(object sender, RoutedEventArgs e) => PreviewKeys();
+
     /// <param name="page">Section to open ("PageLock"...); null: the last one.</param>
     public SettingsWindow(TeacherController controller, string? page = null)
     {
@@ -41,6 +58,19 @@ public partial class SettingsWindow : Window
         ShareVideo.IsChecked = ShareRdp.IsChecked != true;
         SeparateCursor.IsChecked = _s.SeparateCursor;
         ShowClicks.IsChecked = _s.ShowClicks;
+        (!_s.ShowKeys ? KeysNone : _s.KeysStyle switch
+        {
+            TeacherSettings.KeysFull => KeysFull,
+            TeacherSettings.KeysLeft => KeysLeft,
+            _ => KeysBig,
+        }).IsChecked = true;
+        ShowTyping.IsChecked = _s.ShowTyping;
+        KeysSize.Value = _s.KeysSize;
+        ShowKeysSize();
+        KeysSize.ValueChanged += (_, _) => { ShowKeysSize(); PreviewKeys(); };
+        foreach (var choice in new[] { KeysBig, KeysFull, KeysLeft }) choice.Checked += (_, _) => PreviewKeys();
+        KeysNone.Checked += (_, _) => _keysPreview?.HideKeys();
+        Closed += (_, _) => _keysPreview?.Close();
         CustomBitrate.IsChecked = _s.BitrateKbps is int b && b > 0;
         BitrateKbps.Value = _s.BitrateKbps is int kb && kb > 0 ? Math.Max(200, Math.Min(4000, kb)) : _s.Preset.BitrateKbps;
         Rdp8BitColor.IsChecked = _s.Rdp8BitColor;
@@ -304,6 +334,10 @@ public partial class SettingsWindow : Window
         _s.ShareMethod = ShareRdp.IsChecked == true ? TeacherSettings.ShareRdp : TeacherSettings.ShareVideo;
         _s.SeparateCursor = SeparateCursor.IsChecked == true;
         _s.ShowClicks = ShowClicks.IsChecked == true;
+        _s.ShowKeys = KeysNone.IsChecked != true;
+        if (_s.ShowKeys) _s.KeysStyle = ChosenKeysStyle;
+        _s.ShowTyping = ShowTyping.IsChecked == true;
+        _s.KeysSize = (int)KeysSize.Value;
         bool thumbsChanged = _s.Thumbnails != (Thumbnails.IsChecked == true) || _s.ThumbnailSeconds != (int)ThumbSeconds.SelectedItem;
         _s.Thumbnails = Thumbnails.IsChecked == true;
         _s.ThumbnailSeconds = (int)ThumbSeconds.SelectedItem;

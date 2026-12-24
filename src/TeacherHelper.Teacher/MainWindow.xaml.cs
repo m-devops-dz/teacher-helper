@@ -26,7 +26,11 @@ public partial class MainWindow : Window
         _ctl.Students.CollectionChanged += (_, _) => UpdateHints();
         _ctl.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(TeacherController.IsSharing)) UpdateButtons();
+            if (e.PropertyName == nameof(TeacherController.IsSharing))
+            {
+                UpdateButtons();
+                if (!_ctl.IsSharing) CloseKeyOverlay();
+            }
             if (e.PropertyName is nameof(TeacherController.SortBy) or nameof(TeacherController.SortDescending)) UpdateSortArrows();
         };
         UpdateHints();
@@ -276,7 +280,26 @@ public partial class MainWindow : Window
             try { await _ctl.SetShareAllowCloseAsync(allow); }
             catch (Exception ex) { Log.Error("Close permission not sent", ex); }
         };
+        bar.ShowKeys(_ctl.Settings.ShowKeys);
+        bar.KeysToggled += on =>
+        {
+            _ctl.Settings.ShowKeys = on;
+            _ctl.Settings.Save();
+            bar.ShowKeys(on);
+            if (!on) _keyOverlay?.HideKeys();
+        };
         bar.Show();
+        CloseKeyOverlay();
+        _keyOverlay = new KeyOverlay(_ctl.Settings);
+        _keyOverlay.Begin();
+    }
+
+    KeyOverlay? _keyOverlay;
+
+    void CloseKeyOverlay()
+    {
+        _keyOverlay?.Close();
+        _keyOverlay = null;
     }
 
     /// <summary>Back to the size the window had before sharing (normally maximized).</summary>
@@ -1172,6 +1195,7 @@ public partial class MainWindow : Window
         var win = new SettingsWindow(_ctl, page) { Owner = this };
         if (win.ShowDialog() != true) return;
         ApplyAddons();
+        _shareBar?.ShowKeys(_ctl.Settings.ShowKeys);
         if (win.NeedsRestart) RequestExit(restart: true);
     }
 

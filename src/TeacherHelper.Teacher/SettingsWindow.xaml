@@ -156,6 +156,26 @@
                                        Text="{sh:T 'تعمل مع «إرسال شكل الفأرة منفصلاً». لا تظهر النقرات فوق برامج تعمل كمسؤول إن لم يكن برنامج الأستاذ كذلك.'}" />
                         </StackPanel>
                     </GroupBox>
+                    <GroupBox Header="{sh:T 'إظهار أزرار لوحة المفاتيح أثناء العرض'}">
+                        <StackPanel>
+                            <RadioButton x:Name="KeysBig" GroupName="KeysStyle" Margin="0,4,0,4" Content="{sh:T 'أزرار صفراء كبيرة'}" />
+                            <RadioButton x:Name="KeysFull" GroupName="KeysStyle" Margin="0,0,0,4" Content="{sh:T 'لوحة مفاتيح كاملة مع لوحة الأرقام، الأزرار المضغوطة بالأصفر'}" />
+                            <RadioButton x:Name="KeysLeft" GroupName="KeysStyle" Margin="0,0,0,4" Content="{sh:T 'الجزء الأيسر من لوحة المفاتيح (حروف أكبر)'}" />
+                            <RadioButton x:Name="KeysNone" GroupName="KeysStyle" Margin="0,0,0,4" Content="{sh:T 'عدم الإظهار'}" />
+                            <CheckBox x:Name="ShowTyping" Margin="0,8,0,2" Content="{sh:T 'إظهار كل ما أكتبه أيضاً: الحروف والأرقام والرموز مثل + و ='}" />
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="{sh:T 'بلغة لوحة المفاتيح الحالية. بدونها تظهر الاختصارات (Ctrl + C...) والأزرار الخاصة (F5، Esc، Delete...) فقط.'}" />
+                            <DockPanel Margin="0,4,0,8">
+                                <TextBlock Text="{sh:T 'حجم الأزرار:'}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <Button DockPanel.Dock="Right" Content="{sh:T 'معاينة'}" Padding="12,3" Click="PreviewKeys_Click" />
+                                <TextBlock x:Name="KeysSizeText" DockPanel.Dock="Right" Width="50" TextAlignment="Center" VerticalAlignment="Center" />
+                                <Slider x:Name="KeysSize" Minimum="40" Maximum="160" TickFrequency="10" IsSnapToTickEnabled="True"
+                                        SmallChange="10" LargeChange="20" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="{sh:T 'لا تظهر الكتابة في خانات كلمات السر التي يتعرف عليها البرنامج. للاحتياط، أوقف إظهار الأزرار من شريط العرض قبل كتابة كلمة سر. لا تظهر الأزرار فوق برامج تعمل كمسؤول إن لم يكن برنامج الأستاذ كذلك.'}" />
+                        </StackPanel>
+                    </GroupBox>
                     <GroupBox Header="{sh:T 'الشبكة'}">
                         <StackPanel>
                             <CheckBox x:Name="Multicast" Content="{sh:T 'إرسال جماعي (Multicast): نسخة واحدة على الشبكة لكل القسم'}" Margin="0,4,0,2" />

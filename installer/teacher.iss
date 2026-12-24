@@ -52,6 +52,9 @@ Source: "certs\*.cer"; Flags: dontcopy
 #endif
 ; Ready-made quizzes: never overwritten (the teacher may have changed them) and kept on uninstall.
 Source: "..\quiz\*.quiz"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: onlyifdoesntexist uninsneveruninstall
+; ...except these two when they are still exactly as shipped up to 1.3.80 (questions about CRT, CD, ball mouse replaced).
+Source: "..\quiz\02 - تجميع الحاسوب 1.quiz"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: ignoreversion uninsneveruninstall; Check: IsOldQuiz('02 - تجميع الحاسوب 1.quiz', 'fd3f4a3bef510194f5322ca145e24a492b40e4b4')
+Source: "..\quiz\03 - تجميع الحاسوب 2.quiz"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: ignoreversion uninsneveruninstall; Check: IsOldQuiz('03 - تجميع الحاسوب 2.quiz', '6ebafc7b3ae05ea8ed12a0efbe2bb415dfbdd48c')
 Source: "..\quiz\مصادر الصور.txt"; DestDir: "{commonappdata}\TeacherHelper\quizzes"; Flags: ignoreversion uninsneveruninstall
 
 [Dirs]
@@ -98,6 +101,21 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 [Code]
 var
   ClassPage: TInputQueryWizardPage;
+
+{ The installed quiz is the one an earlier setup put there, untouched by the teacher. }
+function IsOldQuiz(Name, Sha1: String): Boolean;
+var
+  Path: String;
+begin
+  Path := ExpandConstant('{commonappdata}\TeacherHelper\quizzes\') + Name;
+  Result := False;
+  if FileExists(Path) then
+    try
+      Result := CompareText(GetSHA1OfFile(Path), Sha1) = 0;
+    except
+      Log('Quiz not readable: ' + GetExceptionMessage);
+    end;
+end;
 
 function InitializeSetup: Boolean;
 begin

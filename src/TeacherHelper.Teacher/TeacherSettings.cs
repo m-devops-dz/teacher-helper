@@ -126,6 +126,22 @@ public sealed class TeacherSettings
     /// <summary>While sharing, the teacher's clicks are shown to the students (a small mouse beside the pointer).</summary>
     public bool ShowClicks { get; set; } = true;
 
+    public const string KeysBig = "big", KeysFull = "full", KeysLeft = "left";
+
+    /// <summary>While sharing, the keys the teacher presses are shown on the screen (<see cref="KeyOverlay"/>).</summary>
+    public bool ShowKeys { get; set; } = true;
+
+    /// <summary>Also the letters, digits and signs typed (not in password boxes); false: shortcuts and special keys only.</summary>
+    public bool ShowTyping { get; set; } = true;
+
+    public const int MinKeysSize = 40, MaxKeysSize = 160;
+
+    /// <summary>Size of the keys shown, in percent of the normal size.</summary>
+    public int KeysSize { get; set; } = 100;
+
+    /// <summary>"big" (large yellow keys, default), "full" (whole keyboard) or "left" (its left part). Kept while ShowKeys is off.</summary>
+    public string KeysStyle { get; set; } = KeysBig;
+
     /// <summary>
     /// One copy of the stream for the whole class; PCs that do not receive it switch to unicast. Off by default:
     /// many Wi-Fi access points send multicast so slowly that the shared screen becomes unusable.

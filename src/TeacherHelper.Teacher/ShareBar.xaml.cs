@@ -63,6 +63,22 @@ public partial class ShareBar : Window
             + (note is null ? "" : "\n" + note);
     }
 
+    /// <summary>The teacher clicked the keyboard button: argument = the wanted state.</summary>
+    public event Action<bool>? KeysToggled;
+
+    bool _keysOn;
+
+    public void ShowKeys(bool on)
+    {
+        _keysOn = on;
+        KeysButton.Background = new SolidColorBrush(on ? Color.FromRgb(0x2E, 0x7D, 0x32) : Color.FromRgb(0x55, 0x55, 0x55));
+        KeysButton.ToolTip = on
+            ? L.T("الأزرار التي تضغطها تظهر على الشاشة. انقر للإيقاف.")
+            : L.T("الأزرار التي تضغطها لا تظهر على الشاشة. انقر لإظهارها.");
+    }
+
+    void Keys_Click(object sender, RoutedEventArgs e) => KeysToggled?.Invoke(!_keysOn);
+
     /// <summary>The teacher clicked the close-permission button: argument = the wanted state.</summary>
     public event Action<bool>? AllowCloseToggled;
 
